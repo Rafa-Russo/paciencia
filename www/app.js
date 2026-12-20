@@ -793,11 +793,36 @@ function buildConfigUi() {
   });
   $('#chipSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.chip = b.dataset.v === '1'; applyPrefs(false); };
 }
+/* ---------- ícones do menu "Novo jogo" ---------- */
+function gameIcon(v) {
+  const RED = '#ff7b72', BLK = '#f2ead8', SC = { S: BLK, C: BLK, H: RED, D: RED };
+  const rect = (x, y, w, h, fill, stroke, r, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1" ${extra}/>`;
+  const su = (s, x, y, w, fill) => `<use href="#s${s}" x="${x}" y="${y}" width="${w}" height="${w}" fill="${fill}"/>`;
+  const txt = (x, y, size, fill, t) => `<text x="${x}" y="${y}" font-size="${size}" font-weight="800" fill="${fill}" font-family="system-ui,sans-serif">${t}</text>`;
+  const face = (x, y, rank, s, rot = 0, w = 22, h = 31) => `<g transform="rotate(${rot} ${x + w / 2} ${y + h})">${rect(x, y, w, h, '#252932', '#4a4f5c', 3)}${txt(x + 3, y + 13, 12, SC[s], rank)}${su(s, x + w / 2 - 6, y + h - 17, 12, SC[s])}</g>`;
+  let g = '<rect width="64" height="64" rx="14" fill="#14161b"/>';
+  if (v.game === 'klondike') {
+    g += rect(5, 18, 22, 31, '#3a4150', '#5a6172', 3);
+    g += v.opts.draw === 1 ? face(33, 18, 'A', 'H') : face(28, 20, 'A', 'S', -10) + face(33, 18, '7', 'H', 0) + face(38, 16, 'K', 'D', 10);
+  } else if (v.game === 'freecell') {
+    for (let i = 0; i < 4; i++) g += rect(5 + i * 14.5, 10, 12, 17, 'none', '#5a6172', 2.5, 'stroke-dasharray="2 2"');
+    g += rect(5, 10, 12, 17, '#252932', '#4a4f5c', 2.5) + su('S', 6.5, 14, 9, BLK);
+    ['K', 'Q', 'J', '10'].forEach((r, i) => { g += rect(6 + i * 14.2, 33, 11, 21, '#252932', '#4a4f5c', 2.5) + txt(7.3 + i * 14.2, 45, r === '10' ? 8 : 9, [BLK, RED, BLK, RED][i], r); });
+  } else {
+    const ss = { 1: ['S'], 2: ['S', 'H'], 4: ['S', 'H', 'D', 'C'] }[v.opts.suits];
+    ['K', 'Q', 'J', '10'].forEach((r, i) => {
+      const s = ss[i % ss.length];
+      g += rect(8 + i * 3, 6 + i * 12.5, 48, 14, '#252932', '#4a4f5c', 3) + txt(11 + i * 3, 17 + i * 12.5, 10.5, SC[s], r) + su(s, { K: 22, Q: 23, J: 24, 10: 27 }[r], 7.5 + i * 12.5, 9, SC[s]);
+    });
+  }
+  return `<svg viewBox="0 0 64 64" width="56" height="56" style="flex:none;display:block;border-radius:14px">${g}</svg>`;
+}
+
 function buildNewUi() {
   const list = $('#newList'); list.innerHTML = '';
   VARIANTS.forEach(v => {
     const b = document.createElement('button'); b.className = 'opt'; b.dataset.id = v.id;
-    b.innerHTML = `<span><b>${v.title}</b><small>${v.sub}</small></span>${S && S.variant === v.id ? '<i>Atual</i>' : ''}`;
+    b.innerHTML = `${gameIcon(v)}<span style="flex:1;margin-left:14px"><b>${v.title}</b><small>${v.sub}</small></span>${S && S.variant === v.id ? '<i>Atual</i>' : ''}`;
     b.onclick = () => requestNew(v.id);
     list.appendChild(b);
   });
