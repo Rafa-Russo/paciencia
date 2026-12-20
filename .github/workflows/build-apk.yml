@@ -31,6 +31,9 @@ jobs:
           echo "name=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
           echo "code=$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
 
+      - name: Versão dentro do app
+        run: echo "window.APP_VERSION='${{ steps.ver.outputs.name }}';" > www/version.js
+
       - run: npm ci
       - run: npx cap sync android
 

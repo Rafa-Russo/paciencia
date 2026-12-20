@@ -862,6 +862,73 @@ function restore() {
   } catch (e) { return false; }
 }
 
+/* ---------- atualização do app (só no APK) ---------- */
+const UPD_REPO = 'Rafa-Russo/paciencia';
+const UPD_EVERY = 20 * 3600 * 1000;
+let upd = null;                                   // { version, url, size }
+const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+function cmpVer(a, b) {
+  const pa = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0), pb = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
+  for (let i = 0; i < 3; i++) { if ((pa[i] || 0) !== (pb[i] || 0)) return (pa[i] || 0) > (pb[i] || 0) ? 1 : -1; }
+  return 0;
+}
+function updState() { try { return JSON.parse(lsGet('pac2.upd') || '{}'); } catch (e) { return {}; } }
+function renderUpdate() {
+  const st = updState(), show = !!upd && st.skip !== upd.version;
+  $('#cfg').classList.toggle('dot', show);
+  $('#updCard').classList.toggle('on', !!upd);
+  if (upd) {
+    $('#updTitle').textContent = 'Nova versão ' + upd.version;
+    $('#updSub').textContent = 'Você está na ' + window.APP_VERSION + (upd.size ? ' · download de ' + (upd.size / 1048576).toFixed(1) + ' MB' : '');
+  }
+}
+/** Verificação silenciosa: no máximo 1 vez a cada 20 h, com limite de 8 s, sem avisar de erro. */
+async function checkUpdate(o = {}) {
+  const f = o.fetchImpl || window.fetch.bind(window);
+  const cur = o.current || window.APP_VERSION;
+  if (!o.force) {
+    if (!o.skipNativeCheck && !isNative()) return null;
+    if (Date.now() - (updState().last || 0) < UPD_EVERY) return null;
+  }
+  if (!cur || cur === 'dev') return null;
+  try {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const to = setTimeout(() => ctl && ctl.abort(), 8000);
+    const r = await f(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: ctl ? ctl.signal : undefined });
+    clearTimeout(to);
+    if (!r.ok) return null;
+    const j = await r.json();
+    const asset = (j.assets || []).find(x => /\.apk$/i.test(x.name));
+    const st = updState(); st.last = Date.now(); lsSet('pac2.upd', JSON.stringify(st));
+    if (!asset || cmpVer(j.tag_name, cur) <= 0) { upd = null; renderUpdate(); return null; }
+    upd = { version: String(j.tag_name).replace(/^v/, ''), url: asset.browser_download_url, size: asset.size };
+    renderUpdate();
+    return upd;
+  } catch (e) { return null; }
+}
+async function installUpdate() {
+  if (!upd) return;
+  const P = window.Capacitor && window.Capacitor.Plugins, fs = P && P.Filesystem, op = P && P.FileOpener;
+  if (!fs || !op) { toast('Atualização automática só funciona no app instalado.'); return; }
+  const bar = $('#updBar'), fill = bar.firstElementChild, go = $('#updGo');
+  go.disabled = true; bar.style.display = 'block'; fill.style.width = '0'; go.textContent = 'Baixando…';
+  let lis = null;
+  try {
+    lis = await fs.addListener('progress', p => { if (p.contentLength) fill.style.width = Math.round(100 * p.bytes / p.contentLength) + '%'; });
+    const res = await fs.downloadFile({ url: upd.url, path: 'update.apk', directory: 'CACHE', progress: true });
+    fill.style.width = '100%';
+    await op.open({ filePath: res.path, contentType: 'application/vnd.android.package-archive' });
+    go.textContent = 'Abrindo o instalador…';
+  } catch (e) {
+    toast('Não consegui baixar a atualização. Tente de novo mais tarde.', 4000);
+    go.textContent = 'Atualizar';
+  } finally {
+    if (lis && lis.remove) lis.remove();
+    go.disabled = false; bar.style.display = 'none';
+    setTimeout(() => { go.textContent = 'Atualizar'; }, 4000);
+  }
+}
+
 /* ---------- início ---------- */
 function init() {
   try { Object.assign(prefs, JSON.parse(lsGet('pac2.prefs') || '{}')); } catch (e) {}
@@ -881,6 +948,9 @@ function init() {
   $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
   $('#winNew').onclick = () => startVariant(S.variant);
   $('#finish').onclick = runAuto;
+  $('#updGo').onclick = installUpdate;
+  $('#updLater').onclick = () => { if (upd) { const st = updState(); st.skip = upd.version; lsSet('pac2.upd', JSON.stringify(st)); } renderUpdate(); $('#sheetCfg').classList.remove('on'); };
+  setTimeout(() => checkUpdate(), 4000);
   $('#deadKeep').onclick = () => $('#sheetDead').classList.remove('on');
   $('#deadBack').onclick = () => { $('#sheetDead').classList.remove('on'); for (let i = 0; i < 10; i++) undo(); S.since = 0; S.best = progressOf(S.table); };
   $('#deadRestart').onclick = () => { $('#sheetDead').classList.remove('on'); startVariant(S.variant, { seed: S.seed }); };
@@ -893,7 +963,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();

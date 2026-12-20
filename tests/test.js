@@ -138,6 +138,36 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   }
   ok('exact: consistência com o solucionador ('+checked+' jogos, '+deads+' dead provados)',falseDead===0&&badLine===0,'falseDead='+falseDead+' badLine='+badLine);
 }
+// atualização do app
+{
+  ok('versões: 1.10.0 > 1.9.0 e v1.2.0 = 1.2.0',P.cmpVer('1.10.0','1.9.0')===1&&P.cmpVer('v1.2.0','1.2.0')===0&&P.cmpVer('1.0.9','1.1.0')===-1);
+  const rel=(tag,apk=true)=>async()=>({ok:true,json:async()=>({tag_name:tag,assets:apk?[{name:'Paciencia-x.apk',browser_download_url:'https://example.com/a.apk',size:3000000}]:[]})});
+  localStorage.removeItem('pac2.upd');
+  let u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.3.0')});
+  ok('update: detecta versão nova',u&&u.version==='1.3.0'&&document.querySelector('#cfg').classList.contains('dot')&&document.querySelector('#updCard').classList.contains('on'));
+  u=await P.checkUpdate({force:true,current:'1.3.0',fetchImpl:rel('v1.3.0')});
+  ok('update: mesma versão = nada, sem bolinha',u===null&&!document.querySelector('#cfg').classList.contains('dot'));
+  u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:async()=>{throw new Error('offline')}});
+  ok('update: sem internet não quebra',u===null);
+  u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:async()=>({ok:false,status:404})});
+  ok('update: 404 (repo privado) é ignorado',u===null);
+  u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.4.0',false)});
+  ok('update: release sem APK é ignorada',u===null);
+  localStorage.setItem('pac2.upd',JSON.stringify({last:Date.now()}));
+  let called=0;u=await P.checkUpdate({skipNativeCheck:true,current:'1.0.0',fetchImpl:async()=>{called++;return rel('v9.0.0')()}});
+  ok('update: no máximo 1 verificação por 20 h',called===0&&u===null);
+  u=await P.checkUpdate({force:true,current:'dev',fetchImpl:rel('v9.0.0')});
+  ok('update: versão dev não verifica',u===null);
+  // baixar e abrir o instalador (plugins simulados)
+  await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.3.0')});
+  let opened=null,dl=null;
+  window.Capacitor={Plugins:{Filesystem:{addListener:async(n,cb)=>{cb({bytes:1,contentLength:2});return{remove(){}}},downloadFile:async a=>{dl=a;return{path:'/data/cache/update.apk'}}},FileOpener:{open:async a=>{opened=a}}}};
+  document.querySelector('#updGo').click();await wait(100);
+  ok('update: baixa o APK e abre o instalador',dl&&dl.url==='https://example.com/a.apk'&&dl.directory==='CACHE'&&opened&&opened.contentType==='application/vnd.android.package-archive'&&opened.filePath==='/data/cache/update.apk',JSON.stringify([dl,opened]));
+  document.querySelector('#updLater').click();
+  ok('update: "Depois" some com a bolinha',!document.querySelector('#cfg').classList.contains('dot'));
+  delete window.Capacitor;localStorage.removeItem('pac2.upd');
+}
 // tempo/bateria: pior caso deve respeitar teto de tempo
 for(const v of ['k3','s4']){
   P.startVariant(v,{seed:7,noAnim:true});await wait(50);
