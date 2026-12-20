@@ -1,6 +1,6 @@
 {
   "name": "paciencia",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "private": true,
   "description": "Paciência (Klondike) sem anúncios, com 4 temas de carta",
   "dependencies": {

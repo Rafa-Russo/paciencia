@@ -564,9 +564,6 @@ function showDead(proven = true) {
   if (!S || S.won) return;
   clearHint();
   S.since = 0;
-  $('#deadText').textContent = G().stuck(S.table)
-    ? 'Não há mais nenhuma jogada possível.'
-    : 'Conferi todas as jogadas possíveis a partir daqui e nenhuma leva à vitória.';
   $('#sheetDead').classList.add('on');
 }
 function checkStagnation() {
@@ -969,7 +966,7 @@ function init() {
   $('#recReset').onclick = () => confirmBox('Apagar todos os recordes?', () => { lsSet('pac2.stats', '{}'); renderRecords(); }, 'Apagar');
   $('#closeNew').onclick = () => $('#sheetNew').classList.remove('on');
   $('#closeCfg').onclick = () => $('#sheetCfg').classList.remove('on');
-  ['sheetNew', 'sheetCfg'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));
+  ['sheetNew', 'sheetCfg', 'sheetDead'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));
   $('#modalNo').onclick = () => $('#modal').classList.remove('on');
   $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
   $('#winNew').onclick = () => startVariant(S.variant);
@@ -977,7 +974,6 @@ function init() {
   $('#updGo').onclick = installUpdate;
   $('#updLater').onclick = () => { if (upd) { const st = updState(); st.skip = upd.version; lsSet('pac2.upd', JSON.stringify(st)); } renderUpdate(); $('#sheetCfg').classList.remove('on'); };
   setTimeout(() => checkUpdate(), 4000);
-  $('#deadKeep').onclick = () => $('#sheetDead').classList.remove('on');
   $('#deadBack').onclick = () => { $('#sheetDead').classList.remove('on'); for (let i = 0; i < 10; i++) undo(); S.since = 0; S.best = progressOf(S.table); };
   $('#deadRestart').onclick = () => { $('#sheetDead').classList.remove('on'); startVariant(S.variant, { seed: S.seed }); };
   $('#deadNew').onclick = () => { $('#sheetDead').classList.remove('on'); buildNewUi(); $('#sheetNew').classList.add('on'); };
