@@ -440,7 +440,7 @@ function applyMove(m) {
   const A = G();
   const next = A.play(S.table, m);
   if (!next) return false;
-  clearHint();
+  clearHint(); cancelSearch();
   S.hist.push({ table: S.table, moves: S.moves });
   if (S.hist.length > 250) S.hist.shift();
   S.table = next;
@@ -478,25 +478,105 @@ function runAuto() {
   step();
 }
 
-/* ---------- jogo sem saída ---------- */
+/* ---------- jogo sem saída: busca exata ---------- */
+/* Percorre TODAS as posições alcançáveis (cada uma uma vez só). Se acabar sem achar vitória, o jogo está sem saída de verdade.
+   Roda em fatias curtas para não travar a tela, tem teto de posições e é cancelada na primeira jogada do usuário. */
+const EXACT_CAP = 120000;       // posições
+const EXACT_MS = 1500;          // teto de tempo total
+const exactCache = new Map();
 function progressOf(t) {
   if (S.game === 'klondike') return t.foundation.reduce((x, y) => x + y, 0) * 2 - t.tableau.reduce((x, c) => x + c.down, 0);
   if (S.game === 'freecell') return t.foundation.reduce((x, y) => x + y, 0);
   return t.done.length * 20 - t.tableau.reduce((x, c) => x + c.down, 0) - t.stock.length / 10;
 }
-function provablyStuck(t) {
-  try { const l = G().solve(t, 40000); return !(l && l.length); } catch (e) { return false; }
+const ch = n => String.fromCharCode(48 + n);
+function stateKey(game, t) {
+  if (game === 'klondike') return t.foundation.join('') + '|' + t.stock.map(ch).join('') + '|' + t.waste.map(ch).join('') + '|' + t.tableau.map(c => c.down + c.cards.map(ch).join('')).sort().join('/');
+  if (game === 'freecell') return t.foundation.join('') + '|' + t.cells.filter(x => x !== null).sort((x, y) => x - y).map(ch).join('') + '|' + t.tableau.map(c => c.map(ch).join('')).sort().join('/');
+  return t.done.length + '|' + t.stock.length + '|' + t.tableau.map(c => c.down + c.cards.map(ch).join('')).sort().join('/');
 }
-function showDead() {
+const isHome = to => typeof to === 'string' && /^[SHDC]$/.test(to);
+function safeHomeMove(A, t, moves) {
+  if (S.game === 'spider') return null;
+  const f = S.game === 'klondike' ? t.foundation : t.foundation;
+  for (const m of moves) {
+    if (m.kind !== 'carry' || !isHome(m.to)) continue;
+    const pile = A.pile(t, m.from), card = pile[pile.length - 1];
+    if (card === undefined) continue;
+    const r = rankOf(card);
+    if (r <= 2) return m;
+    const red = redOf(card);
+    if ([0, 1, 2, 3].filter(s => (s === 1 || s === 2) !== red).every(s => f[s] >= r - 1)) return m;
+  }
+  return null;
+}
+/** Resolve: { result: 'win'|'dead'|'unknown', line } */
+function exactSearch(game, start, token) {
+  const A = GAMES[game];
+  return new Promise(resolve => {
+    const t0 = performance.now();
+    const seen = new Set([stateKey(game, start)]);
+    const stack = [{ t: start, ms: null, i: 0, via: null }];
+    let nodes = 1, capped = false;
+    const path = () => stack.map(f => f.via).filter(Boolean);
+    const step = () => {
+      if (S.searchToken !== token) return resolve({ result: 'cancel' });
+      const slice = performance.now() + 8;
+      while (stack.length) {
+        if (performance.now() > slice) { setTimeout(step, 4); return; }   // 8 ms de trabalho, 4 ms de descanso
+        if (performance.now() - t0 > EXACT_MS) return resolve({ result: 'unknown' });
+        const fr = stack[stack.length - 1];
+        if (fr.ms === null) {
+          const all = A.moves(fr.t);
+          const safe = safeHomeMove(A, fr.t, all);
+          fr.ms = safe ? [safe] : all.map(m => [A.score(fr.t, m, A.describe(fr.t, m)), m]).sort((x, y) => y[0] - x[0]).map(x => x[1]);
+        }
+        if (fr.i >= fr.ms.length) { stack.pop(); continue; }
+        const m = fr.ms[fr.i++];
+        const n = A.play(fr.t, m);
+        if (!n) continue;
+        if (A.won(n)) return resolve({ result: 'win', line: [...path(), m] });
+        const k = stateKey(game, n);
+        if (seen.has(k)) continue;
+        if (nodes >= EXACT_CAP) { capped = true; continue; }
+        seen.add(k); nodes++;
+        stack.push({ t: n, ms: null, i: 0, via: m });
+      }
+      resolve({ result: capped ? 'unknown' : 'dead', nodes });
+    };
+    step();
+  });
+}
+/** Análise da posição atual: usa o solucionador rápido da biblioteca primeiro e só então a busca exata. */
+async function analyse() {
+  const t = S.table, key = S.variant + stateKey(S.game, t);
+  if (exactCache.has(key)) return exactCache.get(key);
+  let line = null;
+  try { line = G().solve(t, 12000); } catch (e) {}
+  if (line && line.length) { const r = { result: 'win', line }; exactCache.set(key, r); return r; }
+  S.searchToken = (S.searchToken || 0) + 1;
+  const r = await exactSearch(S.game, t, S.searchToken);
+  if (r.result !== 'cancel') exactCache.set(key, r);
+  return r;
+}
+function cancelSearch() { if (S) S.searchToken = (S.searchToken || 0) + 1; }
+function showDead(proven = true) {
   if (!S || S.won) return;
   clearHint();
-  S.since = 0; S.deadShown = true;
+  S.since = 0;
+  $('#deadText').textContent = G().stuck(S.table)
+    ? 'Não há mais nenhuma jogada possível.'
+    : 'Conferi todas as jogadas possíveis a partir daqui e nenhuma leva à vitória.';
   $('#sheetDead').classList.add('on');
 }
 function checkStagnation() {
   if (S.won || S.since < 40 || $('#sheetDead').classList.contains('on')) return;
-  S.since = 20;                                   // se não for beco, só confere de novo mais tarde
-  setTimeout(() => { if (S && !S.won && provablyStuck(S.table)) showDead(); }, 50);
+  S.since = 20;                                   // confere de novo só depois de mais 20 jogadas
+  analyse().then(r => {
+    if (!S || S.won) return;
+    if (r.result === 'dead') showDead();
+    else if (r.result === 'unknown') S.since = -40; // não deu para provar: espera bem mais antes de gastar bateria de novo
+  });
 }
 
 /* ---------- dica ---------- */
@@ -541,12 +621,20 @@ function describeHint(h) {
   const extra = d.count > 1 ? ` (${d.count} cartas)` : '';
   return { text: `Mova o ${cardText(card)}${extra} ${where}.`, src: srcIdx.map(i => [d.from, i]), dst: d.to, dstEmpty: !toCards.length };
 }
-function showHint() {
+async function showHint() {
   if (!S || S.won || busy) return;
   clearHint();
   const t = S.table;
-  const h = hintMove(t);
-  if (!h || (!h.solved && h.score <= 0 && provablyStuck(t))) { showDead(); return; }
+  if (G().stuck(t)) { showDead(); return; }
+  let h = hintMove(t);
+  if (!h || (!h.solved && h.score <= 0)) {
+    toast('Analisando as jogadas…', 5000);
+    const r = await analyse();
+    if (S.table !== t) return;                    // o jogo andou enquanto isso
+    if (r.result === 'dead') { $('#toast').classList.remove('on'); showDead(); return; }
+    if (r.result === 'win') h = { move: r.line[0], solved: true };
+    else if (!h) { toast('Não achei uma jogada boa, mas não consegui provar que acabou. Tente voltar algumas jogadas.', 5000); return; }
+  }
   const info = describeHint(h);
   info.src.forEach(([pile, i]) => { const inst = pileInsts.get(pile)[i]; if (inst) inst.el.classList.add('hint'); });
   const dstArr = pileInsts.get(info.dst) || [];
@@ -555,7 +643,6 @@ function showHint() {
   if (!info.src.length && dstArr.length) dstArr[dstArr.length - 1].el.classList.add('hint');
   toast(info.text, 3200);
   hintTimer = setTimeout(clearHint, 3400);
-  S.lastHint = h.move;
 }
 
 /* ---------- toque e arrasto ---------- */
@@ -781,7 +868,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, provablyStuck, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();

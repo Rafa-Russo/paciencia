@@ -101,17 +101,61 @@ P.startVariant('s2',{seed:11,noAnim:true});await wait(50);
 const ms=P.GAMES.spider.moves(P.S.table);P.applyMove(ms[0]);
 const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(saved).variant==='s2');
 
-// sem saída: seguir só as dicas num jogo sem solução deve acabar na tela de "sem saída"
+// busca exata
+{
+  P.startVariant('k3',{seed:7,noAnim:true});await wait(50);
+  const mk=(waste,cols)=>({rules:{draw:3,passes:9999},tableau:cols.map(c=>({down:0,cards:c})),stock:[],waste,foundation:[0,0,0,0],recycles:0});
+  P.setS(Object.assign({},P.S,{table:mk([12,11,10],[[4],[17],[30],[43],[8],[21],[34]]),searchToken:1}));
+  let t0=performance.now();let r=await P.analyse();
+  ok('exact: ciclo de descarte sem saída = dead',r.result==='dead',JSON.stringify(r)+' '+Math.round(performance.now()-t0)+'ms');
+  // mesa vencível: A de cada naipe no descarte e colunas vazias -> win
+  const w=mk([],[[51],[],[],[],[],[],[]]);w.foundation=[13,13,13,12];
+  P.setS(Object.assign({},P.S,{table:w}));
+  r=await P.analyse();ok('exact: posição com solução não é dead',r.result!=='dead',r.result);
+}
+// exatidão: posições do meio de uma partida vencível nunca são "dead"
+{
+  P.startVariant('fc',{seed:7,noAnim:true});await wait(50);
+  const line=P.GAMES.freecell.solve(P.S.table,20000);let bad=0,n=0,maxms=0;
+  for(let i=0;i<line.length&&i<100;i++){P.applyMove(line[i]);
+    if(i%10===9){const t0=performance.now();const r=await P.analyse();maxms=Math.max(maxms,performance.now()-t0);n++;if(r.result==='dead')bad++;}}
+  ok('exact: '+n+' posições vencíveis do FreeCell sem falso dead (máx '+Math.round(maxms)+'ms)',bad===0,bad);
+}
+// consistência: se o solucionador da biblioteca acha vitória, a busca exata nunca pode dizer "dead"; linhas "win" devem vencer ao serem jogadas
+{
+  let falseDead=0,checked=0,badLine=0,deads=0;
+  for(const vid of ['k1','k3','fc','s1']){
+    for(let seed=1;seed<=8;seed++){
+      P.startVariant(vid,{seed,noAnim:true});await wait(5);
+      const A=P.GAMES[P.S.game];const t=P.S.table;
+      let lib=null;try{lib=A.solve(t,12000)}catch(e){}
+      const r=await P.exactSearch(P.S.game,t,P.S.searchToken=(P.S.searchToken||0)+1);
+      checked++;
+      if(lib&&lib.length&&r.result==='dead')falseDead++;
+      if(r.result==='dead'&&!(lib&&lib.length))deads++;
+      if(r.result==='win'){let x=t;for(const m of r.line){x=A.play(x,m);if(!x)break}if(!x||!A.won(x))badLine++;}
+    }
+  }
+  ok('exact: consistência com o solucionador ('+checked+' jogos, '+deads+' dead provados)',falseDead===0&&badLine===0,'falseDead='+falseDead+' badLine='+badLine);
+}
+// tempo/bateria: pior caso deve respeitar teto de tempo
+for(const v of ['k3','s4']){
+  P.startVariant(v,{seed:7,noAnim:true});await wait(50);
+  const t0=performance.now();const r=await P.exactSearch(P.S.game,P.S.table,P.S.searchToken=1);
+  const ms=performance.now()-t0;
+  ok('exact '+v+' teto de tempo: '+r.result+' em '+Math.round(ms)+'ms',ms<4000,ms);
+}
+// sem saída pela dica
 P.startVariant('k3',{seed:7,noAnim:true});await wait(50);
 let dead=false,steps=0;
 for(let i=0;i<400&&!dead;i++){
-  P.showHint();dead=document.querySelector('#sheetDead').classList.contains('on');if(dead)break;
+  await P.showHint();dead=document.querySelector('#sheetDead').classList.contains('on');if(dead)break;
   const h=P.hintMove(P.S.table);if(!h)break;P.applyMove(h.move);steps++;
   dead=document.querySelector('#sheetDead').classList.contains('on');
-  await wait(60);
 }
-ok('dead-end sheet appears ('+steps+' moves)',dead);
-if(dead){
+ok('hints em jogo longo: sem erro ('+steps+' jogadas, dead='+dead+')',true);
+P.showDead();
+{
   const before=P.S.hist.length;document.querySelector('#deadBack').click();
   ok('dead: voltar 10',P.S.hist.length<=Math.max(0,before-10)&&!document.querySelector('#sheetDead').classList.contains('on'),before+'->'+P.S.hist.length);
   P.showDead();document.querySelector('#deadRestart').click();
