@@ -427,9 +427,10 @@ function startVariant(id, opts = {}) {
   const v = variantOf(id);
   prefs.variant = v.id; savePrefs();
   stopTimer(); clearFx(); clearHint();
-  $('#win').classList.remove('on');
+  $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
   const seed = opts.seed || Math.floor(rnd() * 999999) + 1;
-  S = { variant: v.id, game: v.game, opts: v.opts, seed, table: GAMES[v.game].deal(seed, v.opts), hist: [], moves: 0, t: 0, started: false, won: false, fin: null };
+  S = { variant: v.id, game: v.game, opts: v.opts, seed, table: GAMES[v.game].deal(seed, v.opts), hist: [], moves: 0, t: 0, started: false, won: false, fin: null, since: 0 };
+  S.best = progressOf(S.table);
   buildSlots(); clearInsts();
   const view = G().view(S.table);
   view.forEach(p => p.cards.forEach(num => { createInst(num).pile = p.key; }));
@@ -445,9 +446,12 @@ function applyMove(m) {
   S.table = next;
   if (m.kind !== 'draw' && m.kind !== 'recycle' && m.kind !== 'deal') S.moves++;
   startTimer();
+  const pg = progressOf(S.table);
+  if (pg > S.best) { S.best = pg; S.since = 0; } else S.since++;
   render();
   if (A.won(S.table)) { S.won = true; stopTimer(); render(); setTimeout(showWin, 450); }
-  else if (A.stuck(S.table)) toast('Sem jogadas possíveis. Desfaça ou comece outro jogo.', 4500);
+  else if (A.stuck(S.table)) showDead();
+  else checkStagnation();
   return true;
 }
 function undo() {
@@ -472,6 +476,27 @@ function runAuto() {
     setTimeout(step, 110);
   };
   step();
+}
+
+/* ---------- jogo sem saída ---------- */
+function progressOf(t) {
+  if (S.game === 'klondike') return t.foundation.reduce((x, y) => x + y, 0) * 2 - t.tableau.reduce((x, c) => x + c.down, 0);
+  if (S.game === 'freecell') return t.foundation.reduce((x, y) => x + y, 0);
+  return t.done.length * 20 - t.tableau.reduce((x, c) => x + c.down, 0) - t.stock.length / 10;
+}
+function provablyStuck(t) {
+  try { const l = G().solve(t, 40000); return !(l && l.length); } catch (e) { return false; }
+}
+function showDead() {
+  if (!S || S.won) return;
+  clearHint();
+  S.since = 0; S.deadShown = true;
+  $('#sheetDead').classList.add('on');
+}
+function checkStagnation() {
+  if (S.won || S.since < 40 || $('#sheetDead').classList.contains('on')) return;
+  S.since = 20;                                   // se não for beco, só confere de novo mais tarde
+  setTimeout(() => { if (S && !S.won && provablyStuck(S.table)) showDead(); }, 50);
 }
 
 /* ---------- dica ---------- */
@@ -521,7 +546,7 @@ function showHint() {
   clearHint();
   const t = S.table;
   const h = hintMove(t);
-  if (!h) { toast('Sem jogadas disponíveis. Desfaça ou comece outro jogo.', 4000); return; }
+  if (!h || (!h.solved && h.score <= 0 && provablyStuck(t))) { showDead(); return; }
   const info = describeHint(h);
   info.src.forEach(([pile, i]) => { const inst = pileInsts.get(pile)[i]; if (inst) inst.el.classList.add('hint'); });
   const dstArr = pileInsts.get(info.dst) || [];
@@ -715,7 +740,8 @@ function restore() {
     const A = GAMES[v.game];
     const total = A.view(d.table).reduce((a, p) => a + p.cards.length, 0);
     if (total !== (v.game === 'spider' ? 104 : 52)) return false;
-    S = { variant: v.id, game: v.game, opts: v.opts, seed: d.seed, table: d.table, hist: d.hist || [], moves: d.moves || 0, t: d.t || 0, started: !!d.started, won: false, fin: null };
+    S = { variant: v.id, game: v.game, opts: v.opts, seed: d.seed, table: d.table, hist: d.hist || [], moves: d.moves || 0, t: d.t || 0, started: !!d.started, won: false, fin: null, since: 0 };
+    S.best = progressOf(S.table);
     buildSlots(); clearInsts();
     A.view(S.table).forEach(p => p.cards.forEach(num => { createInst(num).pile = p.key; }));
     render({ instant: true });
@@ -743,6 +769,10 @@ function init() {
   $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
   $('#winNew').onclick = () => startVariant(S.variant);
   $('#finish').onclick = runAuto;
+  $('#deadKeep').onclick = () => $('#sheetDead').classList.remove('on');
+  $('#deadBack').onclick = () => { $('#sheetDead').classList.remove('on'); for (let i = 0; i < 10; i++) undo(); S.since = 0; S.best = progressOf(S.table); };
+  $('#deadRestart').onclick = () => { $('#sheetDead').classList.remove('on'); startVariant(S.variant, { seed: S.seed }); };
+  $('#deadNew').onclick = () => { $('#sheetDead').classList.remove('on'); buildNewUi(); $('#sheetNew').classList.add('on'); };
   new ResizeObserver(() => { if (S) render({ instant: true }); }).observe(board);
   const seed = hashParams.get('seed') ? parseInt(hashParams.get('seed'), 10) : 0;
   if (!seed && !hashParams.has('fresh') && restore()) return;
@@ -751,7 +781,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, provablyStuck, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();

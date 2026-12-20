@@ -100,6 +100,23 @@ if(line){let g=true;for(const m of line){if(!P.applyMove(m)){g=false;break}}ok('
 P.startVariant('s2',{seed:11,noAnim:true});await wait(50);
 const ms=P.GAMES.spider.moves(P.S.table);P.applyMove(ms[0]);
 const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(saved).variant==='s2');
+
+// sem saída: seguir só as dicas num jogo sem solução deve acabar na tela de "sem saída"
+P.startVariant('k3',{seed:7,noAnim:true});await wait(50);
+let dead=false,steps=0;
+for(let i=0;i<400&&!dead;i++){
+  P.showHint();dead=document.querySelector('#sheetDead').classList.contains('on');if(dead)break;
+  const h=P.hintMove(P.S.table);if(!h)break;P.applyMove(h.move);steps++;
+  dead=document.querySelector('#sheetDead').classList.contains('on');
+  await wait(60);
+}
+ok('dead-end sheet appears ('+steps+' moves)',dead);
+if(dead){
+  const before=P.S.hist.length;document.querySelector('#deadBack').click();
+  ok('dead: voltar 10',P.S.hist.length<=Math.max(0,before-10)&&!document.querySelector('#sheetDead').classList.contains('on'),before+'->'+P.S.hist.length);
+  P.showDead();document.querySelector('#deadRestart').click();
+  ok('dead: recomeçar mesma semente',P.S.seed===7&&P.S.moves===0&&JSON.stringify(P.S.table)===JSON.stringify(P.GAMES.klondike.deal(7,{draw:3})));
+}
 document.title='DONE '+out.filter(x=>x.startsWith('FAIL')).length+' fails';
 const pre=document.createElement('pre');pre.id='res';pre.textContent=out.join('\n');document.body.appendChild(pre);
 })().catch(e=>{document.title='ERR';const pre=document.createElement('pre');pre.id='res';pre.textContent='ERR '+e.stack;document.body.appendChild(pre)});
