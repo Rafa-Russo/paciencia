@@ -40,6 +40,7 @@ const THEMES = [
   { id: 'classico', name: 'Clássico' },
   { id: 'coral', name: 'Escuro coral' },
   { id: 'dourado', name: 'Escuro dourado' },
+  { id: 'oled', name: 'OLED (preto puro)' },
 ];
 const BACKS = [
   { id: 'tema', name: 'Do tema' },
@@ -72,6 +73,7 @@ const GAMES = {
     stuck: t => K.stuck(t),
     moves: t => K.movesFrom(t),
     solve: (t, b) => K.solveKlondike(t, b).moves,
+    rate: (t, b) => { const r = K.solveKlondike(t, b); return r.moves ? { effort: r.moves.length } : null; },
     isCol: k => /^[1-7]$/.test(k),
     colIndex: k => +k - 1,
     tap(t, sp) {
@@ -129,6 +131,7 @@ const GAMES = {
     stuck: t => F.freeCellStuck(t),
     moves: t => F.movesFrom(t),
     solve: (t, b) => F.solveFreeCell(t, b).moves,
+    rate: (t, b) => { const r = F.solveFreeCell(t, b); return r.moves ? { effort: r.tables } : null; },
     isCol: k => /^[1-8]$/.test(k),
     colIndex: k => +k - 1,
     tap(t, sp) {
@@ -181,6 +184,7 @@ const GAMES = {
     stuck: t => SP.spiderStuck(t),
     moves: t => SP.movesFrom(t),
     solve: (t, b) => SP.solveSpider(t, b).moves,
+    rate: (t, b) => { const r = SP.solveSpider(t, b); return r.moves ? { effort: r.tables } : null; },
     isCol: k => /^[0-9]$/.test(k),
     colIndex: k => +k,
     tap: (t, sp) => SP.spiderBestMove(t, sp),
@@ -216,7 +220,7 @@ const variantOf = id => VARIANTS.find(v => v.id === id) || VARIANTS[1];
 /* ---------- estado ---------- */
 const board = $('#board');
 let S = null;                    // jogo atual
-let prefs = { theme: 'coral', deck: 'indice', chip: true, back: 'tema', variant: 'k3' };
+let prefs = { theme: 'coral', deck: 'indice', chip: true, back: 'tema', variant: 'k3', tier: 'any' };
 let insts = [], nextIid = 0, pileInsts = new Map(), where = new Map();
 let L = { cw: 50, ch: 70, gap: 6, W: 360, H: 600, topY: 6, tabY: 90, ox: 0 };
 let spots = {}, slotEls = {};
@@ -231,6 +235,7 @@ const rnd = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); ret
 
 function toast(msg, ms = 2600) {
   const el = $('#toast'); el.textContent = msg; el.classList.add('on');
+  const bar = $('#bar'); if (bar) el.style.bottom = Math.round(innerHeight - bar.getBoundingClientRect().top + 10) + 'px';
   clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), ms);
 }
 
@@ -376,7 +381,7 @@ function place(view, deal) {
         y += (i < p.down ? D : U) * k;
       });
     } else if (p.kind === 'waste') {
-      const n = arr.length, fan = S.opts.draw === 3;
+      const n = arr.length, fan = true;
       arr.forEach((inst, i) => setPos(inst, sp.x + (fan ? Math.max(0, i - (n - 3)) : 0) * cw * .24, sp.y, 10 + i, false, i < n - 3, 0));
     } else {
       arr.forEach((inst, i) => setPos(inst, sp.x, sp.y, 10 + i, i < p.down, i < arr.length - 1, 0));
@@ -440,7 +445,7 @@ function applyMove(m) {
   const A = G();
   const next = A.play(S.table, m);
   if (!next) return false;
-  clearHint(); cancelSearch();
+  clearHint(); cancelSearch(); S.lost = false;
   S.hist.push({ table: S.table, moves: S.moves });
   if (S.hist.length > 250) S.hist.shift();
   S.table = next;
@@ -457,7 +462,7 @@ function applyMove(m) {
 function undo() {
   if (!S || !S.hist.length || S.won || busy) return;
   clearHint();
-  const h = S.hist.pop(); S.table = h.table; S.moves = h.moves;
+  const h = S.hist.pop(); S.table = h.table; S.moves = h.moves; S.lost = false;
   render();
 }
 function doStock() {
@@ -563,6 +568,7 @@ function cancelSearch() { if (S) S.searchToken = (S.searchToken || 0) + 1; }
 function showDead(proven = true) {
   if (!S || S.won) return;
   clearHint();
+  S.lost = true;
   S.since = 0;
   $('#sheetDead').classList.add('on');
 }
@@ -770,7 +776,7 @@ function backCss() {
 }
 function applyPrefs(rebuild) {
   document.documentElement.dataset.theme = prefs.theme;
-  const colors = { flat: '#262f47', classico: '#123a25', coral: '#0f1115', dourado: '#0f1115' };
+  const colors = { flat: '#262f47', classico: '#123a25', coral: '#0f1115', dourado: '#0f1115', oled: '#000000' };
   document.querySelector('meta[name=theme-color]').content = colors[prefs.theme];
   board.classList.toggle('nochip', !prefs.chip);
   const css = backCss();
@@ -841,6 +847,12 @@ function gameIcon(v) {
 }
 
 function buildNewUi() {
+  const tr = $('#tierRow'); tr.innerHTML = '';
+  TIERS.forEach(([k, name]) => {
+    const b = document.createElement('button'); b.textContent = name; if ((prefs.tier || 'any') === k) b.className = 'sel';
+    b.onclick = () => { prefs.tier = k; savePrefs(); buildNewUi(); prefetchSoon(); };
+    tr.appendChild(b);
+  });
   const list = $('#newList'); list.innerHTML = '';
   VARIANTS.forEach(v => {
     const b = document.createElement('button'); b.className = 'opt'; b.dataset.id = v.id;
@@ -854,10 +866,86 @@ function confirmBox(text, yes, label) {
   $('#modalText').textContent = text; $('#modalYes').textContent = label || 'Continuar';
   modalYes = yes; $('#modal').classList.add('on');
 }
+/* ---------- jogos sorteados com solução garantida e faixa de dificuldade ----------
+   Cada distribuição é testada com o solucionador da Toranpu: só entra se ele achou uma vitória.
+   Dificuldade: Klondike = nº de jogadas da solução; FreeCell e Spider = esforço de busca
+   (posições que o solucionador precisou examinar). Cortes = terços de 300 jogos medidos. */
+const TIERS = [['any', 'Qualquer'], ['easy', 'Fácil'], ['mid', 'Médio'], ['hard', 'Difícil']];
+const CUTS = { k1: [126, 133], k3: [113, 126], fc: [1357, 2473], s1: [1356, 2987], s2: [2544, 4377], s4: [7933, 11180] };
+const BUDGET = { klondike: 3000, freecell: 20000, spider: 20000 };
+const tierOf = (id, e) => { const c = CUTS[id]; return e <= c[0] ? 'easy' : e <= c[1] ? 'mid' : 'hard'; };
+const pool = {};
+const poolOf = id => pool[id] || (pool[id] = { easy: [], mid: [], hard: [] });
+const tierRank = { easy: 0, mid: 1, hard: 2 };
+let genToken = 0;
+const tick = ms => new Promise(r => setTimeout(r, ms));
+
+/** Sorteia até achar uma distribuição vencível da faixa pedida. Devolve { seed, tier, exact }. */
+async function findDeal(v, want, maxMs, token) {
+  const P = poolOf(v.id), A = GAMES[v.game], t0 = performance.now();
+  const takeFrom = k => (P[k].length ? { seed: P[k].shift(), tier: k, exact: true } : null);
+  const fromPool = () => {
+    if (want === 'any') return takeFrom('easy') && null || ['mid', 'easy', 'hard'].map(takeFrom).find(Boolean) || null;
+    return takeFrom(want);
+  };
+  let got = fromPool(); if (got) return got;
+  while (performance.now() - t0 < maxMs) {
+    if (token !== genToken) return null;
+    const seed = Math.floor(rnd() * 999999) + 1;
+    let r = null;
+    try { r = A.rate(A.deal(seed, v.opts), BUDGET[v.game]); } catch (e) {}
+    if (r) {
+      const k = tierOf(v.id, r.effort);
+      if (want === 'any' || k === want) return { seed, tier: k, exact: true };
+      if (P[k].length < 6) P[k].push(seed);
+    }
+    await tick(0);
+  }
+  // acabou o tempo: o mais próximo da faixa pedida entre os já achados
+  for (const k of Object.keys(tierRank).sort((a, b) => Math.abs(tierRank[a] - tierRank[want]) - Math.abs(tierRank[b] - tierRank[want]))) {
+    got = takeFrom(k); if (got) return { ...got, exact: false };
+  }
+  return { seed: Math.floor(rnd() * 999999) + 1, tier: null, exact: false };
+}
+let prepTimer = null, preparing = false;
+async function newGame(id) {
+  if (preparing) return;
+  const v = variantOf(id), want = prefs.tier || 'any';
+  preparing = true; genToken++; const token = genToken;
+  prepTimer = setTimeout(() => $('#prep').classList.add('on'), 250);
+  let d = null;
+  try { d = await findDeal(v, want, 7000, token); } catch (e) {}
+  clearTimeout(prepTimer); $('#prep').classList.remove('on'); preparing = false;
+  if (!d) d = { seed: 0, exact: true };
+  startVariant(id, { seed: d.seed || undefined });
+  if (S) S.tier = d.tier || null;
+  if (!d.exact && want !== 'any') toast('Não achei um jogo ' + TIERS.find(t => t[0] === want)[1].toLowerCase() + ' a tempo. Peguei o mais próximo.', 3600);
+  prefetchSoon();
+}
+/** Com o jogo já rolando, deixa a próxima distribuição pronta (um teste por vez, sem travar). */
+let preTimer = null;
+function prefetchSoon() {
+  clearTimeout(preTimer);
+  if (!S) return;
+  const v = variantOf(S.variant), want = prefs.tier || 'any', A = GAMES[v.game], token = genToken;
+  let tries = 0;
+  const step = () => {
+    const P = poolOf(v.id);
+    const have = want === 'any' ? P.easy.length + P.mid.length + P.hard.length : P[want].length;
+    if (have >= 1 || tries++ > 60 || document.hidden || !S || S.variant !== v.id || token !== genToken || preparing) return;
+    const seed = Math.floor(rnd() * 999999) + 1;
+    try {
+      const r = A.rate(A.deal(seed, v.opts), BUDGET[v.game]);
+      if (r) { const k = tierOf(v.id, r.effort); if (P[k].length < 6) P[k].push(seed); }
+    } catch (e) {}
+    preTimer = setTimeout(step, 60);
+  };
+  preTimer = setTimeout(step, 2500);
+}
 function requestNew(id) {
   $('#sheetNew').classList.remove('on');
-  if (S && !S.won && S.moves > 0) confirmBox('Começar um novo jogo? O jogo atual será perdido.', () => startVariant(id), 'Novo jogo');
-  else startVariant(id);
+  if (S && !S.won && !S.lost && S.moves > 0) confirmBox('Começar um novo jogo? O jogo atual será perdido.', () => newGame(id), 'Novo jogo');
+  else newGame(id);
 }
 
 /* ---------- salvar e restaurar ---------- */
@@ -969,7 +1057,7 @@ function init() {
   ['sheetNew', 'sheetCfg', 'sheetDead'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));
   $('#modalNo').onclick = () => $('#modal').classList.remove('on');
   $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
-  $('#winNew').onclick = () => startVariant(S.variant);
+  $('#winNew').onclick = () => newGame(S.variant);
   $('#finish').onclick = runAuto;
   $('#updGo').onclick = installUpdate;
   $('#updLater').onclick = () => { if (upd) { const st = updState(); st.skip = upd.version; lsSet('pac2.upd', JSON.stringify(st)); } renderUpdate(); $('#sheetCfg').classList.remove('on'); };
@@ -985,7 +1073,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();

@@ -25,6 +25,13 @@
   --blk:#f2ead8;--slot:rgba(255,255,255,.16);--ink:#f2ead8;--ink2:#8f95a3;--btn:rgba(255,255,255,.08);
   --back:repeating-linear-gradient(45deg,#2f3440 0 6px,#383e4c 6px 12px);--rad:.12;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
 }
+[data-theme=oled]{
+  --table:#000;--bar:#000;--card:#050505;--edge:#2c2c2c;
+  --blk:#d6d0bf;--red:#ff6f66;--slot:rgba(255,255,255,.12);--ink:#d6d0bf;--ink2:#7a7d86;--btn:rgba(255,255,255,.07);
+  --back:repeating-linear-gradient(45deg,#000 0 6px,#161616 6px 12px);--rad:.12;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+[data-theme=oled] #bar,[data-theme=oled] .panel{box-shadow:inset 0 0 0 1px #222}
+[data-theme=oled] .ov{background:rgba(0,0,0,.72)}
 [data-theme=coral]{--red:#ff7b72}
 [data-theme=dourado]{--red:#f2b84b}
 
@@ -52,7 +59,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #bar button:active{transform:scale(.92)}
 .btn:active{filter:brightness(1.3)}
 #bar button:disabled{opacity:.35}
-#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%) translateY(-8px);max-width:88%;background:var(--ink);color:var(--bar);padding:10px 16px;border-radius:14px;font-size:15px;font-weight:600;text-align:center;opacity:0;pointer-events:none;transition:.2s;z-index:80;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+#toast{position:fixed;left:50%;bottom:104px;transform:translateX(-50%) translateY(8px);max-width:88%;background:var(--ink);color:var(--bar);padding:10px 16px;border-radius:14px;font-size:15px;font-weight:600;text-align:center;opacity:0;pointer-events:none;transition:.2s;z-index:80;box-shadow:0 6px 18px rgba(0,0,0,.4)}
 #toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
 
 /* ---------- CARTAS ---------- */
@@ -95,8 +102,22 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 .nochip .card.art .idx{display:none}
 
 /* ---------- JANELAS ---------- */
-.ov{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.5);z-index:60}
-.ov.on{display:flex}
+.ov{position:fixed;inset:0;display:flex;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.5);z-index:60;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .22s ease,visibility 0s linear .22s}
+.ov.on{opacity:1;visibility:visible;pointer-events:auto;transition:opacity .22s ease,visibility 0s}
+.ov .panel{transform:translateY(28px);transition:transform .3s cubic-bezier(.2,.85,.25,1)}
+.ov.on .panel{transform:none}
+#modal .panel,#win .panel{transform:scale(.94);transition:transform .26s cubic-bezier(.2,.85,.25,1)}
+#modal.on .panel,#win.on .panel{transform:none}
+.opt,.tbtn,.seg button,.btn,#bar button{transition:background-color .15s,border-color .15s,transform .12s,opacity .15s}
+.opt:active,.tbtn:active,.seg button:active,.btn:active,#bar button:active{transform:scale(.97)}
+#prep{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%) scale(.92);z-index:90;background:var(--bar);color:var(--ink);padding:16px 22px;border-radius:16px;font-weight:600;font-size:15px;display:flex;gap:12px;align-items:center;opacity:0;visibility:hidden;pointer-events:none;transition:opacity .2s,transform .2s,visibility 0s .2s;box-shadow:0 8px 28px rgba(0,0,0,.45)}
+#prep.on{opacity:1;visibility:visible;transform:translate(-50%,-50%);transition:opacity .2s,transform .2s,visibility 0s}
+#prep i{width:18px;height:18px;border-radius:50%;border:3px solid var(--btn);border-top-color:var(--ink);animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+#tierRow{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:0 0 12px}
+#tierRow button{font:inherit;font-weight:600;font-size:14px;height:40px;border-radius:12px;border:2px solid transparent;background:var(--btn);color:var(--ink);cursor:pointer;touch-action:manipulation}
+#tierRow button.sel{border-color:var(--ink)}
+@media (prefers-reduced-motion:reduce){.ov,.ov .panel,#prep,#toast{transition-duration:.01s!important}}
 .panel{width:min(520px,100%);max-height:90vh;overflow:auto;background:var(--bar);border-radius:22px 22px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);color:var(--ink)}
 .panel h2{margin:0 0 14px;font-size:18px}
 .themes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
@@ -165,10 +186,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
   </div>
 </div>
 <div id="toast"></div>
+<div id="prep"><i></i>Preparando um jogo…</div>
 
 <div class="ov" id="sheetNew">
   <div class="panel">
     <h2>Novo jogo</h2>
+    <div class="lbl" style="margin-top:0">Dificuldade</div>
+    <div id="tierRow"></div>
     <div class="opts" id="newList"></div>
     <div class="lbl"></div>
     <button class="btn" id="closeNew" style="width:100%">Cancelar</button>

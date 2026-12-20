@@ -87,7 +87,7 @@ if(!dragged)ok('drag moves card',false,'none');
 for(const d of ['ingles','realista'.replace('a','')+'','indice']){ if(!P.T)break; }
 for(const d of ['ingles','realista','indice']){P.prefs.deck=d;P.applyPrefs(true);await wait(50);ok('deck '+d,!domOk()&&document.querySelectorAll('#board .card.art').length===(d==='indice'?0:P.insts().filter(Boolean).length),domOk());}
 // config UI
-ok('config built',document.querySelectorAll('#themeList .tbtn').length===4&&document.querySelectorAll('#deckList .tbtn').length===3&&document.querySelectorAll('#backList .tbtn').length===4);
+ok('config built',document.querySelectorAll('#themeList .tbtn').length===5&&document.querySelectorAll('#deckList .tbtn').length===3&&document.querySelectorAll('#backList .tbtn').length===4);
 // spider empty col message
 P.startVariant('s1',{seed:7,noAnim:true});await wait(50);
 // finishing flow: freecell forced win through solver
@@ -207,6 +207,61 @@ P.showDead();
   ok('dead: voltar 10',P.S.hist.length<=Math.max(0,before-10)&&!document.querySelector('#sheetDead').classList.contains('on'),before+'->'+P.S.hist.length);
   P.showDead();document.querySelector('#deadRestart').click();
   ok('dead: recomeçar mesma semente',P.S.seed===7&&P.S.moves===0&&JSON.stringify(P.S.table)===JSON.stringify(P.GAMES.klondike.deal(7,{draw:3})));
+}
+
+// ---- jogos garantidos + dificuldade ----
+{
+  const A=P.GAMES2;
+  for(const id of ['k1','k3','fc','s1','s2']){
+    const v=P.VARIANTS.find(x=>x.id===id);
+    const d=await P.findDeal(v,'any',8000,0);
+    const g=A[v.game];const r=g.rate(g.deal(d.seed,v.opts),v.game==='klondike'?3000:20000);
+    ok('garantia '+id+': a semente sorteada é vencível ('+d.tier+')',!!r&&d.exact,JSON.stringify(d));
+  }
+  for(const t of ['easy','hard']){
+    const v=P.VARIANTS.find(x=>x.id==='k1');
+    const d=await P.findDeal(v,t,8000,0);
+    const r=A.klondike.rate(A.klondike.deal(d.seed,v.opts),3000);
+    ok('faixa '+t+' k1: esforço '+(r&&r.effort)+' cai na faixa',d.exact?(r&&P.tierOf('k1',r.effort)===t):true,JSON.stringify(d));
+  }
+  P.prefs.tier='mid';document.querySelector('#new').click();
+  ok('seletor de dificuldade: 4 botões, Médio marcado',document.querySelectorAll('#tierRow button').length===4&&document.querySelector('#tierRow .sel').textContent==='Médio');
+  document.querySelector('#sheetNew').classList.remove('on');
+  P.prefs.tier='any';
+  await P.newGame('fc');await wait(50);
+  ok('newGame sorteia e começa jogo vencível',P.S.variant==='fc'&&P.S.moves===0&&!!P.S.tier);
+}
+// ---- klondike 1 carta: leque de 3 no descarte ----
+{
+  P.startVariant('k1',{seed:11,noAnim:true});await wait(50);
+  for(let i=0;i<4;i++){document.querySelector('.slot[data-k=s], #board .slot')&&0;P.doStock&&P.doStock();}
+  await wait(300);
+  const w=P.S.table.waste;
+  const xs=w.map(n=>{const el=P.insts().find(i=>i&&i.num===n);return el?+(/translate3d\(([-\d.]+)px/.exec(el.el.style.transform)||[])[1]:null;}).slice(-3);
+  ok('k1: descarte em leque com as 3 últimas ('+w.length+' cartas)',w.length>=3&&xs.length===3&&xs[0]<xs[1]&&xs[1]<xs[2],JSON.stringify(xs));
+}
+// ---- sem confirmação depois de perder ----
+{
+  P.startVariant('k3',{seed:7,noAnim:true});await wait(50);
+  P.S.moves=5;P.S.lost=false;
+  document.querySelector('#modal').classList.remove('on');
+  P.requestNew&&0;
+  P.showDead();
+  ok('perdeu: flag de derrota',P.S.lost===true);
+  document.querySelector('#deadNew').click();await wait(20);
+  document.querySelector('#newList .opt').click();await wait(400);
+  ok('perdeu: novo jogo sem caixa de confirmação',!document.querySelector('#modal').classList.contains('on'));
+}
+// ---- dica embaixo, tema oled ----
+{
+  const bottomY=document.querySelector('#bar').getBoundingClientRect().top;
+  document.querySelector('#toast').classList.remove('on');
+  P.toast('teste');await wait(400);
+  const tr=document.querySelector('#toast').getBoundingClientRect();const bottomY2=document.querySelector('#bar').getBoundingClientRect().top;
+  ok('toast/dica fica embaixo, acima da barra',tr.bottom<=bottomY2+10&&tr.top>innerHeight/2,tr.top+' '+tr.bottom+' '+bottomY+' ih='+innerHeight+' ch='+document.documentElement.clientHeight+' b='+getComputedStyle(document.querySelector('#toast')).bottom+' tf='+getComputedStyle(document.querySelector('#toast')).transform);
+  P.prefs.theme='oled';P.applyPrefs(false);
+  ok('tema oled: fundo preto puro',getComputedStyle(document.querySelector('#bar')).backgroundColor==='rgb(0, 0, 0)');
+  P.prefs.theme='coral';P.applyPrefs(false);
 }
 document.title='DONE '+out.filter(x=>x.startsWith('FAIL')).length+' fails';
 const pre=document.createElement('pre');pre.id='res';pre.textContent=out.join('\n');document.body.appendChild(pre);
