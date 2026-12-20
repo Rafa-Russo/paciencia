@@ -51,6 +51,10 @@ Para os testes, use `npm install` e depois `npm test`.
 - [Desenvolvimento](docs/desenvolvimento.md): testes, como atualizar a Toranpu e convenções
 - [Lançamento](docs/lancamento.md): build do APK, assinatura e verificação de atualização
 
+## Licença
+
+[MIT](LICENSE). Componentes de terceiros em [THIRD-PARTY.md](THIRD-PARTY.md).
+
 ## Créditos
 
 - Regras, solucionador e faces das cartas: [Toranpu](https://www.npmjs.com/package/@johnmorrisdotca/toranpu) (MIT)
