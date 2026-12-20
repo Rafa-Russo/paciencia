@@ -32,8 +32,14 @@
 }
 [data-theme=oled] #bar,[data-theme=oled] .panel{box-shadow:inset 0 0 0 1px #222}
 [data-theme=oled] .ov{background:rgba(0,0,0,.72)}
-[data-theme=coral]{--red:#ff7b72}
-[data-theme=dourado]{--red:#f2b84b}
+[data-theme=coral]{--red:#ff7b72;--c0:#f2ead8;--c1:#ff7b72;--c2:#ffa94d;--c3:#6cb2ff}
+[data-theme=dourado]{--red:#f2b84b;--c0:#f2ead8;--c1:#ff6f66;--c2:#f2b84b;--c3:#6cb2ff}
+[data-theme=oled]{--c0:#d6d0bf;--c1:#ff6f66;--c2:#ffa94d;--c3:#5fa8ff}
+/* nos temas escuros, quatro cores: copas vermelho, ouros laranja, paus azul, espadas claro */
+.card:not(.art).s0{color:var(--c0,var(--blk))}
+.card:not(.art).s1{color:var(--c1,var(--red))}
+.card:not(.art).s2{color:var(--c2,var(--red))}
+.card:not(.art).s3{color:var(--c3,var(--blk))}
 
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
@@ -51,6 +57,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #cfg.dot::after{content:'';position:absolute;top:2px;left:calc(50% + 10px);width:12px;height:12px;border-radius:50%;background:#ff4d4d;border:2px solid var(--bar)}
 #updCard{display:none;background:var(--btn);border-radius:16px;padding:14px;margin-bottom:6px}
 #updCard.on{display:block}
+#updStatus{display:block;color:var(--ink2);font-size:13px;margin:8px 2px 0;min-height:16px}
+#updCheck:disabled{opacity:.6}
 #updCard b{display:block;font-size:16px}
 #updCard small{display:block;color:var(--ink2);margin:2px 0 10px;font-size:13px}
 #updCard .row{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -213,6 +221,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
     <div class="lbl">Recordes</div>
     <div id="recList"></div>
     <button class="btn" id="recReset" style="width:100%;margin-top:8px;font-size:13px;height:40px">Zerar recordes</button>
+    <div class="lbl">Versão</div>
+    <button class="btn" id="updCheck" style="width:100%">Buscar atualização</button>
+    <small id="updStatus"></small>
     <div class="lbl"></div>
     <button class="btn" id="closeCfg" style="width:100%">Fechar</button>
   </div>

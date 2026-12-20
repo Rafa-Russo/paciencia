@@ -158,6 +158,15 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   ok('update: no máximo 1 verificação por 20 h',called===0&&u===null);
   u=await P.checkUpdate({force:true,current:'dev',fetchImpl:rel('v9.0.0')});
   ok('update: versão dev não verifica',u===null);
+  // botão "Buscar atualização"
+  localStorage.setItem('pac2.upd',JSON.stringify({last:Date.now(),skip:'1.3.0'}));
+  let r=await P.manualUpdate({current:'1.0.0',fetchImpl:rel('v1.3.0'),noInstall:true});
+  ok('botão buscar: acha versão nova mesmo dentro das 20 h e mesmo após "Depois"',r==='found'&&document.querySelector('#updCard').classList.contains('on')&&/1\.3\.0/.test(document.querySelector('#updStatus').textContent)&&!document.querySelector('#updCheck').disabled);
+  r=await P.manualUpdate({current:'1.3.0',fetchImpl:rel('v1.3.0'),noInstall:true});
+  ok('botão buscar: já na última',r==='latest'&&/mais recente/.test(document.querySelector('#updStatus').textContent));
+  r=await P.manualUpdate({current:'1.0.0',fetchImpl:async()=>{throw new Error('off')},noInstall:true});
+  ok('botão buscar: erro mostra mensagem (não silencioso)',r==='error'&&/Não consegui/.test(document.querySelector('#updStatus').textContent));
+  ok('versão dev: botão avisa',(await P.manualUpdate({current:'dev'}))==='dev');
   // baixar e abrir o instalador (plugins simulados)
   await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.3.0')});
   let opened=null,dl=null;
@@ -251,6 +260,14 @@ P.showDead();
   document.querySelector('#deadNew').click();await wait(20);
   document.querySelector('#newList .opt').click();await wait(400);
   ok('perdeu: novo jogo sem caixa de confirmação',!document.querySelector('#modal').classList.contains('on'));
+}
+// ---- quatro cores nos temas escuros ----
+{
+  const col=th=>{P.prefs.theme=th;P.applyPrefs(false);const g=n=>{const el=P.insts().find(i=>i&&i.num===n);return getComputedStyle(el.el).color;};return [g(0),g(13),g(26),g(39)];};
+  P.prefs.deck='indice';P.applyPrefs(true);
+  for(const th of ['coral','dourado','oled']){const c=col(th);ok('4 cores '+th+': todos os naipes diferentes',new Set(c).size===4,c.join(' | '));}
+  const f=col('flat');ok('flat continua em 2 cores',f[1]===f[2]&&f[0]===f[3]&&f[0]!==f[1],f.join(' | '));
+  P.prefs.theme='coral';P.applyPrefs(false);
 }
 // ---- dica embaixo, tema oled ----
 {

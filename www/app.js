@@ -257,7 +257,7 @@ function buildCardEl(n, deck) {
   deck = deck || prefs.deck;
   const r = rankOf(n), sy = SUITL[suitOf(n)], rk = RANKCH[r - 1];
   const el = document.createElement('div');
-  el.className = 'card ' + (redOf(n) ? 'red' : 'blk') + (deck !== 'indice' ? ' art' : '');
+  el.className = 'card s' + suitOf(n) + ' ' + (redOf(n) ? 'red' : 'blk') + (deck !== 'indice' ? ' art' : '');
   const idx = `<span class="rk${r === 10 ? ' ten' : ''}">${rk}</span>${useSvg('su', 's' + sy)}`;
   if (deck === 'indice') {
     const mid = r <= 10 ? useSvg('pip big', 's' + sy, 'left:50%;top:67%') : useSvg('face', 'f' + rk);
@@ -1006,15 +1006,33 @@ async function checkUpdate(o = {}) {
     const to = setTimeout(() => ctl && ctl.abort(), 8000);
     const r = await f(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: ctl ? ctl.signal : undefined });
     clearTimeout(to);
-    if (!r.ok) return null;
+    if (!r.ok) { if (o.status) o.status.v = 'error'; return null; }
     const j = await r.json();
     const asset = (j.assets || []).find(x => /\.apk$/i.test(x.name));
     const st = updState(); st.last = Date.now(); lsSet('pac2.upd', JSON.stringify(st));
-    if (!asset || cmpVer(j.tag_name, cur) <= 0) { upd = null; renderUpdate(); return null; }
+    if (!asset || cmpVer(j.tag_name, cur) <= 0) { upd = null; renderUpdate(); if (o.status) o.status.v = 'latest'; return null; }
     upd = { version: String(j.tag_name).replace(/^v/, ''), url: asset.browser_download_url, size: asset.size };
     renderUpdate();
     return upd;
-  } catch (e) { return null; }
+  } catch (e) { if (o.status) o.status.v = 'error'; return null; }
+}
+/** Botão das configurações: verifica agora (sem o intervalo de 20 h) e já baixa o APK se houver versão nova. */
+async function manualUpdate(o = {}) {
+  const btn = $('#updCheck'), msg = $('#updStatus'), cur = o.current || window.APP_VERSION;
+  if (!cur || cur === 'dev') { msg.textContent = 'Versão de desenvolvimento: não verifica atualização.'; return 'dev'; }
+  btn.disabled = true; btn.textContent = 'Procurando…'; msg.textContent = '';
+  const status = { v: '' };
+  const st = updState(); delete st.skip; lsSet('pac2.upd', JSON.stringify(st));
+  const found = await checkUpdate({ force: true, status, fetchImpl: o.fetchImpl, current: o.current });
+  btn.disabled = false; btn.textContent = 'Buscar atualização';
+  if (found) {
+    msg.textContent = 'Nova versão ' + found.version + ' encontrada.';
+    if (o.noInstall || !isNative()) return 'found';
+    installUpdate();
+    return 'found';
+  }
+  msg.textContent = status.v === 'error' ? 'Não consegui consultar agora. Tente de novo mais tarde.' : 'Você já está na versão mais recente (' + cur + ').';
+  return status.v || 'latest';
 }
 async function installUpdate() {
   if (!upd) return;
@@ -1060,6 +1078,8 @@ function init() {
   $('#winNew').onclick = () => newGame(S.variant);
   $('#finish').onclick = runAuto;
   $('#updGo').onclick = installUpdate;
+  $('#updCheck').onclick = () => manualUpdate();
+  $('#updStatus').textContent = 'Versão instalada: ' + (window.APP_VERSION === 'dev' ? 'desenvolvimento' : window.APP_VERSION);
   $('#updLater').onclick = () => { if (upd) { const st = updState(); st.skip = upd.version; lsSet('pac2.upd', JSON.stringify(st)); } renderUpdate(); $('#sheetCfg').classList.remove('on'); };
   setTimeout(() => checkUpdate(), 4000);
   $('#deadBack').onclick = () => { $('#sheetDead').classList.remove('on'); for (let i = 0; i < 10; i++) undo(); S.since = 0; S.best = progressOf(S.table); };
@@ -1073,7 +1093,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, manualUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();
