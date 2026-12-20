@@ -1,27 +1,58 @@
 # Paciência
 
-Klondike sem anúncios, com 4 temas de carta (Flat, Clássico, Escuro coral, Escuro dourado), cartas de leitura fácil, desfazer e jogo salvo automaticamente.
+Jogo de paciência para Android, sem anúncios, feito para ler as cartas de relance.
+Klondike, FreeCell e Spider, com temas, baralhos ilustrados, dica, recordes e jogos de solução garantida.
 
-O jogo é uma página só (`www/index.html`) empacotada como app Android com Capacitor.
+![Paciência em quatro temas](docs/img/hero.jpg)
 
-## Gerar uma nova versão do APK
+## O que tem
 
-1. Aumente o campo `version` no `package.json` (por exemplo `1.0.1`).
-2. Faça commit e push na `main`.
+- **Três jogos, seis modos:** Klondike (1 ou 3 cartas), FreeCell e Spider (1, 2 ou 4 naipes).
+- **Cartas legíveis:** índice grande no canto e no centro, pensado para telas pequenas.
+- **Cinco temas:** Flat, Clássico, Escuro coral, Escuro dourado e OLED (preto puro, para economizar bateria).
+- **Baralhos:** Índice grande, Inglês clássico e Realista, com escolha de verso.
+- **Dica** que explica a jogada em texto e **tela de "sem saída"** quando o jogo não tem mais solução.
+- **Jogos vencíveis e dificuldade:** cada distribuição é testada antes de ser entregue, com faixas Fácil, Médio e Difícil.
+- **Recordes** de tempo e de jogadas por modo, jogo salvo automaticamente e desfazer.
+- **Aviso de nova versão** discreto, que baixa o APK em segundo plano.
 
-O GitHub Actions compila o APK e cria a Release `v1.0.1` com o arquivo `Paciencia-1.0.1.apk`. Push sem mudar a versão só gera o APK em Actions > Artifacts.
+<p>
+  <img src="docs/img/novo-jogo.jpg" width="23%" alt="Menu de novo jogo com seletor de dificuldade">
+  <img src="docs/img/config.jpg" width="23%" alt="Configurações com temas e baralhos">
+  <img src="docs/img/classico.jpg" width="23%" alt="Klondike no tema Clássico com baralho Inglês">
+  <img src="docs/img/spider.jpg" width="23%" alt="Spider de 2 naipes">
+</p>
 
-## Assinatura
+## Como funciona
 
-O APK é assinado com `android/app/paciencia.jks` (senha `paciencia`), para que cada versão atualize a anterior sem desinstalar. Mantenha o repositório privado.
+O app é uma página web (HTML, CSS e JavaScript sem framework) dentro de um app Android criado com [Capacitor](https://capacitorjs.com/).
+A pasta `www/` é o jogo inteiro e roda igual no navegador e no celular.
 
-## Jogos, dica e baralhos (v1.1)
+As regras de cada jogo, o solucionador e a arte das cartas vêm da biblioteca [Toranpu](https://www.npmjs.com/package/@johnmorrisdotca/toranpu).
+O código do projeto cuida do que fica em volta: interface, animações, dica, busca de jogos sem saída, dificuldade, recordes, temas e atualização.
 
-- Jogos: Klondike (1 ou 3 cartas), FreeCell e Spider (1, 2 ou 4 naipes).
-- Regras, solucionador (usado na dica) e arte das cartas vêm da biblioteca [Toranpu](https://www.npmjs.com/package/@johnmorrisdotca/toranpu) (MIT), empacotada em `www/vendor/toranpu.js` (`npm run build:vendor`).
-- Arte dos baralhos "Inglês clássico" (figuras de Dmitry Fomin, CC0) e "Realista" (Byron Knoll, domínio público).
-- Testes automáticos: `npm test` (Chrome headless).
+```
+www/            o jogo (index.html, app.js, vendor/toranpu.js)
+android/        projeto Android gerado pelo Capacitor
+tests/          testes automáticos no Chrome headless
+vendor-src/     entrada para empacotar a Toranpu
+docs/           documentação detalhada
+```
 
-## Assinatura do APK
+## Rodar e testar
 
-A chave de assinatura não fica no repositório. O workflow lê os Secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_PASSWORD` e `KEY_ALIAS`.
+Para jogar no computador, abra `www/index.html` no navegador.
+Para os testes, use `npm install` e depois `npm test`.
+
+## Documentação
+
+- [Arquitetura](docs/arquitetura.md): como o código é organizado e como o estado do jogo funciona
+- [Jogos, dica e dificuldade](docs/jogos-e-dificuldade.md): solucionador, busca de jogos sem saída e faixas de dificuldade
+- [Desenvolvimento](docs/desenvolvimento.md): testes, como atualizar a Toranpu e convenções
+- [Lançamento](docs/lancamento.md): build do APK, assinatura e verificação de atualização
+
+## Créditos
+
+- Regras, solucionador e faces das cartas: [Toranpu](https://www.npmjs.com/package/@johnmorrisdotca/toranpu) (MIT)
+- Arte do baralho "Inglês clássico": Dmitry Fomin (CC0)
+- Arte do baralho "Realista": Byron Knoll (domínio público)

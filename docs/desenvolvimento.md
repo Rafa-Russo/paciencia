@@ -1,0 +1,39 @@
+# Desenvolvimento
+
+## Rodar
+
+Abra `www/index.html` no navegador. Parâmetros úteis depois do `#`, combináveis com `&`:
+
+| Parâmetro | Efeito |
+| --- | --- |
+| `fresh` | ignora o jogo salvo |
+| `seed=123` | distribuição fixa |
+| `variant=k1` | modo (`k1`, `k3`, `fc`, `s1`, `s2`, `s4`) |
+| `theme=oled`, `deck=ingles` | tema e baralho |
+| `sheet=new` ou `sheet=cfg` | abre uma janela |
+| `noanim` | sem animação de entrada |
+
+## Testes
+
+```
+npm install
+npm test
+```
+
+Os testes rodam em Chrome headless (`tests/run.sh`) e cobrem distribuições, jogadas aleatórias, desfazer, dica, toque e arrasto, trocas de tema e baralho, solucionador, busca exata, jogos garantidos, recordes e verificação de atualização.
+`npm run test:perf` mede o tempo real da busca exata, que o `run.sh` não consegue medir porque usa tempo virtual.
+
+## Atualizar a Toranpu
+
+```
+npm install @johnmorrisdotca/toranpu@latest
+npm run build:vendor
+```
+
+Depois rode os testes e refaça a medição de dificuldade se o solucionador mudou.
+
+## Convenções
+
+- Sem framework e sem etapa de build para o jogo. `www/` roda como está.
+- Textos da interface curtos e diretos, em português.
+- Mexeu na lógica? Acrescente um teste em `tests/test.js`.

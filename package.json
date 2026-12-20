@@ -16,6 +16,7 @@
   },
   "scripts": {
     "build:vendor": "esbuild vendor-src/entry.js --bundle --format=iife --global-name=Toranpu --minify --outfile=www/vendor/toranpu.js",
-    "test": "sh tests/run.sh"
+    "test": "sh tests/run.sh",
+    "test:perf": "sh tests/perf.sh"
   }
 }
