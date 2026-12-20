@@ -704,9 +704,34 @@ function resolveDrop(sp, cx, cy) {
   return null;
 }
 
+/* ---------- recordes ---------- */
+function loadStats() { try { return JSON.parse(lsGet('pac2.stats') || '{}'); } catch (e) { return {}; } }
+/** Registra uma vitória; devolve quais recordes foram batidos. */
+function recordWin(variant, t, moves) {
+  const all = loadStats(), r = all[variant] || { wins: 0, bestTime: null, bestMoves: null };
+  const out = { time: r.bestTime === null || t < r.bestTime, moves: r.bestMoves === null || moves < r.bestMoves, first: r.wins === 0 };
+  r.wins++;
+  if (out.time) r.bestTime = t;
+  if (out.moves) r.bestMoves = moves;
+  all[variant] = r; lsSet('pac2.stats', JSON.stringify(all));
+  return out;
+}
+function renderRecords() {
+  const all = loadStats();
+  const rows = VARIANTS.map(v => {
+    const r = all[v.id];
+    return `<div class="rec"><span><b>${v.short}</b></span><span>${r && r.bestTime !== null ? fmt(r.bestTime) : '-'}</span><span>${r && r.bestMoves !== null ? r.bestMoves : '-'}</span><span>${r ? r.wins : 0}</span></div>`;
+  });
+  $('#recList').innerHTML = '<div class="rec h"><span>Jogo</span><span>Tempo</span><span>Jogadas</span><span>Vit.</span></div>' + rows.join('');
+}
+
 /* ---------- vitória ---------- */
 function showWin() {
-  $('#winStats').textContent = `${S.moves} movimentos em ${fmt(S.t)}`;
+  const rec = recordWin(S.variant, S.t, S.moves);
+  const best = loadStats()[S.variant];
+  const tags = (rec.first ? '' : (rec.time ? '<span class="newrec">Novo recorde de tempo!</span>' : '') + (rec.moves ? '<span class="newrec">Novo recorde de jogadas!</span>' : ''));
+  $('#winStats').innerHTML = `${S.moves} jogadas em ${fmt(S.t)}<br><small>Seus recordes: ${fmt(best.bestTime)} · ${best.bestMoves} jogadas</small>` + (tags ? '<br>' + tags : '<br><span class="newrec">Primeira vitória neste modo!</span>');
+  renderRecords();
   $('#win').classList.add('on');
   celebrate();
 }
@@ -940,7 +965,8 @@ function init() {
   $('#undo').onclick = undo;
   $('#hintBtn').onclick = showHint;
   $('#new').onclick = () => { buildNewUi(); $('#sheetNew').classList.add('on'); };
-  $('#cfg').onclick = () => $('#sheetCfg').classList.add('on');
+  $('#cfg').onclick = () => { renderRecords(); $('#sheetCfg').classList.add('on'); };
+  $('#recReset').onclick = () => confirmBox('Apagar todos os recordes?', () => { lsSet('pac2.stats', '{}'); renderRecords(); }, 'Apagar');
   $('#closeNew').onclick = () => $('#sheetNew').classList.remove('on');
   $('#closeCfg').onclick = () => $('#sheetCfg').classList.remove('on');
   ['sheetNew', 'sheetCfg'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));
@@ -963,7 +989,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();

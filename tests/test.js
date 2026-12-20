@@ -168,6 +168,23 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   ok('update: "Depois" some com a bolinha',!document.querySelector('#cfg').classList.contains('dot'));
   delete window.Capacitor;localStorage.removeItem('pac2.upd');
 }
+// recordes
+{
+  localStorage.removeItem('pac2.stats');
+  let r=P.recordWin('k1',100,50);ok('recorde: primeira vitória grava',r.first&&P.loadStats().k1.bestTime===100&&P.loadStats().k1.wins===1);
+  r=P.recordWin('k1',120,40);ok('recorde: só jogadas melhorou',!r.time&&r.moves&&P.loadStats().k1.bestTime===100&&P.loadStats().k1.bestMoves===40&&P.loadStats().k1.wins===2);
+  r=P.recordWin('k1',90,60);ok('recorde: só tempo melhorou',r.time&&!r.moves&&P.loadStats().k1.bestTime===90&&P.loadStats().k1.bestMoves===40);
+  r=P.recordWin('s2',300,200);ok('recorde: modos independentes',r.first&&P.loadStats().s2.wins===1&&P.loadStats().k1.wins===3);
+  // vitória real pelo jogo
+  P.startVariant('fc',{seed:7,noAnim:true});await wait(50);
+  const ln=P.GAMES.freecell.solve(P.S.table,20000);for(const m of ln)P.applyMove(m);await wait(700);
+  const st=P.loadStats().fc;
+  ok('recorde: vitória real é registrada e aparece na tela',P.S.won&&st&&st.wins===1&&st.bestMoves===P.S.moves&&/recorde|Primeira/.test(document.querySelector('#winStats').textContent),document.querySelector('#winStats').textContent);
+  P.renderRecords();
+  ok('recorde: lista nas configurações',document.querySelectorAll('#recList .rec').length===7&&document.querySelector('#recList').textContent.includes('FreeCell'));
+  document.querySelector('#recReset').click();document.querySelector('#modalYes').click();
+  ok('recorde: zerar apaga tudo',Object.keys(P.loadStats()).length===0);
+}
 // tempo/bateria: pior caso deve respeitar teto de tempo
 for(const v of ['k3','s4']){
   P.startVariant(v,{seed:7,noAnim:true});await wait(50);

@@ -122,6 +122,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 .backs .tbtn{padding:6px 2px;font-size:12px}
 .backs img,.backs .bsw{display:block;width:34px;height:48px;margin:0 auto 4px;border-radius:5px;object-fit:cover}
 .backs .bsw{background:var(--back)}
+#recList .rec{display:grid;grid-template-columns:1.5fr 1fr 1fr .6fr;gap:6px;align-items:center;padding:8px 2px;border-bottom:1px solid rgba(255,255,255,.08);font-size:14px;font-variant-numeric:tabular-nums}
+#recList .rec.h{color:var(--ink2);font-size:11px;letter-spacing:.06em;text-transform:uppercase}
+#recList .rec b{font-weight:600}
+#recList .rec span:not(:first-child){text-align:right}
+.newrec{display:inline-block;margin:2px 4px;background:#ffd23f;color:#1b1b1b;border-radius:10px;padding:2px 10px;font-size:13px;font-weight:700}
 #modal{align-items:center}
 #modal .panel{border-radius:22px;width:min(340px,88%);padding:22px}
 #modal p{margin:0 0 18px;font-size:16px;line-height:1.4}
@@ -181,6 +186,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
     <div class="seg" id="chipSeg"><button data-v="1">Ligado</button><button data-v="0">Desligado</button></div>
     <div class="lbl">Verso das cartas</div>
     <div class="backs" id="backList"></div>
+    <div class="lbl">Recordes</div>
+    <div id="recList"></div>
+    <button class="btn" id="recReset" style="width:100%;margin-top:8px;font-size:13px;height:40px">Zerar recordes</button>
     <div class="lbl"></div>
     <button class="btn" id="closeCfg" style="width:100%">Fechar</button>
   </div>
