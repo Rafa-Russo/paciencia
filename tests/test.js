@@ -1,0 +1,105 @@
+(async()=>{
+const out=[];const ok=(n,c,x)=>out.push((c?'PASS ':'FAIL ')+n+(c?'':' '+(x||'')));
+const P=window.__pac;const wait=ms=>new Promise(r=>setTimeout(r,ms));
+let seedR=12345;const rr=()=>{seedR=(seedR*1103515245+12345)&0x7fffffff;return seedR/0x7fffffff};
+function count(){const A=P.GAMES[P.S.game];return A.view(P.S.table).reduce((a,p)=>a+p.cards.length,0)}
+function domOk(){ // every inst el exists, positions set, instances per pile match table
+  const A=P.GAMES[P.S.game];const view=A.view(P.S.table);const pi=P.pileInsts();
+  for(const p of view){const arr=pi.get(p.key);if(!arr||arr.length!==p.cards.length)return 'pile '+p.key;
+    for(let i=0;i<arr.length;i++)if(arr[i].num!==p.cards[i])return 'card '+p.key+i;}
+  const n=P.insts().filter(Boolean).length;if(n!==count())return 'insts '+n+' vs '+count();
+  const els=document.querySelectorAll('#board .card').length;if(els!==n)return 'els '+els;return null}
+for(const v of P.VARIANTS){
+  P.startVariant(v.id,{seed:7,noAnim:true});await wait(50);
+  const A=P.GAMES[v.game];const exp=v.game==='spider'?104:52;
+  ok(v.id+' deal count',count()===exp,count());
+  ok(v.id+' dom after deal',!domOk(),domOk());
+  let n=0,bad=null;const h0=P.S.hist.length;
+  for(let i=0;i<200&&!P.S.won;i++){
+    const ms=A.moves(P.S.table);if(!ms.length)break;
+    const m=ms[Math.floor(rr()*ms.length)];
+    if(!P.applyMove(m)){bad='rejected '+JSON.stringify(m);break}
+    n++;const d=domOk();if(d){bad=d;break}
+    if(count()!==exp){bad='count';break}
+  }
+  ok(v.id+' random play '+n,!bad,bad);
+  // undo all
+  let u=0;while(P.S.hist.length){P.undo();u++}
+  ok(v.id+' undo all '+u,JSON.stringify(P.S.table)===JSON.stringify(A.deal(7,v.opts))&&!domOk(),domOk());
+  // hint legality over a playthrough using hints only
+  let hbad=null,hn=0,solvedHint=0;
+  for(let i=0;i<400&&!P.S.won;i++){
+    const h=P.hintMove(P.S.table);if(!h)break;
+    if(h.solved)solvedHint++;
+    const info=P.describeHint(h);if(!info.text){hbad='notext';break}
+    if(!P.applyMove(h.move)){hbad='illegal hint '+JSON.stringify(h.move);break}hn++;
+    if(domOk()){hbad=domOk();break}
+    if(A.finishing(P.S.table)){const f=A.finishing(P.S.table);for(const m of f)if(!P.applyMove(m))break;}
+  }
+  const prog=v.game==='klondike'?P.S.table.foundation.reduce((a,b)=>a+b,0):v.game==='spider'?P.S.table.done.length:P.S.table.foundation.reduce((a,b)=>a+b,0);
+  ok(v.id+' hints '+hn+' (solver '+solvedHint+') won='+P.S.won+' progress='+prog+' moves='+P.S.moves,!hbad,hbad);
+}
+// UI checks on klondike: show hint highlights, tap, drag
+P.startVariant('k3',{seed:7,noAnim:true});await wait(50);
+P.showHint();await wait(50);
+ok('hint highlight',document.querySelectorAll('.hint').length>0);
+ok('hint toast',document.querySelector('#toast').classList.contains('on')&&document.querySelector('#toast').textContent.length>5,document.querySelector('#toast').textContent);
+function pe(type,x,y,t){(t||window).dispatchEvent?0:0;const ev=new PointerEvent(type,{clientX:x,clientY:y,pointerId:1,bubbles:true,button:0,isPrimary:true});return ev}
+// tap stock
+const stockBefore=P.S.table.stock.length;
+const st=P.insts().find(i=>i&&i.pile==='s');const sr=st.el.getBoundingClientRect();
+st.el.dispatchEvent(pe('pointerdown',sr.left+5,sr.top+5));window.dispatchEvent(pe('pointerup',sr.left+5,sr.top+5));
+ok('tap stock draws 3',P.S.table.stock.length===stockBefore-3&&P.S.table.waste.length===3,P.S.table.stock.length);
+// tap-move: find a column top with an available tap move
+P.startVariant('k1',{seed:7,noAnim:true});await wait(50);
+let tapped=false;
+for(let tries=0;tries<30&&!tapped;tries++){
+  const t=P.S.table;
+  for(let c=1;c<=7&&!tapped;c++){const col=t.tableau[c-1];if(!col.cards.length)continue;const sp={pile:String(c),index:col.cards.length-1};const m=P.GAMES.klondike.tap(t,sp);
+    if(m){const inst=P.pileInsts().get(String(c))[col.cards.length-1];const r=inst.el.getBoundingClientRect();const cnt=P.S.moves;
+      inst.el.dispatchEvent(pe('pointerdown',r.left+8,r.top+8));window.dispatchEvent(pe('pointerup',r.left+8,r.top+8));
+      tapped=P.S.moves===cnt+1;ok('tap moves card',tapped);}}
+  if(!tapped){P.doStock();}
+}
+if(!tapped)ok('tap moves card',false,'no tap found');
+// drag: legal move via moveFor
+P.startVariant('k1',{seed:7,noAnim:true});await wait(50);
+let dragged=false;
+for(let tries=0;tries<40&&!dragged;tries++){
+  const t=P.S.table;
+  for(let c=1;c<=7&&!dragged;c++){const col=t.tableau[c-1];if(!col.cards.length)continue;
+    for(let d=1;d<=7&&!dragged;d++){if(d===c)continue;const sp={pile:String(c),index:col.cards.length-1};const m=P.GAMES.klondike.moveFor(t,sp,String(d));
+      if(m&&t.tableau[d-1].cards.length){const inst=P.pileInsts().get(String(c))[col.cards.length-1];const r=inst.el.getBoundingClientRect();
+        const dst=P.pileInsts().get(String(d));const dr=dst[dst.length-1].el.getBoundingClientRect();const cnt=P.S.moves;
+        inst.el.dispatchEvent(pe('pointerdown',r.left+8,r.top+8));
+        window.dispatchEvent(pe('pointermove',r.left+30,r.top+30));
+        window.dispatchEvent(pe('pointermove',dr.left+8,dr.top+dr.height*.3));
+        window.dispatchEvent(pe('pointerup',dr.left+8,dr.top+dr.height*.3));
+        dragged=P.S.moves===cnt+1;ok('drag moves card',dragged,P.S.moves+' '+cnt);}}}
+  if(!dragged)P.doStock();
+}
+if(!dragged)ok('drag moves card',false,'none');
+// drop outside returns
+{const t=P.S.table;let c=1;while(!t.tableau[c-1].cards.length)c++;const inst=P.pileInsts().get(String(c)).slice(-1)[0];const r=inst.el.getBoundingClientRect();const cnt=P.S.moves;
+ inst.el.dispatchEvent(pe('pointerdown',r.left+8,r.top+8));window.dispatchEvent(pe('pointermove',r.left+9,r.top+300));window.dispatchEvent(pe('pointerup',r.left+9,r.top+300));
+ ok('drop outside keeps state',P.S.moves===cnt&&!domOk(),domOk());}
+// deck switch & theme switch keep dom consistent
+for(const d of ['ingles','realista'.replace('a','')+'','indice']){ if(!P.T)break; }
+for(const d of ['ingles','realista','indice']){P.prefs.deck=d;P.applyPrefs(true);await wait(50);ok('deck '+d,!domOk()&&document.querySelectorAll('#board .card.art').length===(d==='indice'?0:P.insts().filter(Boolean).length),domOk());}
+// config UI
+ok('config built',document.querySelectorAll('#themeList .tbtn').length===4&&document.querySelectorAll('#deckList .tbtn').length===3&&document.querySelectorAll('#backList .tbtn').length===4);
+// spider empty col message
+P.startVariant('s1',{seed:7,noAnim:true});await wait(50);
+// finishing flow: freecell forced win through solver
+P.startVariant('fc',{seed:7,noAnim:true});await wait(50);
+const line=P.GAMES.freecell.solve(P.S.table,20000);
+ok('freecell solver line',!!line&&line.length>0);
+if(line){let g=true;for(const m of line){if(!P.applyMove(m)){g=false;break}}ok('freecell solved via solver -> won',g&&P.S.won,P.S.won);
+ await wait(700);ok('win overlay',document.querySelector('#win').classList.contains('on'));}
+// save/restore
+P.startVariant('s2',{seed:11,noAnim:true});await wait(50);
+const ms=P.GAMES.spider.moves(P.S.table);P.applyMove(ms[0]);
+const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(saved).variant==='s2');
+document.title='DONE '+out.filter(x=>x.startsWith('FAIL')).length+' fails';
+const pre=document.createElement('pre');pre.id='res';pre.textContent=out.join('\n');document.body.appendChild(pre);
+})().catch(e=>{document.title='ERR';const pre=document.createElement('pre');pre.id='res';pre.textContent='ERR '+e.stack;document.body.appendChild(pre)});

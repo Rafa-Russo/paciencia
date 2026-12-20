@@ -1,0 +1,7 @@
+{
+  "appId": "com.russo.paciencia",
+  "appName": "Paciência",
+  "webDir": "www",
+  "backgroundColor": "#0f1115",
+  "android": { "allowMixedContent": false }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Paciência</string>
+    <string name="title_activity_main">Paciência</string>
+    <string name="package_name">com.russo.paciencia</string>
+    <string name="custom_url_scheme">com.russo.paciencia</string>
+</resources>

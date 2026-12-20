@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-theme="coral">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0f1115">
+<title>Paciência</title>
+<meta name="claude:search" content="Paciência: Klondike, FreeCell e Spider para jogar no celular, sem anúncios. Toque numa carta para movê-la ou arraste, peça dicas, desfaça jogadas e escolha entre 4 temas e 3 baralhos (índice grande, inglês clássico ilustrado e realista).">
+<style>
+:root{--rad:.12;--inner:transparent;--ratio:1.4;--hint:#ffd54a}
+/* ---------- TEMAS ---------- */
+[data-theme=flat]{
+  --table:linear-gradient(#3d4d70,#2e3a58);--bar:#262f47;--card:#fbfbfd;--edge:#d3d8e2;
+  --blk:#2b2f3a;--red:#e5484d;--slot:rgba(255,255,255,.22);--ink:#eef1f8;--ink2:#aeb7cf;--btn:rgba(255,255,255,.12);
+  --back:repeating-linear-gradient(45deg,#6d8be0 0 6px,#5b79cf 6px 12px);--rad:.13;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+[data-theme=classico]{
+  --table:radial-gradient(ellipse at 50% 35%,#2a7a4d 0%,#1d5a39 60%,#154229 100%);--bar:#123a25;--card:#fbf6e6;--edge:#8a7a55;
+  --blk:#111111;--red:#b3202a;--slot:rgba(255,255,255,.22);--ink:#f3efe0;--ink2:#b7d1bf;--btn:rgba(255,255,255,.12);
+  --back:repeating-linear-gradient(45deg,#8e1f2b 0 5px,#a32a37 5px 10px);--rad:.08;--inner:#c9bb93;
+  --font:Georgia,"Times New Roman","DejaVu Serif",serif;
+}
+[data-theme=coral],[data-theme=dourado]{
+  --table:linear-gradient(#181b21,#121418);--bar:#0f1115;--card:#252932;--edge:#4a4f5c;
+  --blk:#f2ead8;--slot:rgba(255,255,255,.16);--ink:#f2ead8;--ink2:#8f95a3;--btn:rgba(255,255,255,.08);
+  --back:repeating-linear-gradient(45deg,#2f3440 0 6px,#383e4c 6px 12px);--rad:.12;--font:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+}
+[data-theme=coral]{--red:#ff7b72}
+[data-theme=dourado]{--red:#f2b84b}
+
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overscroll-behavior:none;user-select:none;-webkit-user-select:none}
+#app{height:100vh;height:100dvh;display:flex;flex-direction:column;background:var(--table)}
+#hud{display:grid;grid-template-columns:1.5fr 1fr 1fr;gap:8px;padding:calc(env(safe-area-inset-top) + 10px) 16px 8px;text-align:center;font-variant-numeric:tabular-nums}
+#hud .st small{display:block;font-size:12px;letter-spacing:.08em;color:var(--ink2)}
+#hud .st b{display:block;font-size:22px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hud .st:first-child b{font-size:16px;line-height:30px}
+#board{flex:1;position:relative;overflow:hidden;touch-action:none}
+#bar{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:6px 10px calc(env(safe-area-inset-bottom) + 12px);padding:8px 4px;background:var(--bar);border-radius:18px}
+.btn{font:inherit;font-size:15px;font-weight:600;color:var(--ink);background:var(--btn);border:0;border-radius:14px;height:52px;touch-action:manipulation;cursor:pointer}
+#bar button{font:inherit;font-size:14px;font-weight:600;color:var(--ink);background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;touch-action:manipulation;cursor:pointer}
+#bar svg{width:42px;height:42px}
+#bar button:active{transform:scale(.92)}
+.btn:active{filter:brightness(1.3)}
+#bar button:disabled{opacity:.35}
+#toast{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 52px);transform:translateX(-50%) translateY(-8px);max-width:88%;background:var(--ink);color:var(--bar);padding:10px 16px;border-radius:14px;font-size:15px;font-weight:600;text-align:center;opacity:0;pointer-events:none;transition:.2s;z-index:80;box-shadow:0 6px 18px rgba(0,0,0,.4)}
+#toast.on{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* ---------- CARTAS ---------- */
+.card,.slot{position:absolute;left:0;top:0;width:var(--cw);height:calc(var(--cw)*var(--ratio));border-radius:calc(var(--cw)*var(--rad))}
+.card{background:var(--card);border:1.5px solid var(--edge);color:var(--blk);font-family:var(--font);
+  box-shadow:0 1px 3px rgba(0,0,0,.28);transition:transform .22s cubic-bezier(.2,.8,.2,1);will-change:transform;overflow:hidden;touch-action:none}
+.card.red{color:var(--red)}
+.card.flat{box-shadow:none}
+.card.drag{transition:none;box-shadow:0 8px 18px rgba(0,0,0,.4)}
+.card::after{content:"";position:absolute;inset:calc(var(--cw)*.045);border:1px solid var(--inner);border-radius:calc(var(--cw)*(var(--rad) - .04));pointer-events:none}
+.card.down{background:var(--back);background-size:100% 100%;border-color:var(--edge)}
+.card.down>*{visibility:hidden}
+.card.down::after{border-color:rgba(255,255,255,.35)}
+.card.shake{animation:shake .3s}
+@keyframes shake{25%{margin-left:-5px}75%{margin-left:5px}}
+.card.hint,.slot.hint{outline:3px solid var(--hint);outline-offset:-2px;animation:pulse .9s ease-in-out infinite;z-index:3000!important}
+@keyframes pulse{50%{outline-color:transparent}}
+.idx{position:absolute;display:flex;align-items:center;gap:calc(var(--cw)*.03);line-height:1}
+.idx.tl{left:calc(var(--cw)*.06);top:calc(var(--cw)*.02)}
+.idx.br{right:calc(var(--cw)*.07);bottom:calc(var(--cw)*.05);transform:rotate(180deg)}
+.rk{font-weight:700;font-size:calc(var(--cw)*.56);letter-spacing:-.06em;line-height:1}
+.rk.ten{font-size:calc(var(--cw)*.46)}
+.su{width:calc(var(--cw)*.36);height:calc(var(--cw)*.36);fill:currentColor}
+.pip,.face{position:absolute;fill:currentColor;transform:translate(-50%,-50%)}
+.pip{width:calc(var(--cw)*.15);height:calc(var(--cw)*.15)}
+.pip.big{width:calc(var(--cw)*.62);height:calc(var(--cw)*.62)}
+.face{left:50%;top:64%;width:calc(var(--cw)*.74);height:calc(var(--cw)*.74)}
+.slot{border:2px dashed var(--slot);display:grid;place-items:center;color:var(--slot);font-size:calc(var(--cw)*.42);font-weight:800;font-family:var(--font)}
+.slot svg{width:42%;height:42%;fill:currentColor}
+/* baralhos ilustrados */
+.card.art{background:#fffdf8;border:0;color:#14161a;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.card.art.red{color:#c4161c}
+.card.art::after{display:none}
+.card.art .artimg{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none;-webkit-user-drag:none}
+.card.art .idx.tl{left:calc(var(--cw)*.015);top:calc(var(--cw)*.015);background:#fffdf8;padding:calc(var(--cw)*.03) calc(var(--cw)*.05) calc(var(--cw)*.04) calc(var(--cw)*.05);border-radius:calc(var(--cw)*.07) 0 calc(var(--cw)*.09) 0;box-shadow:0 0 0 1px rgba(0,0,0,.06)}
+.card .idx.br{display:none}
+.card.art.down{background:var(--back);background-size:100% 100%}
+.card.art.down .artimg{display:none}
+#board.instant .card{transition:none!important}
+.nochip .card.art .idx{display:none}
+
+/* ---------- JANELAS ---------- */
+.ov{position:fixed;inset:0;display:none;align-items:flex-end;justify-content:center;background:rgba(0,0,0,.5);z-index:60}
+.ov.on{display:flex}
+.panel{width:min(520px,100%);max-height:90vh;overflow:auto;background:var(--bar);border-radius:22px 22px 0 0;padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);color:var(--ink)}
+.panel h2{margin:0 0 14px;font-size:18px}
+.themes{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.tbtn{border:2px solid transparent;border-radius:16px;padding:10px 8px;background:var(--btn);color:var(--ink);font:inherit;font-weight:600;font-size:14px;cursor:pointer;touch-action:manipulation}
+.tbtn.sel{border-color:var(--ink)}
+.prev{position:relative;height:calc(var(--cw)*var(--ratio) + 16px);border-radius:12px;margin-bottom:8px;background:var(--table);overflow:hidden}
+.prev .card{top:8px;transition:none}
+.decks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.decks .tbtn{padding:8px 4px;font-size:13px}
+.decks .prev{background:rgba(0,0,0,.25);display:flex;justify-content:center;gap:0}
+.decks .prev .card{position:relative;left:auto;top:auto;margin:8px -8px 0 0}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:6px}
+.seg button{font:inherit;font-weight:600;font-size:15px;height:46px;border-radius:12px;border:2px solid transparent;background:var(--btn);color:var(--ink);cursor:pointer}
+.seg button.sel{border-color:var(--ink)}
+.lbl{margin:16px 0 8px;font-size:13px;color:var(--ink2);text-transform:uppercase;letter-spacing:.08em}
+.opts{display:grid;gap:8px}
+.opt{display:flex;justify-content:space-between;align-items:center;text-align:left;font:inherit;background:var(--btn);color:var(--ink);border:2px solid transparent;border-radius:14px;padding:12px 14px;cursor:pointer;touch-action:manipulation}
+.opt b{display:block;font-size:16px}
+.opt small{display:block;color:var(--ink2);font-size:13px;margin-top:2px}
+.opt.sel{border-color:var(--ink)}
+.opt i{font-style:normal;font-size:12px;color:var(--bar);background:var(--ink);border-radius:8px;padding:2px 8px;font-weight:700}
+.backs{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.backs .tbtn{padding:6px 2px;font-size:12px}
+.backs img,.backs .bsw{display:block;width:34px;height:48px;margin:0 auto 4px;border-radius:5px;object-fit:cover}
+.backs .bsw{background:var(--back)}
+#modal{align-items:center}
+#modal .panel{border-radius:22px;width:min(340px,88%);padding:22px}
+#modal p{margin:0 0 18px;font-size:16px;line-height:1.4}
+#modal .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#win{align-items:center;z-index:55;background:rgba(0,0,0,.35)}
+#win .panel{border-radius:22px;width:min(320px,86%);text-align:center;padding:26px 22px}
+#win h2{font-size:26px;margin:0 0 6px}
+#win p{margin:0 0 20px;color:var(--ink2)}
+#fx{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
+#fx .card{box-shadow:none}
+#finish{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:none;z-index:2000;padding:0 26px;height:48px;border-radius:24px;font-size:16px;font-weight:700;border:0;background:var(--ink);color:var(--bar);box-shadow:0 4px 14px rgba(0,0,0,.4)}
+#finish.on{display:block}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="sH" viewBox="0 0 100 100"><path d="M50 92 C8 60 0 36 18 18 C32 6 47 14 50 28 C53 14 68 6 82 18 C100 36 92 60 50 92 Z"/></symbol>
+    <symbol id="sD" viewBox="0 0 100 100"><path d="M50 3 L86 50 L50 97 L14 50 Z"/></symbol>
+    <symbol id="sS" viewBox="0 0 100 100"><path d="M50 4 C92 38 102 62 80 77 C67 86 54 80 50 70 C51 84 57 92 66 97 L34 97 C43 92 49 84 50 70 C46 80 33 86 20 77 C-2 62 8 38 50 4 Z"/></symbol>
+    <symbol id="sC" viewBox="0 0 100 100"><circle cx="50" cy="27" r="23"/><circle cx="27" cy="62" r="23"/><circle cx="73" cy="62" r="23"/><path d="M42 55 Q47 82 32 98 L68 98 Q53 82 58 55 Z"/></symbol>
+    <symbol id="fK" viewBox="0 0 100 100"><path d="M18 64 L14 18 L36 42 L50 10 L64 42 L86 18 L82 64 Z"/><rect x="18" y="72" width="64" height="10" rx="4"/></symbol>
+    <symbol id="fQ" viewBox="0 0 100 100"><path d="M20 64 L20 36 L35 46 L50 24 L65 46 L80 36 L80 64 Z"/><circle cx="33" cy="16" r="5"/><circle cx="50" cy="11" r="5"/><circle cx="67" cy="16" r="5"/><rect x="18" y="72" width="64" height="10" rx="4"/></symbol>
+    <symbol id="fJ" viewBox="0 0 100 100"><path d="M22 12 L78 12 L78 52 Q78 78 50 90 Q22 78 22 52 Z"/><path d="M50 22 L50 80 M32 42 L68 42" style="stroke:var(--card);stroke-width:6;fill:none"/></symbol>
+  </defs>
+</svg>
+
+<div id="app">
+  <div id="hud"><div class="st"><small>JOGO</small><b id="gname">Paciência</b></div><div class="st"><small>TEMPO</small><b id="time">0:00</b></div><div class="st"><small>JOGADAS</small><b id="moves">0</b></div></div>
+  <div id="board"><button id="finish">Finalizar</button></div>
+  <div id="bar">
+    <button id="cfg"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17" fill="none" stroke="#9aa3e6" stroke-width="7" stroke-dasharray="6.7 6.65" transform="rotate(-10 24 24)"/><circle cx="24" cy="24" r="14.5" fill="#9aa3e6"/><circle cx="24" cy="24" r="6" style="fill:var(--bar)"/></svg>Config.</button>
+    <button id="new"><svg viewBox="0 0 48 48"><rect x="17" y="6" width="24" height="34" rx="4" fill="#6f6bd6" transform="rotate(12 29 23)"/><rect x="6" y="8" width="24" height="34" rx="4" fill="#fff"/><path d="M18 34 C8 27 8 18 13 17 C16 16.5 18 18.5 18 20 C18 18.5 20 16.5 23 17 C28 18 28 27 18 34 Z" fill="#e5484d"/></svg>Novo jogo</button>
+    <button id="hintBtn"><svg viewBox="0 0 48 48"><path d="M24 4 C14 4 9 11 9 18 C9 24 13 27 15 31 L33 31 C35 27 39 24 39 18 C39 11 34 4 24 4 Z" fill="#ffd23f"/><rect x="16" y="33" width="16" height="5" rx="2.5" fill="#b9a8e8"/><rect x="19" y="40" width="10" height="5" rx="2.5" fill="#9d8ad6"/></svg>Dica</button>
+    <button id="undo"><svg viewBox="0 0 48 48"><path d="M20 8 L5 21 L20 34 L20 26 C30 26 37 29 42 40 C41 27 34 15 20 15 Z" fill="#ef4b4b"/></svg>Desfazer</button>
+  </div>
+</div>
+<div id="toast"></div>
+
+<div class="ov" id="sheetNew">
+  <div class="panel">
+    <h2>Novo jogo</h2>
+    <div class="opts" id="newList"></div>
+    <div class="lbl"></div>
+    <button class="btn" id="closeNew" style="width:100%">Cancelar</button>
+  </div>
+</div>
+<div class="ov" id="sheetCfg">
+  <div class="panel">
+    <h2>Configurações</h2>
+    <div class="lbl" style="margin-top:0">Tema</div>
+    <div class="themes" id="themeList"></div>
+    <div class="lbl">Baralho</div>
+    <div class="decks" id="deckList"></div>
+    <div class="lbl">Índice grande nas cartas ilustradas</div>
+    <div class="seg" id="chipSeg"><button data-v="1">Ligado</button><button data-v="0">Desligado</button></div>
+    <div class="lbl">Verso das cartas</div>
+    <div class="backs" id="backList"></div>
+    <div class="lbl"></div>
+    <button class="btn" id="closeCfg" style="width:100%">Fechar</button>
+  </div>
+</div>
+<div class="ov" id="modal">
+  <div class="panel">
+    <p id="modalText"></p>
+    <div class="row"><button class="btn" id="modalNo">Cancelar</button><button class="btn" id="modalYes" style="background:var(--ink);color:var(--bar)">Continuar</button></div>
+  </div>
+</div>
+<div class="ov" id="win">
+  <div class="panel">
+    <h2>Você venceu!</h2>
+    <p id="winStats"></p>
+    <button class="btn" id="winNew" style="width:100%;background:var(--ink);color:var(--bar)">Novo jogo</button>
+  </div>
+</div>
+<div id="fx"></div>
+
+<script src="vendor/toranpu.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

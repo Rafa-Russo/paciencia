@@ -1,0 +1,758 @@
+/* Paciência: interface do jogo. As regras, o solucionador e a arte das cartas vêm da biblioteca
+   Toranpu (MIT, arte CC0 / domínio público), empacotada em vendor/toranpu.js. */
+(() => {
+'use strict';
+const T = window.Toranpu;
+const K = T.klondike, F = T.freecell, SP = T.spider;
+const $ = s => document.querySelector(s);
+
+/* ---------- cartas: número 0-51 = naipe*13 + (valor-1), naipes S H D C ---------- */
+const SUITL = 'SHDC';
+const SUITG = '♠♥♦♣';
+const RANKCH = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+const rankOf = n => n % 13 + 1;
+const suitOf = n => Math.floor(n / 13);
+const redOf = n => { const s = suitOf(n); return s === 1 || s === 2; };
+const faceId = n => 'A23456789TJQK'[rankOf(n) - 1] + SUITL[suitOf(n)];
+const cardText = n => RANKCH[rankOf(n) - 1] + SUITG[suitOf(n)];
+const suitRange = (s, n) => Array.from({ length: n }, (_, i) => s * 13 + i);
+const cols = (n, from) => Array.from({ length: n }, (_, i) => String(i + from));
+
+const PIPS = {
+  1: [[.5, .5]], 2: [[.5, .2], [.5, .8]], 3: [[.5, .2], [.5, .5], [.5, .8]],
+  4: [[.3, .22], [.7, .22], [.3, .78], [.7, .78]],
+  5: [[.3, .22], [.7, .22], [.5, .5], [.3, .78], [.7, .78]],
+  6: [[.3, .22], [.7, .22], [.3, .5], [.7, .5], [.3, .78], [.7, .78]],
+  7: [[.3, .22], [.7, .22], [.5, .36], [.3, .5], [.7, .5], [.3, .78], [.7, .78]],
+  8: [[.3, .22], [.7, .22], [.5, .36], [.3, .5], [.7, .5], [.5, .64], [.3, .78], [.7, .78]],
+  9: [[.3, .2], [.7, .2], [.3, .4], [.7, .4], [.5, .5], [.3, .6], [.7, .6], [.3, .8], [.7, .8]],
+  10: [[.3, .2], [.7, .2], [.5, .3], [.3, .4], [.7, .4], [.3, .6], [.7, .6], [.5, .7], [.3, .8], [.7, .8]],
+};
+
+/* ---------- baralhos, temas, versos ---------- */
+const DECKS = {
+  indice: { name: 'Índice grande', ratio: 1.4 },
+  ingles: { name: 'Inglês clássico', ratio: 1.5, design: T.ENGLISH_PATTERN },
+  realista: { name: 'Realista', ratio: 242.667 / 167.087, design: T.REALISTIC },
+};
+const THEMES = [
+  { id: 'flat', name: 'Flat' },
+  { id: 'classico', name: 'Clássico' },
+  { id: 'coral', name: 'Escuro coral' },
+  { id: 'dourado', name: 'Escuro dourado' },
+];
+const BACKS = [
+  { id: 'tema', name: 'Do tema' },
+  { id: 'red', name: 'Vermelho', lib: 'classic-red' },
+  { id: 'blue', name: 'Azul', lib: 'classic-blue' },
+  { id: 'ink', name: 'Tinta', lib: 'ink-dots' },
+];
+
+/* ---------- jogos: cada um traduz a mesa da Toranpu para a tela ---------- */
+const GAMES = {
+  klondike: {
+    layout: { cols: 7, top: [['s', 0, 'stock'], ['w', 1, 'waste'], ['S', 3, 'found'], ['H', 4, 'found'], ['D', 5, 'found'], ['C', 6, 'found']], tab: cols(7, 1) },
+    deal: (seed, o) => K.dealKlondike(K.deckOf(K.dealOfSeed(seed)), { draw: o.draw, passes: 9999 }),
+    view(t) {
+      const P = [
+        { key: 's', kind: 'stock', cards: t.stock, down: t.stock.length },
+        { key: 'w', kind: 'waste', cards: t.waste, down: 0 },
+      ];
+      'SHDC'.split('').forEach((k, i) => P.push({ key: k, kind: 'found', cards: suitRange(i, t.foundation[i]), down: 0 }));
+      t.tableau.forEach((c, i) => P.push({ key: String(i + 1), kind: 'tab', cards: c.cards, down: c.down }));
+      return P;
+    },
+    liftable: (t, sp) => K.liftable(t, sp),
+    moveFor: (t, sp, to) => K.moveFor(t, sp, to),
+    home: (t, sp) => K.homeMove(t, sp),
+    stock: t => K.stockMove(t),
+    play: (t, m) => K.playKlondike(t, m),
+    won: t => K.klondikeWon(t),
+    finishing: t => (K.allFaceUp(t) ? K.finishingMoves(t) : null),
+    stuck: t => K.stuck(t),
+    moves: t => K.movesFrom(t),
+    solve: (t, b) => K.solveKlondike(t, b).moves,
+    isCol: k => /^[1-7]$/.test(k),
+    colIndex: k => +k - 1,
+    tap(t, sp) {
+      const h = K.homeMove(t, sp); if (h) return h;
+      if (/^[SHDC]$/.test(sp.pile)) return null;
+      for (const pass of [0, 1]) for (let j = 0; j < 7; j++) {
+        const to = String(j + 1); if (to === sp.pile) continue;
+        if ((pass === 0) !== (t.tableau[j].cards.length > 0)) continue;
+        if (pass === 1 && /^[1-7]$/.test(sp.pile) && sp.index === 0) continue;
+        const m = K.moveFor(t, sp, to); if (m) return m;
+      }
+      return null;
+    },
+    describe(t, m) {
+      if (m.kind !== 'carry') return { kind: m.kind };
+      let idx, len;
+      if (/^[1-7]$/.test(m.from)) { len = t.tableau[+m.from - 1].cards.length; idx = K.carriedFrom(t, +m.from - 1, m.to); }
+      else if (m.from === 'w') { len = t.waste.length; idx = len - 1; }
+      else { len = t.foundation[SUITL.indexOf(m.from)]; idx = len - 1; }
+      return { kind: 'carry', from: m.from, idx, count: len - idx, to: m.to };
+    },
+    pile: (t, k) => K.pileCards(t, k),
+    score(t, m, d) {
+      if (m.kind === 'draw') return 2;
+      if (m.kind === 'recycle') return 1;
+      const toFound = /^[SHDC]$/.test(m.to);
+      if (toFound) return 100;
+      if (/^[SHDC]$/.test(m.from)) return -30;
+      if (m.from === 'w') return 50;
+      const col = t.tableau[+m.from - 1];
+      const toEmpty = t.tableau[+m.to - 1].cards.length === 0;
+      if (d.idx === col.down && col.down > 0) return 70;
+      if (d.idx === 0 && toEmpty) return -100;
+      if (d.idx === 0) return 15;
+      return -50;
+    },
+  },
+  freecell: {
+    layout: { cols: 8, top: [['a', 0, 'cell'], ['b', 1, 'cell'], ['c', 2, 'cell'], ['d', 3, 'cell'], ['S', 4, 'found'], ['H', 5, 'found'], ['D', 6, 'found'], ['C', 7, 'found']], tab: cols(8, 1) },
+    deal: seed => F.dealFreeCell(K.deckOf(K.dealOfSeed(seed)), 4),
+    view(t) {
+      const P = [];
+      F.CELL_PILES.forEach((k, i) => P.push({ key: k, kind: 'cell', cards: t.cells[i] === null ? [] : [t.cells[i]], down: 0 }));
+      'SHDC'.split('').forEach((k, i) => P.push({ key: k, kind: 'found', cards: suitRange(i, t.foundation[i]), down: 0 }));
+      t.tableau.forEach((c, i) => P.push({ key: String(i + 1), kind: 'tab', cards: c, down: 0 }));
+      return P;
+    },
+    liftable: (t, sp) => F.freeCellLiftable(t, sp),
+    moveFor: (t, sp, to) => F.freeCellMoveFor(t, sp, to),
+    home: (t, sp) => F.freeCellHomeMove(t, sp),
+    stock: () => null,
+    play: (t, m) => F.playFreeCell(t, m),
+    won: t => F.freeCellWon(t),
+    finishing: t => F.freeCellFinishingMoves(t),
+    stuck: t => F.freeCellStuck(t),
+    moves: t => F.movesFrom(t),
+    solve: (t, b) => F.solveFreeCell(t, b).moves,
+    isCol: k => /^[1-8]$/.test(k),
+    colIndex: k => +k - 1,
+    tap(t, sp) {
+      const h = F.freeCellHomeMove(t, sp); if (h) return h;
+      if (/^[SHDC]$/.test(sp.pile)) return null;
+      for (const pass of [0, 1]) for (let j = 0; j < 8; j++) {
+        const to = String(j + 1); if (to === sp.pile) continue;
+        if ((pass === 0) !== (t.tableau[j].length > 0)) continue;
+        if (pass === 1 && /^[1-8]$/.test(sp.pile) && sp.index === 0) continue;
+        const m = F.freeCellMoveFor(t, sp, to); if (m) return m;
+      }
+      if (/^[1-8]$/.test(sp.pile)) for (const c of F.CELL_PILES) { const m = F.freeCellMoveFor(t, sp, c); if (m) return m; }
+      return null;
+    },
+    describe(t, m) {
+      const len = F.freeCellPileCards(t, m.from).length;
+      return { kind: 'carry', from: m.from, idx: len - m.count, count: m.count, to: m.to };
+    },
+    pile: (t, k) => F.freeCellPileCards(t, k),
+    score(t, m, d) {
+      if (/^[SHDC]$/.test(m.to)) return 100;
+      if (/^[a-d]$/.test(m.to)) return -20;
+      if (/^[a-d]$/.test(m.from)) return 60;
+      const len = t.tableau[+m.from - 1].length;
+      const toEmpty = t.tableau[+m.to - 1].length === 0;
+      if (d.idx === 0 && toEmpty) return -100;
+      if (d.idx === 0) return 40;
+      return 20;
+    },
+  },
+  spider: {
+    layout: { cols: 10, top: [['s', 0, 'stock'], ...cols(8, 0).map((k, i) => ['f' + i, 2 + i, 'done'])], tab: cols(10, 0) },
+    deal: (seed, o) => SP.dealSpider(SP.spiderDeckOf(SP.spiderDealOfSeed(seed, o.suits), o.suits)),
+    view(t) {
+      const P = [{ key: 's', kind: 'stock', cards: t.stock, down: t.stock.length }];
+      for (let i = 0; i < 8; i++) {
+        const cards = i < t.done.length ? Array.from({ length: 13 }, (_, r) => t.done[i] * 13 + 12 - r) : [];
+        P.push({ key: 'f' + i, kind: 'done', cards, down: 0 });
+      }
+      t.tableau.forEach((c, i) => P.push({ key: String(i), kind: 'tab', cards: c.cards, down: c.down }));
+      return P;
+    },
+    liftable: (t, sp) => SP.spiderLiftable(t, sp),
+    moveFor: (t, sp, to) => (/^[0-9]$/.test(to) ? SP.spiderMoveFor(t, sp, to) : null),
+    home: () => null,
+    stock: t => SP.spiderDealMove(t),
+    play: (t, m) => SP.playSpider(t, m),
+    won: t => SP.spiderWon(t),
+    finishing: t => (t.stock.length === 0 && SP.allShowing(t) ? SP.spiderFinishingMoves(t) : null),
+    stuck: t => SP.spiderStuck(t),
+    moves: t => SP.movesFrom(t),
+    solve: (t, b) => SP.solveSpider(t, b).moves,
+    isCol: k => /^[0-9]$/.test(k),
+    colIndex: k => +k,
+    tap: (t, sp) => SP.spiderBestMove(t, sp),
+    describe(t, m) {
+      if (m.kind !== 'carry') return { kind: m.kind };
+      const len = t.tableau[m.from].cards.length;
+      return { kind: 'carry', from: String(m.from), idx: len - m.count, count: m.count, to: String(m.to) };
+    },
+    pile: (t, k) => (/^[0-9]$/.test(k) ? t.tableau[+k].cards : []),
+    score(t, m, d) {
+      if (m.kind === 'deal') return 1;
+      const src = t.tableau[m.from], dst = t.tableau[m.to];
+      const foot = src.cards[d.idx], top = dst.cards[dst.cards.length - 1];
+      let sc = 5;
+      if (top !== undefined && suitOf(top) === suitOf(foot)) sc += 55;
+      if (d.idx === src.down && src.down > 0) sc += 40;
+      if (d.idx === 0) sc += (dst.cards.length === 0 ? -120 : 25);
+      else if (dst.cards.length === 0) sc -= 15;
+      return sc;
+    },
+  },
+};
+const VARIANTS = [
+  { id: 'k1', game: 'klondike', opts: { draw: 1 }, title: 'Klondike', sub: 'Compra de 1 carta · mais fácil', short: 'Klondike · 1 carta' },
+  { id: 'k3', game: 'klondike', opts: { draw: 3 }, title: 'Klondike', sub: 'Compra de 3 cartas · o clássico', short: 'Klondike · 3 cartas' },
+  { id: 'fc', game: 'freecell', opts: {}, title: 'FreeCell', sub: 'Tudo à vista · 4 espaços livres', short: 'FreeCell' },
+  { id: 's1', game: 'spider', opts: { suits: 1 }, title: 'Spider', sub: '1 naipe · fácil', short: 'Spider · 1 naipe' },
+  { id: 's2', game: 'spider', opts: { suits: 2 }, title: 'Spider', sub: '2 naipes · médio', short: 'Spider · 2 naipes' },
+  { id: 's4', game: 'spider', opts: { suits: 4 }, title: 'Spider', sub: '4 naipes · difícil', short: 'Spider · 4 naipes' },
+];
+const variantOf = id => VARIANTS.find(v => v.id === id) || VARIANTS[1];
+
+/* ---------- estado ---------- */
+const board = $('#board');
+let S = null;                    // jogo atual
+let prefs = { theme: 'coral', deck: 'indice', chip: true, back: 'tema', variant: 'k3' };
+let insts = [], nextIid = 0, pileInsts = new Map(), where = new Map();
+let L = { cw: 50, ch: 70, gap: 6, W: 360, H: 600, topY: 6, tabY: 90, ox: 0 };
+let spots = {}, slotEls = {};
+let timerId = null, busy = false, fxRaf = 0, hintTimer = 0, toastTimer = 0, builtGame = null;
+const G = () => GAMES[S.game];
+
+const lsGet = k => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const hashParams = new URLSearchParams(location.hash.slice(1));
+const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+const rnd = () => { const a = new Uint32Array(1); crypto.getRandomValues(a); return a[0] / 4294967296; };
+
+function toast(msg, ms = 2600) {
+  const el = $('#toast'); el.textContent = msg; el.classList.add('on');
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('on'), ms);
+}
+
+/* ---------- elementos de carta ---------- */
+const faceCache = new Map();
+function faceUrl(deck, n) {
+  const key = deck + n;
+  if (!faceCache.has(key)) {
+    const opts = { design: DECKS[deck].design };
+    let u = null;
+    try { u = T.cardFaceUrl(faceId(n), opts); } catch (e) {}
+    if (!u) { const svg = T.cardFaceSvg(faceId(n), opts); u = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg); }
+    faceCache.set(key, u);
+  }
+  return faceCache.get(key);
+}
+const useSvg = (cls, id, style) => `<svg class="${cls}" viewBox="0 0 100 100"${style ? ` style="${style}"` : ''}><use href="#${id}"/></svg>`;
+function buildCardEl(n, deck) {
+  deck = deck || prefs.deck;
+  const r = rankOf(n), sy = SUITL[suitOf(n)], rk = RANKCH[r - 1];
+  const el = document.createElement('div');
+  el.className = 'card ' + (redOf(n) ? 'red' : 'blk') + (deck !== 'indice' ? ' art' : '');
+  const idx = `<span class="rk${r === 10 ? ' ten' : ''}">${rk}</span>${useSvg('su', 's' + sy)}`;
+  if (deck === 'indice') {
+    const mid = r <= 10 ? useSvg('pip big', 's' + sy, 'left:50%;top:67%') : useSvg('face', 'f' + rk);
+    el.innerHTML = `<div class="idx tl">${idx}</div>${mid}`;
+  } else {
+    const img = document.createElement('img');
+    img.className = 'artimg'; img.alt = ''; img.draggable = false; img.src = faceUrl(deck, n);
+    el.appendChild(img);
+    el.insertAdjacentHTML('beforeend', `<div class="idx tl">${idx}</div>`);
+  }
+  return el;
+}
+function createInst(num) {
+  const el = buildCardEl(num);
+  const inst = { iid: nextIid++, num, el, pile: null, idx: 0 };
+  el.dataset.iid = inst.iid;
+  board.appendChild(el);
+  insts[inst.iid] = inst;
+  return inst;
+}
+function clearInsts() {
+  board.querySelectorAll('.card').forEach(e => e.remove());
+  insts = []; nextIid = 0; pileInsts = new Map(); where = new Map();
+}
+function rebuildElements() {
+  insts.forEach(inst => {
+    if (!inst) return;
+    const el = buildCardEl(inst.num); el.dataset.iid = inst.iid;
+    inst.el.replaceWith(el); inst.el = el;
+  });
+}
+
+/* ---------- espaços (slots) e layout ---------- */
+function buildSlots() {
+  Object.values(slotEls).forEach(e => e.remove());
+  slotEls = {};
+  const lay = G().layout;
+  const mk = (key, kind) => {
+    const s = document.createElement('div');
+    s.className = 'slot'; s.dataset.pile = key; s.dataset.kind = kind;
+    if (kind === 'found') s.innerHTML = useSvg('', 's' + key);
+    board.insertBefore(s, board.firstChild);
+    slotEls[key] = s;
+  };
+  lay.top.forEach(([key, , kind]) => mk(key, kind));
+  lay.tab.forEach(key => mk(key, 'tab'));
+  builtGame = S.game;
+}
+function computeLayout() {
+  const W = board.clientWidth || 360, H = board.clientHeight || 600;
+  const lay = G().layout, nc = lay.cols;
+  const gap = Math.max(3, Math.round(W * (nc > 8 ? .011 : .016)));
+  const pad = Math.max(4, Math.round(W * .014));
+  const cw = Math.max(20, Math.min(112, Math.floor((W - 2 * pad - (nc - 1) * gap) / nc)));
+  const ratio = DECKS[prefs.deck].ratio;
+  const ch = Math.round(cw * ratio);
+  const ox = Math.round((W - (nc * cw + (nc - 1) * gap)) / 2);
+  L = { cw, ch, gap, W, H, ox, topY: 6, tabY: 6 + ch + Math.round(gap * 3) };
+  board.style.setProperty('--cw', cw + 'px');
+  board.style.setProperty('--ratio', ratio);
+  const xs = i => ox + i * (cw + gap);
+  spots = {};
+  lay.top.forEach(([key, col, kind]) => { spots[key] = { x: xs(col), y: L.topY, kind }; });
+  lay.tab.forEach((key, i) => { spots[key] = { x: xs(i), y: L.tabY, kind: 'tab' }; });
+  Object.entries(spots).forEach(([key, p]) => {
+    const el = slotEls[key]; if (el) el.style.transform = `translate3d(${p.x}px,${p.y}px,0)`;
+  });
+}
+
+/* ---------- ligar cartas (instâncias) às pilhas da mesa ---------- */
+function reconcile(view) {
+  const free = new Map();
+  insts.forEach(inst => { if (!inst) return; if (!free.has(inst.num)) free.set(inst.num, []); free.get(inst.num).push(inst); });
+  const result = new Map(), deferred = [];
+  for (const p of view) {
+    const arr = new Array(p.cards.length).fill(null);
+    result.set(p.key, arr);
+    p.cards.forEach((num, i) => {
+      const list = free.get(num);
+      let at = -1;
+      if (list) for (let j = 0; j < list.length; j++) if (list[j].pile === p.key) { at = j; break; }
+      if (at >= 0) arr[i] = list.splice(at, 1)[0]; else deferred.push([arr, i, num]);
+    });
+  }
+  for (const [arr, i, num] of deferred) {
+    const list = free.get(num);
+    arr[i] = list && list.length ? list.shift() : createInst(num);
+  }
+  free.forEach(list => list.forEach(inst => { inst.el.remove(); insts[inst.iid] = null; }));
+  result.forEach((arr, key) => arr.forEach((inst, i) => { inst.pile = key; inst.idx = i; }));
+  pileInsts = result;
+}
+const basePos = new Map();
+function setPos(inst, x, y, z, down, flat, delay) {
+  const el = inst.el;
+  el.style.transform = `translate3d(${x}px,${y}px,0)`;
+  el.style.zIndex = z;
+  el.style.transitionDelay = delay ? delay + 'ms' : '';
+  el.classList.toggle('down', down);
+  el.classList.toggle('flat', flat);
+  basePos.set(inst.iid, [x, y]);
+}
+function place(view, deal) {
+  const { cw, ch } = L;
+  const U = cw * .6, D = cw * .2;
+  where = new Map();
+  const nTab = G().layout.tab.length;
+  view.forEach(p => {
+    const arr = pileInsts.get(p.key), sp = spots[p.key];
+    if (!arr || !sp) return;
+    arr.forEach((inst, i) => where.set(inst.iid, { pile: p.key, idx: i, kind: p.kind }));
+    if (p.kind === 'tab') {
+      let total = 0;
+      for (let i = 0; i < arr.length - 1; i++) total += i < p.down ? D : U;
+      const avail = L.H - sp.y - ch - 10;
+      const k = total > avail && total > 0 ? Math.max(.4, avail / total) : 1;
+      const ci = G().colIndex(p.key);
+      let y = sp.y;
+      arr.forEach((inst, i) => {
+        setPos(inst, sp.x, y, 10 + i, i < p.down, false, deal ? (i * nTab + ci) * 14 : 0);
+        y += (i < p.down ? D : U) * k;
+      });
+    } else if (p.kind === 'waste') {
+      const n = arr.length, fan = S.opts.draw === 3;
+      arr.forEach((inst, i) => setPos(inst, sp.x + (fan ? Math.max(0, i - (n - 3)) : 0) * cw * .24, sp.y, 10 + i, false, i < n - 3, 0));
+    } else {
+      arr.forEach((inst, i) => setPos(inst, sp.x, sp.y, 10 + i, i < p.down, i < arr.length - 1, 0));
+    }
+  });
+}
+function render(opts = {}) {
+  if (!S) return;
+  if (builtGame !== S.game) buildSlots();
+  const A = G(), view = A.view(S.table);
+  computeLayout();
+  if (opts.instant || opts.deal) board.classList.add('instant');
+  reconcile(view);
+  if (opts.deal) {
+    const st = spots[A.layout.top[0][0]];
+    insts.forEach(inst => { if (inst) inst.el.style.transform = `translate3d(${st.x}px,${st.y}px,0)`; });
+  }
+  if (opts.instant || opts.deal) void board.offsetWidth;
+  place(view, opts.deal);
+  if (opts.instant || opts.deal) {
+    void board.offsetWidth;
+    board.classList.remove('instant');
+  }
+  if (opts.deal) setTimeout(() => insts.forEach(i => { if (i) i.el.style.transitionDelay = ''; }), 1800);
+  updateUi();
+  save();
+}
+function updateUi() {
+  const v = variantOf(S.variant);
+  let name = v.short;
+  if (S.game === 'spider') name += ` · ${Math.ceil(S.table.stock.length / 10)} dist.`;
+  $('#gname').textContent = name.replace(' · ', '\u00a0· ');
+  $('#moves').textContent = S.moves;
+  $('#time').textContent = fmt(S.t);
+  $('#undo').disabled = !S.hist.length || S.won;
+  // recicla o descarte no Klondike
+  if (slotEls.s) slotEls.s.textContent = S.game === 'klondike' && !S.table.stock.length && S.table.waste.length ? '↻' : '';
+  let fin = null;
+  if (!S.won) { try { fin = G().finishing(S.table); } catch (e) { fin = null; } }
+  S.fin = fin && fin.length ? fin : null;
+  $('#finish').classList.toggle('on', !!S.fin);
+}
+
+/* ---------- partida ---------- */
+function startTimer() { S.started = true; if (!timerId && !S.won) timerId = setInterval(() => { S.t++; $('#time').textContent = fmt(S.t); }, 1000); }
+function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
+function startVariant(id, opts = {}) {
+  const v = variantOf(id);
+  prefs.variant = v.id; savePrefs();
+  stopTimer(); clearFx(); clearHint();
+  $('#win').classList.remove('on');
+  const seed = opts.seed || Math.floor(rnd() * 999999) + 1;
+  S = { variant: v.id, game: v.game, opts: v.opts, seed, table: GAMES[v.game].deal(seed, v.opts), hist: [], moves: 0, t: 0, started: false, won: false, fin: null };
+  buildSlots(); clearInsts();
+  const view = G().view(S.table);
+  view.forEach(p => p.cards.forEach(num => { createInst(num).pile = p.key; }));
+  render({ deal: !opts.noAnim, instant: !!opts.noAnim });
+}
+function applyMove(m) {
+  const A = G();
+  const next = A.play(S.table, m);
+  if (!next) return false;
+  clearHint();
+  S.hist.push({ table: S.table, moves: S.moves });
+  if (S.hist.length > 250) S.hist.shift();
+  S.table = next;
+  if (m.kind !== 'draw' && m.kind !== 'recycle' && m.kind !== 'deal') S.moves++;
+  startTimer();
+  render();
+  if (A.won(S.table)) { S.won = true; stopTimer(); render(); setTimeout(showWin, 450); }
+  else if (A.stuck(S.table)) toast('Sem jogadas possíveis. Desfaça ou comece outro jogo.', 4500);
+  return true;
+}
+function undo() {
+  if (!S || !S.hist.length || S.won || busy) return;
+  clearHint();
+  const h = S.hist.pop(); S.table = h.table; S.moves = h.moves;
+  render();
+}
+function doStock() {
+  const m = G().stock(S.table);
+  if (m) { applyMove(m); return; }
+  if (S.game === 'spider' && S.table.stock.length) toast('Preencha todas as colunas antes de distribuir mais cartas.');
+}
+function runAuto() {
+  if (busy || !S.fin) return;
+  busy = true;
+  const list = S.fin.slice();
+  const step = () => {
+    const m = list.shift();
+    if (!m || S.won || !applyMove(m)) { busy = false; return; }
+    if (S.won || !list.length) { busy = false; return; }
+    setTimeout(step, 110);
+  };
+  step();
+}
+
+/* ---------- dica ---------- */
+function clearHint() {
+  clearTimeout(hintTimer);
+  board.querySelectorAll('.hint').forEach(e => e.classList.remove('hint'));
+}
+function hintMove(t) {
+  const A = GAMES[S.game];
+  let line = null;
+  try { line = A.solve(t, 6000); } catch (e) {}
+  if (line && line.length) return { move: line[0], solved: true };
+  const moves = A.moves(t);
+  if (!moves.length) return null;
+  const key = x => JSON.stringify(x, (k, v) => (k === 'recycles' ? undefined : v));
+  const seen = new Set(S.hist.map(h => key(h.table)));
+  seen.add(key(t));
+  let best = null, bestScore = -1e9;
+  moves.forEach(m => {
+    const n = A.play(t, m);
+    if (!n || seen.has(key(n))) return;       // não sugere voltar a uma posição já vista
+    const sc = A.score(t, m, A.describe(t, m));
+    if (sc > bestScore) { bestScore = sc; best = m; }
+  });
+  return best ? { move: best, solved: false, score: bestScore } : null;
+}
+function describeHint(h) {
+  const A = G(), t = S.table, m = h.move, d = A.describe(t, m);
+  if (d.kind === 'draw') return { text: 'Compre uma carta do baralho.', src: [], dst: 's' };
+  if (d.kind === 'recycle') return { text: 'Vire o descarte de volta para o baralho.', src: [], dst: 's' };
+  if (d.kind === 'deal') return { text: 'Distribua uma nova linha de cartas.', src: [], dst: 's' };
+  const fromCards = A.pile(t, d.from);
+  const card = fromCards[d.idx];
+  const srcIdx = []; for (let i = d.idx; i < fromCards.length; i++) srcIdx.push(i);
+  const toCards = A.pile(t, d.to);
+  const kind = spots[d.to] ? spots[d.to].kind : 'tab';
+  let where;
+  if (kind === 'found') where = 'para a fundação';
+  else if (kind === 'cell') where = 'para um espaço livre';
+  else if (!toCards.length) where = 'para a coluna vazia';
+  else where = 'sobre o ' + cardText(toCards[toCards.length - 1]);
+  const extra = d.count > 1 ? ` (${d.count} cartas)` : '';
+  return { text: `Mova o ${cardText(card)}${extra} ${where}.`, src: srcIdx.map(i => [d.from, i]), dst: d.to, dstEmpty: !toCards.length };
+}
+function showHint() {
+  if (!S || S.won || busy) return;
+  clearHint();
+  const t = S.table;
+  const h = hintMove(t);
+  if (!h) { toast('Sem jogadas disponíveis. Desfaça ou comece outro jogo.', 4000); return; }
+  const info = describeHint(h);
+  info.src.forEach(([pile, i]) => { const inst = pileInsts.get(pile)[i]; if (inst) inst.el.classList.add('hint'); });
+  const dstArr = pileInsts.get(info.dst) || [];
+  if (dstArr.length && !info.dstEmpty) dstArr[dstArr.length - 1].el.classList.add('hint');
+  else if (slotEls[info.dst]) slotEls[info.dst].classList.add('hint');
+  if (!info.src.length && dstArr.length) dstArr[dstArr.length - 1].el.classList.add('hint');
+  toast(info.text, 3200);
+  hintTimer = setTimeout(clearHint, 3400);
+  S.lastHint = h.move;
+}
+
+/* ---------- toque e arrasto ---------- */
+let drag = null;
+board.addEventListener('pointerdown', e => {
+  if (!S || busy || S.won || e.button > 0) return;
+  clearHint();
+  const cardEl = e.target.closest('.card'), slot = e.target.closest('.slot');
+  if (cardEl) {
+    const inst = insts[+cardEl.dataset.iid], w = inst && where.get(inst.iid);
+    if (!w) return;
+    if (w.kind === 'stock') { doStock(); return; }
+    const sp = { pile: w.pile, index: w.idx };
+    let lift = [];
+    try { lift = G().liftable(S.table, sp); } catch (er) {}
+    if (!lift.length) return;
+    drag = { sp, n: lift.length, sx: e.clientX, sy: e.clientY, moving: false, pid: e.pointerId, el: cardEl,
+      insts: pileInsts.get(w.pile).slice(w.idx) };
+  } else if (slot && slot.dataset.kind === 'stock') doStock();
+});
+window.addEventListener('pointermove', e => {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const dx = e.clientX - drag.sx, dy = e.clientY - drag.sy;
+  if (!drag.moving && Math.hypot(dx, dy) > 7) {
+    drag.moving = true;
+    drag.insts.forEach((inst, i) => { inst.el.classList.add('drag'); inst.el.style.zIndex = 1000 + i; inst.el.style.transitionDelay = ''; });
+  }
+  if (drag.moving) drag.insts.forEach(inst => { const [x, y] = basePos.get(inst.iid); inst.el.style.transform = `translate3d(${x + dx}px,${y + dy}px,0)`; });
+});
+function endDrag(e, cancel) {
+  if (!drag || e.pointerId !== drag.pid) return;
+  const d = drag; drag = null;
+  if (d.moving) {
+    d.insts.forEach(inst => inst.el.classList.remove('drag'));
+    const [bx, by] = basePos.get(d.insts[0].iid);
+    const cx = bx + (e.clientX - d.sx) + L.cw / 2, cy = by + (e.clientY - d.sy) + L.ch / 2;
+    const m = cancel ? null : resolveDrop(d.sp, cx, cy);
+    if (!(m && applyMove(m))) render();
+  } else if (!cancel) {
+    let m = null;
+    try { m = G().tap(S.table, d.sp); } catch (er) {}
+    if (!(m && applyMove(m))) { d.el.classList.remove('shake'); void d.el.offsetWidth; d.el.classList.add('shake'); }
+  }
+}
+window.addEventListener('pointerup', e => endDrag(e, false));
+window.addEventListener('pointercancel', e => endDrag(e, true));
+function resolveDrop(sp, cx, cy) {
+  const A = G(), t = S.table, lay = A.layout;
+  if (cy < L.tabY - L.gap * .5) {
+    const near = lay.top.filter(([k, , kind]) => (kind === 'found' || kind === 'cell') && Math.abs(cx - (spots[k].x + L.cw / 2)) < L.cw * .9)
+      .sort((a, b) => Math.abs(cx - spots[a[0]].x) - Math.abs(cx - spots[b[0]].x));
+    for (const [k, , kind] of near) {
+      const m = kind === 'found' ? A.home(t, sp) : A.moveFor(t, sp, k);
+      if (m) return m;
+    }
+  }
+  const cand = lay.tab.map(k => ({ k, d: Math.abs(cx - (spots[k].x + L.cw / 2)) })).filter(o => o.d < L.cw * .8).sort((a, b) => a.d - b.d);
+  for (const o of cand) { if (o.k === sp.pile) continue; const m = A.moveFor(t, sp, o.k); if (m) return m; }
+  return null;
+}
+
+/* ---------- vitória ---------- */
+function showWin() {
+  $('#winStats').textContent = `${S.moves} movimentos em ${fmt(S.t)}`;
+  $('#win').classList.add('on');
+  celebrate();
+}
+function clearFx() { cancelAnimationFrame(fxRaf); $('#fx').innerHTML = ''; }
+function celebrate() {
+  const fx = $('#fx'); fx.innerHTML = '';
+  fx.style.setProperty('--cw', L.cw + 'px'); fx.style.setProperty('--ratio', DECKS[prefs.deck].ratio);
+  const br = board.getBoundingClientRect();
+  const homes = G().layout.top.filter(([, , k]) => k === 'found' || k === 'done').map(([k]) => spots[k]);
+  const parts = []; let n = 0, last = 0;
+  const loop = ts => {
+    if (!S.won) return;
+    if (n < 52 && ts - last > 140) {
+      last = ts;
+      const sp = homes[n % homes.length];
+      const el = buildCardEl(Math.floor(Math.random() * 52)); el.style.transition = 'none'; fx.appendChild(el);
+      parts.push({ el, x: br.left + sp.x, y: br.top + sp.y, vx: (Math.random() * 4 + 2) * (Math.random() < .5 ? -1 : 1), vy: -Math.random() * 6 });
+      n++;
+    }
+    for (let i = parts.length - 1; i >= 0; i--) {
+      const p = parts[i];
+      p.vy += .55; p.x += p.vx; p.y += p.vy;
+      const floor = innerHeight - L.ch;
+      if (p.y > floor) { p.y = floor; p.vy *= -.74; }
+      p.el.style.transform = `translate3d(${p.x}px,${p.y}px,0)`;
+      if (p.x < -L.cw * 1.2 || p.x > innerWidth + L.cw) { p.el.remove(); parts.splice(i, 1); }
+    }
+    fxRaf = requestAnimationFrame(loop);
+  };
+  fxRaf = requestAnimationFrame(loop);
+}
+
+/* ---------- preferências e janelas ---------- */
+function savePrefs() { lsSet('pac2.prefs', JSON.stringify(prefs)); }
+function backCss() {
+  const b = BACKS.find(x => x.id === prefs.back);
+  if (!b || !b.lib) return '';
+  try { return `url(${JSON.stringify(T.cardBackUrl(b.lib))}) center/100% 100% no-repeat`; } catch (e) { return ''; }
+}
+function applyPrefs(rebuild) {
+  document.documentElement.dataset.theme = prefs.theme;
+  const colors = { flat: '#262f47', classico: '#123a25', coral: '#0f1115', dourado: '#0f1115' };
+  document.querySelector('meta[name=theme-color]').content = colors[prefs.theme];
+  board.classList.toggle('nochip', !prefs.chip);
+  const css = backCss();
+  if (css) document.documentElement.style.setProperty('--back', css); else document.documentElement.style.removeProperty('--back');
+  document.querySelectorAll('#themeList .tbtn').forEach(b => b.classList.toggle('sel', b.dataset.id === prefs.theme));
+  document.querySelectorAll('#deckList .tbtn').forEach(b => b.classList.toggle('sel', b.dataset.id === prefs.deck));
+  document.querySelectorAll('#backList .tbtn').forEach(b => b.classList.toggle('sel', b.dataset.id === prefs.back));
+  document.querySelectorAll('#chipSeg button').forEach(b => b.classList.toggle('sel', (b.dataset.v === '1') === prefs.chip));
+  document.querySelectorAll('#deckList .prev').forEach(p => p.classList.toggle('nochip', !prefs.chip));
+  savePrefs();
+  if (rebuild && S) { rebuildElements(); render({ instant: true }); }
+}
+function buildConfigUi() {
+  const tl = $('#themeList');
+  THEMES.forEach(t => {
+    const b = document.createElement('button'); b.className = 'tbtn'; b.dataset.id = t.id;
+    const prev = document.createElement('div'); prev.className = 'prev'; prev.dataset.theme = t.id;
+    prev.style.setProperty('--cw', '40px'); prev.style.setProperty('--ratio', '1.4');
+    [12, 24, 9].forEach((n, i) => { const el = buildCardEl(n, 'indice'); el.style.left = (10 + i * 48) + 'px'; prev.appendChild(el); });
+    b.appendChild(prev); b.appendChild(document.createTextNode(t.name));
+    b.onclick = () => { prefs.theme = t.id; applyPrefs(false); };
+    tl.appendChild(b);
+  });
+  const dl = $('#deckList');
+  Object.entries(DECKS).forEach(([id, d]) => {
+    const b = document.createElement('button'); b.className = 'tbtn'; b.dataset.id = id;
+    const prev = document.createElement('div'); prev.className = 'prev';
+    prev.style.setProperty('--cw', '36px'); prev.style.setProperty('--ratio', d.ratio);
+    [12, 24, 6].forEach(n => prev.appendChild(buildCardEl(n, id)));
+    b.appendChild(prev); b.appendChild(document.createTextNode(d.name));
+    b.onclick = () => { prefs.deck = id; applyPrefs(true); };
+    dl.appendChild(b);
+  });
+  const bl = $('#backList');
+  BACKS.forEach(bk => {
+    const b = document.createElement('button'); b.className = 'tbtn'; b.dataset.id = bk.id;
+    if (bk.lib) { const img = document.createElement('img'); try { img.src = T.cardBackUrl(bk.lib); } catch (e) {} b.appendChild(img); }
+    else { const sw = document.createElement('div'); sw.className = 'bsw'; b.appendChild(sw); }
+    b.appendChild(document.createTextNode(bk.name));
+    b.onclick = () => { prefs.back = bk.id; applyPrefs(false); };
+    bl.appendChild(b);
+  });
+  $('#chipSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.chip = b.dataset.v === '1'; applyPrefs(false); };
+}
+function buildNewUi() {
+  const list = $('#newList'); list.innerHTML = '';
+  VARIANTS.forEach(v => {
+    const b = document.createElement('button'); b.className = 'opt'; b.dataset.id = v.id;
+    b.innerHTML = `<span><b>${v.title}</b><small>${v.sub}</small></span>${S && S.variant === v.id ? '<i>Atual</i>' : ''}`;
+    b.onclick = () => requestNew(v.id);
+    list.appendChild(b);
+  });
+}
+let modalYes = null;
+function confirmBox(text, yes, label) {
+  $('#modalText').textContent = text; $('#modalYes').textContent = label || 'Continuar';
+  modalYes = yes; $('#modal').classList.add('on');
+}
+function requestNew(id) {
+  $('#sheetNew').classList.remove('on');
+  if (S && !S.won && S.moves > 0) confirmBox('Começar um novo jogo? O jogo atual será perdido.', () => startVariant(id), 'Novo jogo');
+  else startVariant(id);
+}
+
+/* ---------- salvar e restaurar ---------- */
+function save() {
+  if (!S) return;
+  lsSet('pac2.save', JSON.stringify({ v: 2, variant: S.variant, seed: S.seed, table: S.table, hist: S.hist.slice(-120), moves: S.moves, t: S.t, started: S.started, won: S.won }));
+}
+function restore() {
+  let d = null;
+  try { d = JSON.parse(lsGet('pac2.save')); } catch (e) {}
+  if (!d || d.v !== 2 || d.won) return false;
+  try {
+    const v = variantOf(d.variant);
+    const A = GAMES[v.game];
+    const total = A.view(d.table).reduce((a, p) => a + p.cards.length, 0);
+    if (total !== (v.game === 'spider' ? 104 : 52)) return false;
+    S = { variant: v.id, game: v.game, opts: v.opts, seed: d.seed, table: d.table, hist: d.hist || [], moves: d.moves || 0, t: d.t || 0, started: !!d.started, won: false, fin: null };
+    buildSlots(); clearInsts();
+    A.view(S.table).forEach(p => p.cards.forEach(num => { createInst(num).pile = p.key; }));
+    render({ instant: true });
+    if (S.started) startTimer();
+    return true;
+  } catch (e) { return false; }
+}
+
+/* ---------- início ---------- */
+function init() {
+  try { Object.assign(prefs, JSON.parse(lsGet('pac2.prefs') || '{}')); } catch (e) {}
+  ['theme', 'deck', 'variant', 'back'].forEach(k => { if (hashParams.get(k)) prefs[k] = hashParams.get(k); });
+  if (hashParams.has('nochip')) prefs.chip = false;
+  if (!DECKS[prefs.deck]) prefs.deck = 'indice';
+  buildConfigUi();
+  applyPrefs(false);
+  $('#undo').onclick = undo;
+  $('#hintBtn').onclick = showHint;
+  $('#new').onclick = () => { buildNewUi(); $('#sheetNew').classList.add('on'); };
+  $('#cfg').onclick = () => $('#sheetCfg').classList.add('on');
+  $('#closeNew').onclick = () => $('#sheetNew').classList.remove('on');
+  $('#closeCfg').onclick = () => $('#sheetCfg').classList.remove('on');
+  ['sheetNew', 'sheetCfg'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));
+  $('#modalNo').onclick = () => $('#modal').classList.remove('on');
+  $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
+  $('#winNew').onclick = () => startVariant(S.variant);
+  $('#finish').onclick = runAuto;
+  new ResizeObserver(() => { if (S) render({ instant: true }); }).observe(board);
+  const seed = hashParams.get('seed') ? parseInt(hashParams.get('seed'), 10) : 0;
+  if (!seed && !hashParams.has('fresh') && restore()) return;
+  startVariant(prefs.variant, { seed, noAnim: hashParams.has('noanim') });
+  if (hashParams.get('sheet') === 'cfg') $('#sheetCfg').classList.add('on');
+  if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
+}
+
+window.__pac = { get S() { return S; }, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+  insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
+const hot = window.claude && window.claude.hot;
+if (hot && hot.ready) hot.ready(() => init()); else init();
+})();
