@@ -1006,7 +1006,6 @@ function spShowEnd() {
   const l0 = SE.left(s, 0), l1 = SE.left(s, 1);
   $('#win h2').textContent = w === 0 ? 'Você venceu!' : w === 1 ? 'O robô foi mais rápido' : 'Empate';
   $('#winStats').innerHTML = `${SPEED_NAME[SPD.level]} · ${fmt(secs)}<br><small>Sobraram ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para o robô</small>`;
-  $('#winNew').textContent = 'Jogar de novo';
   $('#win').classList.add('on');
   if (w === 0) celebrateSpeed();
 }
@@ -1289,7 +1288,7 @@ function init() {
   ['sheetNew', 'sheetCfg', 'sheetDead'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));
   $('#modalNo').onclick = () => $('#modal').classList.remove('on');
   $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
-  $('#winNew').onclick = () => (SPD ? startSpeed() : newGame(S.variant));
+  $('#winNew').onclick = () => { if (SPD) { $('#win').classList.remove('on'); $('#new').click(); } else newGame(S.variant); };
   $('#finish').onclick = runAuto;
   $('#updGo').onclick = installUpdate;
   $('#updCheck').onclick = () => manualUpdate();
