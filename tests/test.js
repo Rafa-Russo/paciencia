@@ -98,7 +98,7 @@ if(line){let g=true;for(const m of line){if(!P.applyMove(m)){g=false;break}}ok('
  await wait(700);ok('win overlay',document.querySelector('#win').classList.contains('on'));}
 // save/restore
 P.startVariant('s2',{seed:11,noAnim:true});await wait(50);
-const ms=P.GAMES.spider.moves(P.S.table);P.applyMove(ms[0]);
+const ms=P.GAMES.spider.moves(P.S.table);P.applyMove(ms[0]);await wait(500);
 const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(saved).variant==='s2');
 
 // busca exata
@@ -306,7 +306,7 @@ P.showDead();
   {
     const T=window.SpeedEngine;P.startSpeed(9,{skipIntro:true});await wait(100);
     let g=0;while(!P.SPD.m.stuck&&g++<4000){const h=T.legal(P.SPD.m.s,0)[0];if(h&&g%5===0)P.spTry(h.slot,h.pile);P.spStep(100);}
-    ok('speed: travou e pede o toque no monte',P.SPD.m.stuck&&document.querySelector('#speedBoard .dp.hint')!==null);
+    ok('speed: travou e pede o toque no monte',P.SPD.m.stuck&&document.querySelector('#speedBoard .dp.flipme')!==null&&!!document.querySelector('#spFlip'));
     const c0=P.SPD.m.s.draw[0].length;
     for(let i=0;i<60;i++)P.spStep(100);
     ok('speed: sem o toque do usuário, não vira sozinho',P.SPD.m.s.draw[0].length===c0&&P.SPD.m.ready[1]);

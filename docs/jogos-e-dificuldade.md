@@ -51,9 +51,13 @@ Jogo em tempo real contra o robô. O motor de regras e o robô ficam em `www/spe
 - Cada jogador tem 5 cartas na mão, viradas, e uma pilha de compra de 20. No meio, duas pilhas.
 - Vale jogar uma carta de valor um acima ou um abaixo do topo (o Ás liga com o 2 e com o K). A mão é completada pela compra.
 - Quem zerar mão e compra primeiro vence.
-- Sem jogadas para os dois, cada um toca no próprio monte. Quando os dois estão prontos, cada um vira uma carta no meio.
+- Sem jogadas para os dois, aparece a faixa "Ninguém tem jogada · Toque para virar". Você toca nela, no seu monte ou em qualquer lugar da mesa; o robô "toca" depois de um tempo. Quando os dois estão prontos, cada um vira uma carta no meio (o seu monte fica à esquerda e vira na pilha da esquerda).
 - Se as compras acabam e ninguém joga, vence quem tiver menos cartas (pode dar empate).
 
 O robô joga uma carta legal qualquer depois de um tempo de reação sorteado. A dificuldade é só essa velocidade (`LEVELS` em `speed.js`).
 Contra um jogador simulado que reage em 0,9 a 1,8 s, o robô ganha cerca de 5% no Fácil, 16% no Normal e 72% no Difícil.
 Para refazer a medição: `Match` com a opção `human`, ou `simulate(seed, nível, {lo, hi})`.
+
+## Teste de robustez
+
+`sh tests/run.sh tests/monkey.js 600000` joga 36 partidas de Speed e várias de paciência só com toques simulados na tela (inclusive dois dedos ao mesmo tempo, arrastos cancelados, menus abertos no meio e troca de baralho). Falha se algo travar sem indicar o que fazer, se uma carta ficar presa, se a mesa ficar bloqueada ou se houver erro de JavaScript.

@@ -21,6 +21,7 @@ npm test
 ```
 
 Os testes rodam em Chrome headless (`tests/run.sh`) e cobrem distribuições, jogadas aleatórias, desfazer, dica, toque e arrasto, trocas de tema e baralho, solucionador, busca exata, jogos garantidos, recordes e verificação de atualização.
+`sh tests/run.sh tests/monkey.js 600000` roda o teste "macaco" (toques aleatórios, procura travamentos).
 `npm run test:perf` mede o tempo real da busca exata, que o `run.sh` não consegue medir porque usa tempo virtual.
 
 ## Atualizar a Toranpu

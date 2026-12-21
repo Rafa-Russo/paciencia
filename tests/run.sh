@@ -1,8 +1,16 @@
 #!/bin/sh
-# Roda os testes automáticos no Chrome headless. Uso: sh tests/run.sh
+# Roda os testes automáticos no Chrome headless. Uso: sh tests/run.sh [arquivo] [orçamento ms]
 cd "$(dirname "$0")/.." || exit 1
-cp tests/test.js www/test.js
-sed 's#<script src="app.js"></script>#<script src="app.js"></script><script src="test.js"></script>#' www/index.html > www/test.html
-google-chrome --headless=new --no-sandbox --virtual-time-budget=90000 --dump-dom "file://$PWD/www/test.html#fresh&noanim" 2>/dev/null \
+T="${1:-tests/test.js}"; BUDGET="${2:-90000}"
+cp "$T" www/test.js
+python3 - <<'PY'
+# app.js e speed.js entram inline: assim os erros de JavaScript aparecem com a mensagem real (file:// esconde)
+s = open('www/index.html').read()
+for f in ('speed.js', 'app.js'):
+    s = s.replace('<script src="%s"></script>' % f, '<script>' + open('www/' + f).read().replace('</script', '<\\/script') + '</script>')
+s = s.replace('</body>', '<script src="test.js"></script></body>')
+open('www/test.html', 'w').write(s)
+PY
+google-chrome --headless=new --no-sandbox --virtual-time-budget=$BUDGET --dump-dom "file://$PWD/www/test.html#fresh&noanim" 2>/dev/null \
  | python3 -c "import re,sys,html;m=re.search(r'<pre id=\"res\">(.*?)</pre>',sys.stdin.read(),re.S);print(html.unescape(m.group(1)) if m else 'SEM RESULTADO')"
 rm -f www/test.js www/test.html

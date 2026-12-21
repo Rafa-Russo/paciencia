@@ -119,6 +119,11 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #speedBoard .card.bot{cursor:default}
 #speedBoard .splbl{position:absolute;left:10px;font-size:11px;letter-spacing:.12em;color:var(--ink2);font-weight:700}
 #speedBoard .card.dp.ready{outline:3px solid #5bd68a;outline-offset:-2px}
+#speedBoard .card.dp.flipme{outline:3px solid var(--hint);outline-offset:-2px;animation:pulse .9s ease-in-out infinite}
+#speedBoard .pilelbl{position:absolute;left:0;top:0;display:flex;justify-content:center;white-space:nowrap;font-size:10px;font-weight:700;letter-spacing:.1em;color:var(--ink2);pointer-events:none}
+#spFlip{position:absolute;left:0;top:0;height:40px;border:0;background:none;padding:0;display:flex;justify-content:center;align-items:center;font:inherit;cursor:pointer;touch-action:manipulation}
+#spFlip span{background:var(--ink);color:var(--bar);padding:9px 16px;border-radius:999px;font-size:14px;box-shadow:0 4px 16px rgba(0,0,0,.35);animation:pulse .9s ease-in-out infinite}
+#spFlip.waiting span{background:var(--btn);color:var(--ink);animation:none}
 #spIntro{position:absolute;inset:0;z-index:600;display:grid;place-items:center;background:rgba(0,0,0,.45);text-align:center;padding:24px}
 #spIntro>div{background:var(--bar);color:var(--ink);border-radius:18px;padding:22px 20px;max-width:300px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
 #spIntro h3{margin:0 0 8px;font-size:20px}

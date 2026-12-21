@@ -407,7 +407,7 @@ function render(opts = {}) {
   }
   if (opts.deal) setTimeout(() => insts.forEach(i => { if (i) i.el.style.transitionDelay = ''; }), 1800);
   updateUi();
-  save();
+  saveSoon();
 }
 function updateUi() {
   const v = variantOf(S.variant);
@@ -430,6 +430,7 @@ function startTimer() { S.started = true; if (!timerId && !S.won) timerId = setI
 function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
 function startVariant(id, opts = {}) {
   if (SPD) { stopSpeed(); $('#win h2').textContent = 'Você venceu!'; $('#winNew').textContent = 'Novo jogo'; }
+  prefs.speed = false; busy = false; drag = null;
   const v = variantOf(id);
   prefs.variant = v.id; savePrefs();
   stopTimer(); clearFx(); clearHint();
@@ -455,7 +456,7 @@ function applyMove(m) {
   const pg = progressOf(S.table);
   if (pg > S.best) { S.best = pg; S.since = 0; } else S.since++;
   render();
-  if (A.won(S.table)) { S.won = true; stopTimer(); render(); setTimeout(showWin, 450); }
+  if (A.won(S.table)) { S.won = true; stopTimer(); render(); const me = S; setTimeout(() => { if (S === me) showWin(); }, 450); }
   else if (A.stuck(S.table)) showDead();
   else checkStagnation();
   return true;
@@ -474,12 +475,15 @@ function doStock() {
 function runAuto() {
   if (busy || !S.fin) return;
   busy = true;
-  const list = S.fin.slice();
+  const list = S.fin.slice(), me = S;
   const step = () => {
-    const m = list.shift();
-    if (!m || S.won || !applyMove(m)) { busy = false; return; }
-    if (S.won || !list.length) { busy = false; return; }
-    setTimeout(step, 110);
+    if (S !== me) return;              // começou outro jogo no meio: startVariant já liberou a mesa
+    let go = false;
+    try {
+      const m = list.shift();
+      go = !!m && !S.won && applyMove(m) && !S.won && list.length > 0;
+    } catch (e) { go = false; }
+    if (go) setTimeout(step, 110); else busy = false;
   };
   step();
 }
@@ -790,6 +794,7 @@ function applyPrefs(rebuild) {
   document.querySelectorAll('#deckList .prev').forEach(p => p.classList.toggle('nochip', !prefs.chip));
   savePrefs();
   if (rebuild && S) { rebuildElements(); render({ instant: true }); }
+  if (rebuild && SPD) { spEls.forEach((el, k) => { if (k[0] === 'c') { el.remove(); spEls.delete(k); } }); spEndDrags(); spRender(true); }
 }
 function buildConfigUi() {
   const tl = $('#themeList');
@@ -876,11 +881,11 @@ const SE = window.SpeedEngine;
 const SPEED_V = { id: 'sp', game: 'speed', title: 'Speed', sub: 'Contra o robô · tempo real', short: 'Speed' };
 const SPEED_LEVEL = { any: 'normal', easy: 'facil', mid: 'normal', hard: 'dificil' };
 const SPEED_NAME = { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' };
-let SPD = null, spTimer = null, spLast = 0, spEls = new Map(), spSel = null, spGeo = null, spHintT = null, spDrag = null;
+let SPD = null, spTimer = null, spLast = 0, spEls = new Map(), spSel = null, spGeo = null, spHintT = null;
 const spBoard = $('#speedBoard');
 const speedActive = () => !!SPD;
 function stopSpeed() {
-  clearInterval(spTimer); spTimer = null; SPD = null; spSel = null; spDrag = null;
+  clearInterval(spTimer); spTimer = null; SPD = null; spSel = null; spEndDrags();
   spEls.forEach(e => e.remove()); spEls.clear(); spBoard.innerHTML = '';
   board.classList.remove('speedmode');
   $('#movesLbl').textContent = 'JOGADAS';
@@ -900,7 +905,7 @@ function spLayout() {
 const spPos = {
   hand: (who, i) => ({ x: spGeo.colX(i), y: who === 0 ? spGeo.yYou : spGeo.yBot }),
   pile: p => ({ x: spGeo.colX(p === 0 ? 1.5 : 2.5), y: spGeo.yMid }),
-  draw: who => ({ x: spGeo.colX(who === 0 ? 4 : 0), y: spGeo.yMid }),
+  draw: who => ({ x: spGeo.colX(who === 0 ? 0 : 4), y: spGeo.yMid }),
 };
 function spPut(key, mk, x, y, z, from, cls) {
   let el = spEls.get(key), fresh = false;
@@ -908,7 +913,8 @@ function spPut(key, mk, x, y, z, from, cls) {
     el = mk(); el.classList.add('sp'); spBoard.appendChild(el); spEls.set(key, el); fresh = true;
     if (from) { el.style.transition = 'none'; el.style.transform = `translate3d(${from.x}px,${from.y}px,0)`; void el.offsetWidth; el.style.transition = ''; }
   }
-  el.style.transform = `translate3d(${x}px,${y}px,0)`; el.style.zIndex = z;
+  if (!el.classList.contains('drag')) { el.style.transform = `translate3d(${x}px,${y}px,0)`; el.style.zIndex = z; }
+  el.dataset.x = x; el.dataset.y = y;
   if (cls) Object.entries(cls).forEach(([k, v]) => el.classList.toggle(k, !!v));
   return el;
 }
@@ -933,16 +939,32 @@ function spRender(instant) {
     want.add(key);
     const el = spPut(key, () => { const e = document.createElement('div'); e.className = 'card down dp'; return e; }, q.x, q.y, 5, null, { dp: true });
     el.dataset.n = n; el.style.visibility = n ? '' : 'hidden';
+    const m = SPD.m, mine = who === 0;
+    el.classList.toggle('flipme', mine && m.stuck && !m.ready[0] && n > 0);
+    el.classList.toggle('ready', m.stuck && m.ready[who] && n > 0);
+    const lk = 'l' + who; want.add(lk);
+    const lb = spPut(lk, () => { const e = document.createElement('div'); e.className = 'pilelbl'; return e; }, q.x, q.y + spGeo.ch + 3, 4, null, null);
+    lb.textContent = mine ? 'SEU MONTE' : 'ROBÔ'; lb.style.width = spGeo.cw + 'px';
+  }
+  // faixa de virada: aparece sempre que ninguém tem jogada (não some com Dica nem com toques errados)
+  const m = SPD.m, fk = 'flip';
+  if (m.stuck && !s.over) {
+    want.add(fk);
+    const wait = m.ready[0] || !s.draw[0].length;
+    const fb = spPut(fk, () => { const e = document.createElement('button'); e.id = 'spFlip'; return e; }, 0, spGeo.yMid - 52, 30, null, { waiting: wait });
+    fb.style.width = spGeo.W + 'px';
+    fb.innerHTML = wait ? '<span>Esperando o robô virar…</span>' : '<span>Ninguém tem jogada · <b>Toque para virar</b></span>';
   }
   spEls.forEach((el, key) => { if (!want.has(key)) { el.remove(); spEls.delete(key); } });
   if (instant) { spEls.forEach(el => { el.style.transition = 'none'; }); void spBoard.offsetWidth; spEls.forEach(el => { el.style.transition = ''; }); }
   spUpdateHud();
 }
+let spHud = '';
 function spUpdateHud() {
   if (!SPD) return;
-  const s = SPD.m.s;
-  $('#time').textContent = fmt(Math.floor(SPD.m.clock / 1000));
-  $('#moves').textContent = SE.left(s, 0) + ' × ' + SE.left(s, 1);
+  const s = SPD.m.s, t = fmt(Math.floor(SPD.m.clock / 1000)), r = SE.left(s, 0) + ' × ' + SE.left(s, 1);
+  if (t + r === spHud) return;          // roda 25 vezes por segundo: só mexe no DOM quando muda
+  spHud = t + r; $('#time').textContent = t; $('#moves').textContent = r;
 }
 function spLabels() {
   spBoard.insertAdjacentHTML('beforeend', `<div class="splbl" style="top:6px">ROBÔ</div><div class="splbl" style="bottom:4px">VOCÊ</div>`);
@@ -950,7 +972,7 @@ function spLabels() {
 function startSpeed(seedIn, o = {}) {
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch && cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
-  S = null; lsSet('pac2.save', '');
+  clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
   const level = SPEED_LEVEL[prefs.tier || 'any'], seed = seedIn || Math.floor(rnd() * 999999) + 1;
   board.classList.add('speedmode');
   SPD = { seed, level, over: false };
@@ -961,7 +983,9 @@ function startSpeed(seedIn, o = {}) {
   SPD.started = false;
   if (o.skipIntro) { spBegin(); return; }
   spBoard.insertAdjacentHTML('beforeend', `<div id="spIntro"><div><h3>Speed · ${SPEED_NAME[level]}</h3><p>Jogue uma carta um acima ou um abaixo do topo das pilhas do meio. Zere suas cartas antes do robô.</p><button class="btn" id="spGo">Começar</button></div></div>`);
-  $('#spGo').onclick = () => {
+  $('#spGo').onclick = e => {
+    if (e.currentTarget.disabled) return;
+    e.currentTarget.disabled = true;
     const box = $('#spIntro'); let n = 3;
     const tick = () => {
       if (!SPD || !box.isConnected) return;
@@ -974,7 +998,10 @@ function startSpeed(seedIn, o = {}) {
 }
 function spBegin() {
   if (!SPD) return;
-  SPD.started = true; spLast = performance.now(); clearInterval(spTimer);
+  SPD.started = true; spRun();
+}
+function spRun() {
+  spLast = performance.now(); clearInterval(spTimer);
   spTimer = setInterval(() => { const now = performance.now(), dt = Math.min(120, now - spLast); spLast = now; spStep(dt); }, 40);
 }
 function spPaused() { return !!document.querySelector('.ov.on:not(#win)') || document.hidden; }
@@ -984,21 +1011,9 @@ function spStep(dt) {
 }
 function spOnEvent(e) {
   if (!SPD) return;
-  if (e.type === 'stuck') { spStuckUi(true); if (!e.ready[0]) toast('Sem jogadas! Toque no seu monte para virar.', 3200); }
-  if (e.type === 'ready') { spReadyUi(); return; }
-  if (e.type === 'flip') spStuckUi(false);
-  if (e.type === 'over') { SPD.over = true; clearInterval(spTimer); spTimer = null; spRender(false); setTimeout(spShowEnd, 650); return; }
-  spSel = null; spRender(false);
-}
-function spStuckUi(on) {
-  const d0 = spEls.get('d0'), d1 = spEls.get('d1');
-  if (d0) d0.classList.toggle('hint', on && SPD.m.s.draw[0].length > 0);
-  if (!on) { [d0, d1].forEach(d => d && d.classList.remove('ready')); }
-}
-function spReadyUi() {
-  const m = SPD.m, d0 = spEls.get('d0'), d1 = spEls.get('d1');
-  if (d0) { d0.classList.toggle('ready', m.ready[0] && m.s.draw[0].length > 0); if (m.ready[0]) d0.classList.remove('hint'); }
-  if (d1) d1.classList.toggle('ready', m.ready[1] && m.s.draw[1].length > 0);
+  if (e.type === 'over') { SPD.over = true; clearInterval(spTimer); spTimer = null; spEndDrags(); spRender(false); const me = SPD; setTimeout(() => { if (SPD === me) spShowEnd(); }, 650); return; }
+  if (spSel !== null && !SE.legal(SPD.m.s, 0).some(x => x.slot === spSel)) spSel = null;
+  spRender(false);
 }
 function spShowEnd() {
   if (!SPD) return;
@@ -1015,7 +1030,8 @@ function spTry(slot, pile) {
   if (!SPD || SPD.over) return false;
   const moves = SE.legal(SPD.m.s, 0).filter(m => m.slot === slot && (pile === undefined || m.pile === pile));
   if (!moves.length) { const el = [...spEls.values()].find(e => e.classList.contains('mine') && +e.dataset.slot === slot); if (el) { el.classList.add('nope'); setTimeout(() => el.classList.remove('nope'), 300); } return false; }
-  if (pile === undefined && moves.length > 1) { spSel = slot; spRender(false); return 'choose'; }
+  if (pile === undefined && moves.length > 1 && spSel !== slot) { spSel = slot; spRender(false); return 'choose'; }
+  spSel = null;
   spClearHint();
   return SPD.m.human(slot, moves[0].pile);
 }
@@ -1024,7 +1040,13 @@ function speedHint() {
   if (!SPD || SPD.over) return;
   spClearHint();
   const ms = SE.legal(SPD.m.s, 0);
-  if (!ms.length) { toast('Sem jogadas agora. Espere o robô ou a virada.', 2200); return; }
+  if (!ms.length) {
+    const m = SPD.m;
+    if (m.stuck && !m.ready[0] && SPD.m.s.draw[0].length) toast('Ninguém tem jogada: toque no seu monte para virar.', 2600);
+    else if (m.stuck) toast('Esperando o robô virar.', 2000);
+    else toast('Nenhuma carta sua serve agora. Fique de olho: o robô vai mudar o meio.', 2600);
+    return;
+  }
   ms.forEach(m => { const el = [...spEls.values()].find(e => e.classList.contains('mine') && +e.dataset.slot === m.slot); if (el) el.classList.add('hint'); });
   spHintT = setTimeout(spClearHint, 1800);
   toast(ms.length === 1 ? 'Só uma jogada possível.' : 'Estas cartas podem ser jogadas.', 1800);
@@ -1034,48 +1056,56 @@ function spPileAt(x, y) {
   for (let p = 0; p < 2; p++) { const q = spPos.pile(p), d = Math.hypot(q.x + spGeo.cw / 2 - x, q.y + spGeo.ch / 2 - y); if (d < bd) { bd = d; best = p; } }
   return bd < spGeo.cw * 1.3 ? best : null;
 }
+function spFlipTap() {
+  if (!SPD.m.stuck) return false;
+  SPD.m.humanFlip(); spRender(false); return true;
+}
+const spDrags = new Map();   // um arrasto por dedo: dá para jogar com os dois polegares
+function spEndDrags() { spDrags.forEach(d => { d.el.classList.remove('drag'); }); spDrags.clear(); }
 spBoard.addEventListener('pointerdown', e => {
   if (!SPD || SPD.over || !SPD.started || spPaused() || e.button > 0) return;
+  if (e.target.closest('#spFlip')) { spFlipTap(); return; }
   const pile = e.target.closest('.card.dp');
   if (pile) {
-    if (pile.dataset.n === undefined || spEls.get('d0') !== pile) return;
-    if (!SPD.m.stuck) { pile.classList.add('nope'); setTimeout(() => pile.classList.remove('nope'), 300); toast('Ainda há jogadas. Vire só quando ninguém puder jogar.', 2000); return; }
-    SPD.m.humanFlip(); return;
+    if (spFlipTap()) return;
+    pile.classList.remove('nope'); void pile.offsetWidth; pile.classList.add('nope');
+    toast('Ainda há jogada no meio. Só vira quando ninguém puder jogar.', 2000);
+    return;
   }
   const el = e.target.closest('.card.mine');
   const br = spBoard.getBoundingClientRect();
   if (!el) {
-    if (spSel !== null) {   // toque num espaço do meio com uma carta escolhida
-      const p = spPileAt(e.clientX - br.left, e.clientY - br.top);
-      if (p !== null) { const sl = spSel; spSel = null; spTry(sl, p) || spRender(false); }
-    }
+    if (spSel !== null) {   // carta escolhida: toque numa pilha do meio
+      const p = spPileAt(e.clientX - br.left, e.clientY - br.top), sl = spSel;
+      spSel = null;
+      if (p === null || !spTry(sl, p)) spRender(false);
+    } else if (SPD.m.stuck && !SPD.m.ready[0]) spFlipTap();   // travado: qualquer toque na mesa vira
     return;
   }
-  const slot = +el.dataset.slot;
-  spDrag = { el, slot, x0: e.clientX, y0: e.clientY, moved: false, base: el.style.transform };
-  el.setPointerCapture && el.setPointerCapture(e.pointerId);
+  if ([...spDrags.values()].some(d => d.el === el)) return;
+  spDrags.set(e.pointerId, { el, slot: +el.dataset.slot, x0: e.clientX, y0: e.clientY, moved: false });
+  try { el.setPointerCapture(e.pointerId); } catch (er) {}
 });
 window.addEventListener('pointermove', e => {
-  if (!spDrag) return;
-  const dx = e.clientX - spDrag.x0, dy = e.clientY - spDrag.y0;
-  if (!spDrag.moved && Math.hypot(dx, dy) < 9) return;
-  if (!spDrag.moved) { spDrag.moved = true; spDrag.el.classList.add('drag'); }
-  const m = /translate3d\(([-\d.]+)px,\s*([-\d.]+)px/.exec(spDrag.base);
-  spDrag.el.style.transform = `translate3d(${+m[1] + dx}px,${+m[2] + dy}px,0)`;
+  const d = spDrags.get(e.pointerId);
+  if (!d) return;
+  const dx = e.clientX - d.x0, dy = e.clientY - d.y0;
+  if (!d.moved && Math.hypot(dx, dy) < 9) return;
+  if (!d.moved) { d.moved = true; d.el.classList.add('drag'); }
+  d.el.style.transform = `translate3d(${+d.el.dataset.x + dx}px,${+d.el.dataset.y + dy}px,0)`;
 });
-window.addEventListener('pointerup', e => {
-  if (!spDrag) return;
-  const d = spDrag; spDrag = null;
+function spPointerEnd(e, cancel) {
+  const d = spDrags.get(e.pointerId);
+  if (!d) return;
+  spDrags.delete(e.pointerId);
   d.el.classList.remove('drag');
-  if (!d.moved) {   // toque simples
-    const r = spTry(d.slot);
-    if (r === false) spRender(false);
-    return;
-  }
-  const br = spBoard.getBoundingClientRect(), p = spPileAt(e.clientX - br.left, e.clientY - br.top);
-  d.el.style.transform = d.base;
+  if (!SPD || SPD.over) { spRender(false); return; }
+  if (!d.moved) { if (!cancel && spTry(d.slot) === false) spRender(false); return; }
+  const br = spBoard.getBoundingClientRect(), p = cancel ? null : spPileAt(e.clientX - br.left, e.clientY - br.top);
   if (p === null || !spTry(d.slot, p)) spRender(false);
-});
+}
+window.addEventListener('pointerup', e => spPointerEnd(e, false));
+window.addEventListener('pointercancel', e => spPointerEnd(e, true));
 
 /* ---------- jogos sorteados com solução garantida e faixa de dificuldade ----------
    Cada distribuição é testada com o solucionador da Toranpu: só entra se ele achou uma vitória.
@@ -1123,6 +1153,7 @@ async function newGame(id) {
   if (id === 'sp') { startSpeed(); return; }
   if (preparing) return;
   const v = variantOf(id), want = prefs.tier || 'any';
+  if (SPD) SPD.started = false;   // o robô não continua jogando enquanto o próximo jogo é preparado
   preparing = true; genToken++; const token = genToken;
   prepTimer = setTimeout(() => $('#prep').classList.add('on'), 250);
   let d = null;
@@ -1162,7 +1193,12 @@ function requestNew(id) {
 }
 
 /* ---------- salvar e restaurar ---------- */
+/* gravar a partida a cada render custava serializar até 120 mesas por jogada; agora junta as gravações
+   e grava de imediato quando o app vai para o fundo */
+let saveT = 0;
+function saveSoon() { clearTimeout(saveT); saveT = setTimeout(save, 400); }
 function save() {
+  clearTimeout(saveT);
   if (!S) return;
   lsSet('pac2.save', JSON.stringify({ v: 2, variant: S.variant, seed: S.seed, table: S.table, hist: S.hist.slice(-120), moves: S.moves, t: S.t, started: S.started, won: S.won }));
 }
@@ -1298,15 +1334,27 @@ function init() {
   $('#deadBack').onclick = () => { $('#sheetDead').classList.remove('on'); for (let i = 0; i < 10; i++) undo(); S.since = 0; S.best = progressOf(S.table); };
   $('#deadRestart').onclick = () => { $('#sheetDead').classList.remove('on'); startVariant(S.variant, { seed: S.seed }); };
   $('#deadNew').onclick = () => { $('#sheetDead').classList.remove('on'); buildNewUi(); $('#sheetNew').classList.add('on'); };
+  // app no fundo: para os relógios (o tempo não conta e não gasta bateria) e grava a partida
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopTimer(); save();
+      if (SPD) { clearInterval(spTimer); spTimer = null; }
+    } else {
+      if (S && S.started && !S.won) startTimer();
+      if (SPD && SPD.started && !SPD.over) spRun();
+    }
+  });
+  addEventListener('pagehide', () => save());
   new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); }).observe(board);
   const seed = hashParams.get('seed') ? parseInt(hashParams.get('seed'), 10) : 0;
+  if (!seed && !hashParams.has('fresh') && prefs.speed) { startSpeed(); return; }
   if (!seed && !hashParams.has('fresh') && restore()) return;
   startVariant(prefs.variant, { seed, noAnim: hashParams.has('noanim') });
   if (hashParams.get('sheet') === 'cfg') $('#sheetCfg').classList.add('on');
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();
