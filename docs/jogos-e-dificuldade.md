@@ -43,3 +43,17 @@ A medida é relativa ao modo e aproximada:
 
 Os cortes são os terços de 300 jogos medidos por modo. No FreeCell e no Spider, o número de jogadas quase não varia entre jogos, por isso a medida é o esforço de busca.
 Se mudar o solucionador ou os orçamentos (`BUDGET` em `app.js`), refaça a medição.
+
+## Speed
+
+Jogo em tempo real contra o robô. O motor de regras e o robô ficam em `www/speed.js`, sem dependência de tela, e rodam também no Node.
+
+- Cada jogador tem 5 cartas na mão, viradas, e uma pilha de compra de 20. No meio, duas pilhas.
+- Vale jogar uma carta de valor um acima ou um abaixo do topo (o Ás liga com o 2 e com o K). A mão é completada pela compra.
+- Quem zerar mão e compra primeiro vence.
+- Sem jogadas para os dois, cada um toca no próprio monte. Quando os dois estão prontos, cada um vira uma carta no meio.
+- Se as compras acabam e ninguém joga, vence quem tiver menos cartas (pode dar empate).
+
+O robô joga uma carta legal qualquer depois de um tempo de reação sorteado. A dificuldade é só essa velocidade (`LEVELS` em `speed.js`).
+Contra um jogador simulado que reage em 0,9 a 1,8 s, o robô ganha cerca de 5% no Fácil, 16% no Normal e 72% no Difícil.
+Para refazer a medição: `Match` com a opção `human`, ou `simulate(seed, nível, {lo, hi})`.

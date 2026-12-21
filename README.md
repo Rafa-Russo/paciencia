@@ -1,13 +1,13 @@
 # Paciência
 
 Jogo de paciência para Android, sem anúncios, feito para ler as cartas de relance.
-Klondike, FreeCell e Spider, com temas, baralhos ilustrados, dica, recordes e jogos de solução garantida.
+Klondike, FreeCell, Spider e Speed, com temas, baralhos ilustrados, dica, recordes e jogos de solução garantida.
 
 ![Paciência em quatro temas](docs/img/hero.jpg)
 
 ## O que tem
 
-- **Três jogos, seis modos:** Klondike (1 ou 3 cartas), FreeCell e Spider (1, 2 ou 4 naipes).
+- **Quatro jogos:** Klondike (1 ou 3 cartas), FreeCell, Spider (1, 2 ou 4 naipes) e Speed, um jogo de reflexo em tempo real contra o robô.
 - **Cartas legíveis:** índice grande no canto e no centro, pensado para telas pequenas.
 - **Cinco temas:** Flat, Clássico, Escuro coral, Escuro dourado e OLED (preto puro, para economizar bateria).
 - **Baralhos:** Índice grande, Inglês clássico e Realista, com escolha de verso.
@@ -28,11 +28,11 @@ Klondike, FreeCell e Spider, com temas, baralhos ilustrados, dica, recordes e jo
 O app é uma página web (HTML, CSS e JavaScript sem framework) dentro de um app Android criado com [Capacitor](https://capacitorjs.com/).
 A pasta `www/` é o jogo inteiro e roda igual no navegador e no celular.
 
-As regras de cada jogo, o solucionador e a arte das cartas vêm da biblioteca [Toranpu](https://www.npmjs.com/package/@johnmorrisdotca/toranpu).
-O código do projeto cuida do que fica em volta: interface, animações, dica, busca de jogos sem saída, dificuldade, recordes, temas e atualização.
+As regras das paciências, o solucionador e a arte das cartas vêm da biblioteca [Toranpu](https://www.npmjs.com/package/@johnmorrisdotca/toranpu).
+O Speed, com as regras e o robô, é código próprio (`www/speed.js`). O resto do projeto cuida do que fica em volta: interface, animações, dica, busca de jogos sem saída, dificuldade, recordes, temas e atualização.
 
 ```
-www/            o jogo (index.html, app.js, vendor/toranpu.js)
+www/            o jogo (index.html, app.js, speed.js, vendor/toranpu.js)
 android/        projeto Android gerado pelo Capacitor
 tests/          testes automáticos no Chrome headless
 vendor-src/     entrada para empacotar a Toranpu
