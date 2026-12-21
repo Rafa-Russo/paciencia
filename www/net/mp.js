@@ -12,6 +12,7 @@
 
   const INVITE_MS = 10 * 60 * 1000;      // convite vale 10 minutos
   const ANSWER_TRIES = 5;                // respostas erradas coladas antes de o convite morrer
+  const LOBBY_MS = 10 * 60 * 1000;       // sala ou busca Nearby aberta sem ninguém por mais que isso fecha sozinha
 
   class MP {
     /**
@@ -57,6 +58,7 @@
         this._close(code);
       });
       s.on('closed', code => this._close(code));
+      s.on('busy', ms => this._emit({ type: 'busy', ms }));
       this.session = s;
       return s;
     }
@@ -66,6 +68,7 @@
       // sala cheia: para de procurar/anunciar e de aceitar outras conexões
       for (const f of this.cleanup.splice(0)) { try { f(); } catch (e) { /* já parado */ } }
       if (this.inviteT) { this.clearT(this.inviteT); this.inviteT = null; }
+      if (this.lobbyT) { this.clearT(this.lobbyT); this.lobbyT = null; }
       const peerApi = { send: o => p.send(o), close: code => p.close(code) };
       const Ctl = this.session.role === 'host' ? SN.Host : SN.Guest;
       this.ctl = new Ctl(peerApi, Object.assign({ onEvent: e => this.onGame(e) }, this.timers));
@@ -75,15 +78,21 @@
     }
 
     /* ---------- perto (Nearby) ---------- */
+    _lobbyTimer() {
+      if (this.lobbyT) this.clearT(this.lobbyT);
+      this.lobbyT = this.setT(() => { if (this.phase === 'hosting' || this.phase === 'discovering' || this.phase === 'starting') this._close('timeout'); }, LOBBY_MS);
+    }
     async hostNearby() {
-      this._need('idle'); this.mode = 'nearby'; this._phase('starting');
+      this._need('idle'); this.mode = 'nearby'; this._phase('starting'); this._lobbyTimer();
       this._newSession('host');
       await this._advertise();
     }
     async _advertise() {
       const s = this.session;
       try {
-        const h = await this.nearby.host({ name: this.name, maxPeers: this.game.players.max - 1, onLink: link => { s.attach(link, {}); /* sala cheia: attach recusa e fecha */ } });
+        const h = await this.nearby.host({ name: this.name, maxPeers: this.game.players.max - 1,
+          onLink: link => { s.attach(link, {}); /* sala cheia: attach recusa e fecha */ },
+          onStopped: () => { if (this.phase !== 'playing') this._close('closed'); } });
         if (this.phase === 'closed') { h.stop(); return; }
         this.stopTransport = () => h.stop();
         this._phase('hosting');
@@ -96,13 +105,15 @@
       const old = this.stopTransport; this.stopTransport = null;
       Promise.resolve(old && old()).catch(() => {}).then(() => this._advertise()).catch(() => {}).finally(() => { this.reopening = false; });
     }
-    async discoverNearby(onRooms) {
-      this._need('idle'); this.mode = 'nearby'; this._phase('starting');
+    async discoverNearby() {
+      this._need('idle'); this.mode = 'nearby'; this._phase('starting'); this._lobbyTimer();
       const s = this._newSession('guest');
       try {
         this.disc = await this.nearby.discover({
           name: this.name,
           onRooms: list => this._emit({ type: 'rooms', rooms: list }),
+          onFailed: () => { if (this.phase === 'connecting') this._close('refused'); },
+          onStopped: () => { if (this.phase !== 'playing') this._close('closed'); },
           onLink: link => { if (!s.attach(link, {})) { /* já tem uma */ } },
         });
         if (this.phase === 'closed') { this.disc.stop(); return; }
@@ -137,22 +148,27 @@
     async acceptAnswer(text) {
       this._need('inviting');
       const inv = this.invite;
-      if (inv.used) throw new NetError('protocol', 'convite já usado');
+      if (inv.used || inv.busy) throw new NetError('protocol', 'convite já usado');
+      inv.busy = true;           // toque duplo em "Conectar" não processa a resposta duas vezes
       let a;
       try {
         a = await this.rtc.decodeCode(text, 'answer');
         if (!C.equalBytes(a.id, inv.id)) throw new NetError('protocol', 'resposta de outro convite');
       } catch (e) {
+        inv.busy = false;
         if (++inv.tries >= ANSWER_TRIES) this._close('too-many');
         throw e;
       }
       inv.used = true; this._phase('connecting');
       try {
         await this.rtc.applyAnswer(inv.x.pc, a.sdp);
-        await this.rtc.opened(inv.x.pc, inv.x.dc);
+        const wait = { cancel: null }; this.cleanup.push(() => { if (wait.cancel) wait.cancel(); });
+        await this.rtc.opened(inv.x.pc, inv.x.dc, undefined, wait);
         if (this.phase === 'closed') return;
         const link = this.rtc.link(inv.x.pc, inv.x.dc);
-        if (!this.session.attach(link, { psk: inv.psk, keyPair: inv.kp })) throw new NetError('full', 'sala cheia');
+        // o contexto amarra o pareamento a ESTE convite (id + chave do anfitrião)
+        const context = C.concat(inv.id, await SEC.sha256(inv.kp.pub));
+        if (!this.session.attach(link, { psk: inv.psk, keyPair: inv.kp, context })) throw new NetError('full', 'sala cheia');
         inv.psk.fill(0); this.invite = { used: true };
       } catch (e) { this._close(e.code || 'transport'); throw e; }
     }
@@ -167,12 +183,14 @@
         this.cleanup.push(() => { if (!this.peer || this.peer.state !== 'ready') { try { x.pc.close(); } catch (e) { /* nada */ } } });
         const code = await this.rtc.encodeCode({ kind: 'answer', id: o.id, sdp: x.sdp });
         this._phase('joining');
-        // espera o anfitrião colar a resposta (pode levar minutos)
-        this.rtc.opened(x.pc, x.dc, INVITE_MS).then(() => {
+        // espera o anfitrião colar a resposta (pode levar minutos); cancelar a tentativa cancela a espera
+        const wait = { cancel: null };
+        this.cleanup.push(() => { if (wait.cancel) wait.cancel(); });
+        this.rtc.opened(x.pc, x.dc, INVITE_MS, wait).then(() => {
           if (this.phase !== 'joining') return;
           this._phase('connecting');
           const link = this.rtc.link(x.pc, x.dc);
-          s.attach(link, { psk: o.psk, expectR: o.hR });
+          s.attach(link, { psk: o.psk, expectR: o.hR, context: C.concat(o.id, o.hR) });
           o.psk.fill(0);
         }, e => { if (this.phase === 'joining') this._close(e.code || 'transport'); });
         return code;
@@ -194,6 +212,7 @@
       this.phase = 'closed';
       if (this.ctl) this.ctl.stop();
       if (this.inviteT) { this.clearT(this.inviteT); this.inviteT = null; }
+      if (this.lobbyT) { this.clearT(this.lobbyT); this.lobbyT = null; }
       if (this.invite && this.invite.psk) this.invite.psk.fill(0);
       this.invite = null;
       if (this.session && !this.session.closed) this.session.close(code);

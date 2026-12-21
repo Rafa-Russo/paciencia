@@ -19,6 +19,9 @@
   const MAX_FRAME = 4096;
   const GATHER_MS = 5000;
   const OPEN_MS = 30000;
+  const MAX_CANDIDATES = 8;              // endereços aceitos num SDP (o nosso também é cortado)
+  const INVITE_MAX_AGE_S = 15 * 60;      // convite mais velho que isso é recusado por quem recebe
+  const INVITE_FUTURE_S = 10 * 60;       // tolerância para relógios adiantados
 
   /* ---------- compressão com limite (bomba de descompressão não passa) ---------- */
   async function deflate(bytes) {
@@ -42,6 +45,42 @@
     return concat(...parts);
   }
 
+  /** Endereço de candidato que nunca deve ser alvo: loopback, não especificado, multicast, broadcast, link-local. */
+  function badAddr(a) {
+    a = a.toLowerCase();
+    if (/\.local$/.test(a)) return !/^[0-9a-f-]{36}\.local$/.test(a);         // só nomes mDNS do próprio WebRTC
+    const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+    if (v4) {
+      const o = v4.slice(1).map(Number);
+      if (o.some(x => x > 255)) return true;
+      return o[0] === 0 || o[0] === 127 || o[0] >= 224 || (o[0] === 169 && o[1] === 254);
+    }
+    if (a.includes(':')) {
+      if (!/^[0-9a-f:]+$/.test(a)) return true;
+      return a === '::' || a === '::1' || a.startsWith('fe8') || a.startsWith('fe9') || a.startsWith('fea') || a.startsWith('feb') || a.startsWith('ff');
+    }
+    return true;
+  }
+  /**
+   * Limpa os candidatos (endereços) de um SDP: só UDP, só host/srflx, porta >= 1024, nenhum endereço proibido, no
+   * máximo MAX_CANDIDATES. Sem isso, um convite forjado faria o celular de quem cola mandar pacotes para endereços
+   * escolhidos pelo atacante (varredura de rede/terceiros). Também reduz quantos endereços nossos vão no convite.
+   */
+  function sanitizeSdp(sdp) {
+    const lines = sdp.split('\r\n'), out = []; let kept = 0;
+    for (const ln of lines) {
+      if (ln.startsWith('a=candidate:')) {
+        const f = ln.slice(12).split(' ');
+        // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> ...
+        const ok = f.length >= 8 && f[1] === '1' && f[2].toLowerCase() === 'udp' && f[6] === 'typ' && (f[7] === 'host' || f[7] === 'srflx')
+          && /^\d+$/.test(f[5]) && +f[5] >= 1024 && +f[5] <= 65535 && !badAddr(f[4]) && kept < MAX_CANDIDATES;
+        if (ok) { out.push(ln); kept++; }
+        continue;
+      }
+      out.push(ln);
+    }
+    return out.join('\r\n');
+  }
   /** SDP aceitável: ASCII imprimível com CRLF, começa com v=0, tem impressão digital DTLS, nada de mídia. */
   function checkSdp(sdp) {
     if (typeof sdp !== 'string' || sdp.length < 20 || sdp.length > MAX_SDP) fail('protocol', 'SDP com tamanho inválido');
@@ -50,7 +89,8 @@
     if (!/\r\na=fingerprint:sha-256 [0-9A-F:]{95}\r\n/.test(sdp)) fail('protocol', 'SDP sem impressão digital');
     if (/\r\nm=(audio|video)/.test(sdp)) fail('protocol', 'SDP com mídia');
     if (!/\r\nm=application /.test(sdp)) fail('protocol', 'SDP sem canal de dados');
-    return sdp;
+    if ((sdp.match(/\r\nm=/g) || []).length !== 1) fail('protocol', 'SDP com mais de uma seção');
+    return sanitizeSdp(sdp);
   }
 
   /* ---------- código do convite ---------- */
@@ -60,7 +100,8 @@
     let head;
     if (o.kind === 'offer') {
       if (!isBytes(o.id) || o.id.length !== 16 || !isBytes(o.psk) || o.psk.length !== 32 || !isBytes(o.hR) || o.hR.length !== 32) fail('protocol', 'convite incompleto');
-      head = concat(new Uint8Array([1, KIND.offer]), o.id, o.psk, o.hR);
+      const ts = new Uint8Array(4); new DataView(ts.buffer).setUint32(0, Math.floor((o.now || Date.now()) / 1000));
+      head = concat(new Uint8Array([1, KIND.offer]), o.id, o.psk, o.hR, ts);
     } else if (o.kind === 'answer') {
       if (!isBytes(o.id) || o.id.length !== 16) fail('protocol', 'resposta incompleta');
       head = concat(new Uint8Array([1, KIND.answer]), o.id);
@@ -68,7 +109,7 @@
     return 'PAC1.' + b64u(concat(head, z));
   }
   /** Acha o código num texto colado (pode vir com a mensagem do WhatsApp em volta) e decodifica com todas as checagens. */
-  async function decodeCode(text, expectKind) {
+  async function decodeCode(text, expectKind, nowMs) {
     if (typeof text !== 'string' || text.length > MAX_CODE + 2000) fail('protocol', 'texto grande demais');
     const all = text.match(/PAC1\.[A-Za-z0-9_-]+/g) || [];
     if (all.length !== 1) fail('protocol', all.length ? 'mais de um código no texto' : 'nenhum código no texto');
@@ -82,7 +123,12 @@
     let o = 2;
     const take = n => { if (o + n > b.length) fail('protocol', 'código cortado'); const r = b.slice(o, o + n); o += n; return r; };
     const out = { kind, id: take(16) };
-    if (kind === 'offer') { out.psk = take(32); out.hR = take(32); }
+    if (kind === 'offer') {
+      out.psk = take(32); out.hR = take(32);
+      const ts = new DataView(take(4).buffer).getUint32(0), now = Math.floor((nowMs || Date.now()) / 1000);
+      if (now - ts > INVITE_MAX_AGE_S) fail('expired', 'convite vencido');
+      if (ts - now > INVITE_FUTURE_S) fail('expired', 'convite com data no futuro');
+    }
     const rest = b.slice(o);
     if (rest.length < 8) fail('protocol', 'código cortado');
     out.sdp = checkSdp(C.fromUtf8(await inflate(rest, MAX_SDP)));
@@ -138,10 +184,12 @@
     catch (e) { throw new NetError('transport', 'resposta não aceita pelo WebRTC'); }
   }
   /** Promessa que resolve quando o canal abre (ou falha por tempo / conexão recusada). */
-  function opened(pc, dc, ms) {
+  function opened(pc, dc, ms, token) {
     return new Promise((resolve, reject) => {
       if (dc.readyState === 'open') return resolve();
       const t = setTimeout(() => { cleanup(); reject(new NetError('timeout', 'conexão direta não abriu')); }, ms || OPEN_MS);
+      // fechar o pc não dispara evento: quem desiste chama token.cancel() para não deixar timer vivo
+      if (token) token.cancel = () => { cleanup(); reject(new NetError('closed', 'cancelado')); };
       const onOpen = () => { cleanup(); resolve(); };
       const onState = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') { cleanup(); reject(new NetError('transport', 'a rede não permitiu conexão direta')); } };
       function cleanup() { clearTimeout(t); dc.removeEventListener('open', onOpen); pc.removeEventListener('connectionstatechange', onState); }
@@ -176,6 +224,6 @@
     return L;
   }
 
-  root.PacRTC = Object.freeze({ encodeCode, decodeCode, checkSdp, makeOffer, makeAnswer, applyAnswer, opened, link, rtcAvailable, deflate, inflate, ICE, LIMITS: { MAX_CODE, MAX_SDP, MAX_FRAME } });
+  root.PacRTC = Object.freeze({ encodeCode, decodeCode, checkSdp, sanitizeSdp, makeOffer, makeAnswer, applyAnswer, opened, link, rtcAvailable, deflate, inflate, ICE, LIMITS: { MAX_CODE, MAX_SDP, MAX_FRAME } });
   if (typeof module !== 'undefined') module.exports = root.PacRTC;
 })(typeof window !== 'undefined' ? window : globalThis);

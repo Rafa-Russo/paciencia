@@ -54,7 +54,7 @@ const clickText = (page, text) => page.evaluate(t => { const b = [...document.qu
     const sasB = await until(B, () => __pac.mpState === 'sas' && [...document.querySelectorAll('#mpBody .sas span')].map(s => s.textContent).join(''), 5000);
     ok('WebRTC conectou e os dois veem emojis', !!sasA && !!sasB, `${sasA} / ${sasB}`);
     ok('emojis iguais nos dois', sasA === sasB);
-    ok('nome hostil aparece como texto', await A.evaluate(() => !document.querySelector('#mpBody img') && document.querySelector('#mpBody p').textContent.includes('<img')));
+    ok('nome hostil aparece como texto', await A.evaluate(() => !document.querySelector('#mpBody img') && document.querySelector('#mpBody').textContent.includes('<img')));
 
     await clickText(A, 'São iguais'); await sleep(200);
     ok('esperando o outro confirmar', await A.evaluate(() => __pac.mpState === 'waiting'));

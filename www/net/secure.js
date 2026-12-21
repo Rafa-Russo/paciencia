@@ -8,7 +8,8 @@
      M3  I->R  [03 V] eI nI                   R confere o compromisso de M1
      M4  R->I  [04 V] HMAC(kc, "R" || th)     prova de que R chegou às mesmas chaves
      M5  I->R  [05 V] HMAC(kc, "I" || th)     idem para I
-   th  = SHA256("pac-mp/1" || flagPsk || M1 || M2 || M3)
+   th  = SHA256("pac-mp/1" || flagPsk || len(ctx) || ctx || M1 || M2 || M3)
+         ctx = contexto que os dois lados já conhecem (no convite: id do convite || SHA256(eR); no Nearby: vazio)
    ikm = ECDH(eI, eR) || psk (32 bytes; zeros quando não há convite)
    HKDF-SHA256(ikm, sal = th) -> chave I->R, chave R->I, kc (confirmação), 8 bytes para os emojis.
 
@@ -82,7 +83,8 @@
   /**
    * Pareamento de um lado. Uso: `out = await hs.start()` (I) e depois `out = await hs.recv(frame)` até `hs.done`.
    * opts: role 'I' | 'R'; psk (Uint8Array 32) ou null; expectR (SHA256 da chave de R, só I, vindo do convite);
-   *       keyPair (só R, a chave gerada junto com o convite).
+   *       keyPair (só R, a chave gerada junto com o convite); context (até 128 bytes, amarrado ao transcript).
+   * psk e context são COPIADOS aqui: o chamador pode (e deve) apagar os dele logo depois.
    */
   class Handshake {
     constructor(opts) {
@@ -90,10 +92,14 @@
       if (opts.psk != null && !(C.isBytes(opts.psk) && opts.psk.length === 32)) fail('protocol', 'psk inválido');
       if (opts.expectR != null && (opts.role !== 'I' || !(C.isBytes(opts.expectR) && opts.expectR.length === HASH))) fail('protocol', 'expectR inválido');
       if (opts.keyPair != null && opts.role !== 'R') fail('protocol', 'keyPair só para R');
-      this.role = opts.role; this.psk = opts.psk || null; this.expectR = opts.expectR || null; this.kp = opts.keyPair || null;
+      if (opts.context != null && !(C.isBytes(opts.context) && opts.context.length <= 128)) fail('protocol', 'context inválido');
+      if (opts.psk != null && opts.psk.every(b => b === 0)) fail('protocol', 'psk zerado');
+      // cópias próprias: apagar o original no chamador não pode afetar o pareamento
+      this.role = opts.role; this.psk = opts.psk ? opts.psk.slice() : null; this.expectR = opts.expectR ? opts.expectR.slice() : null; this.kp = opts.keyPair || null;
+      this.ctx = opts.context ? opts.context.slice() : new Uint8Array(0);
       this.step = 0; this.done = false; this.dead = false; this.result = null;
     }
-    _die(e) { this.dead = true; this.kp = null; this.psk = null; throw e instanceof NetError ? e : new NetError('crypto', String(e && e.message || e)); }
+    _die(e) { this.dead = true; this.kp = null; if (this.psk) this.psk.fill(0); this.psk = null; throw e instanceof NetError ? e : new NetError('crypto', String(e && e.message || e)); }
 
     async start() {
       if (this.role !== 'I' || this.step !== 0 || this.dead) fail('protocol', 'start fora de hora');
@@ -165,9 +171,10 @@
     async _derive(peerPubRaw) {
       const peer = await importPeer(peerPubRaw);
       const dh = new Uint8Array(await subtle().deriveBits({ name: 'ECDH', public: peer }, this.kp.priv, 256));
-      this.th = await sha256(utf8(LABEL), new Uint8Array([this.psk ? 1 : 0]), this.m1, this.m2, this.m3);
-      const okm = await hkdf(concat(dh, this.psk || new Uint8Array(32)), this.th, LABEL + ' keys', 104);
-      dh.fill(0);
+      this.th = await sha256(utf8(LABEL), new Uint8Array([this.psk ? 1 : 0, this.ctx.length]), this.ctx, this.m1, this.m2, this.m3);
+      const ikm = concat(dh, this.psk || new Uint8Array(32));
+      const okm = await hkdf(ikm, this.th, LABEL + ' keys', 104);
+      dh.fill(0); ikm.fill(0);
       const kI2R = okm.slice(0, 32), kR2I = okm.slice(32, 64), kc = okm.slice(64, 96), sas = okm.slice(96, 104);
       const mine = this.role === 'I' ? kI2R : kR2I, theirs = this.role === 'I' ? kR2I : kI2R;
       this.kc = await hmacKey(kc);
@@ -177,6 +184,7 @@
 
     _finish() {
       this.result = { send: this.pending.send, recv: this.pending.recv, sas: this.pending.sas, th: this.th };
+      if (this.psk) this.psk.fill(0);
       this.pending = null; this.kc = null; this.kp = null; this.psk = null; this.done = true;
     }
   }

@@ -1,49 +1,61 @@
-/* Speed em rede: regras de turno compartilhado, embaralhamento justo e quem decide o quê.
+/* Speed em rede, protocolo simétrico (sem árbitro).
 
-   Índices canônicos: anfitrião = jogador 0, convidado = jogador 1. Cada tela desenha "eu" embaixo
-   (o convidado vê tudo espelhado; ver view()).
+   Por que sem árbitro: na primeira versão o anfitrião ordenava as jogadas. O pentest mostrou que um anfitrião
+   modificado consegue sempre "furar a fila": vê o pedido do convidado, joga antes na mesma pilha e recusa o pedido
+   com uma justificativa válida. Aqui ninguém decide sozinho.
 
-   Quem decide: o anfitrião ordena as jogadas, porque quando os dois jogam na mesma pilha ao mesmo tempo
-   alguém precisa dizer quem chegou primeiro. Em troca, o convidado confere tudo:
-     - cada evento passa pelas mesmas regras (apply) na cópia dele; jogada ilegal = partida anulada;
-     - eventos em nome do convidado só valem se baterem com um pedido que ele fez (o anfitrião não joga por ele);
-     - recusas só valem se a jogada pedida for mesmo ilegal naquele momento;
-     - um hash do estado vem em cada evento; divergência = partida anulada.
-   O fim da partida nunca chega por mensagem: cada lado deduz do estado.
+   Como funciona:
+     - Cada jogador tem o próprio registro de jogadas. Cada jogada diz a CARTA, a pilha e quantas jogadas do outro
+       já tinha visto ("base"). Os dois juntam os dois registros com a MESMA regra (merge) e chegam ao mesmo estado.
+     - Jogada que viu a jogada do outro vem depois dela. Duas jogadas que não se viram (simultâneas) são ordenadas
+       por uma moeda que sai do baralho sorteado em conjunto: nenhum lado controla nem tem vantagem fixa.
+     - Uma jogada que fica ilegal nessa ordem (o outro pegou a pilha antes) é descartada nos dois lados: a carta
+       volta para a mão. Isso só é definitivo quando o outro confirma ter visto a jogada ("ak").
+     - Cada jogada recebida é conferida contra o estado que QUEM JOGOU via naquele momento (mesmo merge com os
+       prefixos certos): carta que não estava na mão ou pilha que não aceitava = trapaça. Um hash desse estado vem junto.
+     - A "base" não pode passar do que já mandamos, não pode voltar, e não pode ignorar jogadas nossas mandadas há
+       mais de STALE_MS (ninguém finge não ter visto uma jogada antiga para disputar a pilha na moeda).
+     - Ninguém joga antes da largada: jogada que chega antes do fim da nossa contagem (com folga) = trapaça.
+     - O fim nunca chega por mensagem: cada lado deduz do estado, e só quando o outro já confirmou todas as
+       nossas jogadas (aí nada que ainda está a caminho pode mudar a ordem).
+     - Prazos: rodada que não larga em 20 s, jogada sem confirmação por 5 s e "pronto para virar" sem resposta
+       por 15 s encerram a partida (ninguém congela o jogo para não perder).
 
-   Embaralhamento: compromisso e revelação. Cada lado manda SHA256 de 32 bytes aleatórios e só revela depois
-   de ter o compromisso do outro. O baralho sai de HKDF(revelação do anfitrião || do convidado). */
+   Embaralhamento: compromisso e revelação. Cada lado manda SHA256 de 32 bytes aleatórios e só revela depois de ter
+   o compromisso do outro. Baralho = Fisher-Yates sem viés sobre HKDF(revelação do anfitrião || do convidado).
+
+   Índices canônicos: anfitrião = jogador 0, convidado = 1. Cada tela desenha "eu" embaixo (view()). */
 (function (root) {
   'use strict';
   const C = root.PacNetCore || (typeof require !== 'undefined' ? require('./core.js') : null);
   const SE = root.SpeedEngine || (typeof require !== 'undefined' ? require('../speed.js') : null);
   const { NetError, V, concat, utf8, equalBytes, randomBytes, b64u } = C;
 
-  const MAXN = 100000;          // eventos numa partida (uma partida real tem poucas centenas)
+  const MAXI = 2000;            // jogadas de um jogador numa rodada (uma partida real tem dezenas)
   const MAXR = 10000;           // rodadas numa sessão
-  const PENDING = 6;            // pedidos do convidado sem resposta
-  const STALE_MS = 5000;        // pedido sem resposta por esse tempo = anfitrião travado ou trapaceando
-  const PREQUEUE = 8;           // pedidos guardados enquanto a contagem do anfitrião não acabou
+  const UNACKED = 8;            // jogadas minhas que o outro ainda não confirmou
+  const STALE_MS = 1500;        // jogada nossa mais velha que isso precisa estar na base do outro
+  const ACK_MS = 5000;          // jogada nossa sem confirmação por esse tempo = outro travado
+  const READY_STALL_MS = 15000; // travados, eu pronto e o outro não vira por esse tempo = abandonou
+  const ROUND_SETUP_MS = 20000; // do início da rodada até a largada
+  const EARLY_GRACE_MS = 400;   // folga para o timer do outro ter disparado um pouco antes
   const COUNTDOWN_MS = 2100;
 
   const GAME = Object.freeze({
     id: 'speed',
     players: Object.freeze({ min: 2, max: 2 }),
     schemas: {
-      sc: { r: V.int(1, MAXR), c: V.bytes(32) },                     // compromisso
-      sr: { r: V.int(1, MAXR), v: V.bytes(32) },                     // revelação
-      go: { r: V.int(1, MAXR) },                                      // anfitrião começou a contagem
-      ep: { n: V.int(1, MAXN), w: V.int(0, 1), s: V.int(0, SE.HAND - 1), p: V.int(0, 1), h: V.int(0, 0xffffffff) },   // jogada aceita
-      er: { n: V.int(1, MAXN), w: V.int(0, 1), h: V.int(0, 0xffffffff) },                                               // "pronto para virar" aceito
-      rp: { s: V.int(0, SE.HAND - 1), p: V.int(0, 1) },              // convidado pede jogada
-      rr: {},                                                         // convidado pede virar
-      rj: { n: V.int(0, MAXN) },                                      // anfitrião recusa o pedido mais antigo
-      again: { r: V.int(2, MAXR) },                                   // quer revanche (número da próxima rodada)
+      sc: { r: V.int(1, MAXR), c: V.bytes(32) },                                            // compromisso
+      sr: { r: V.int(1, MAXR), v: V.bytes(32) },                                            // revelação
+      go: { r: V.int(1, MAXR) },                                                             // anfitrião largou a contagem
+      mp: { r: V.int(1, MAXR), i: V.int(1, MAXI), b: V.int(0, MAXI), c: V.int(0, 51), p: V.int(0, 1), h: V.int(0, 0xffffffff) },  // jogada
+      mr: { r: V.int(1, MAXR), i: V.int(1, MAXI), b: V.int(0, MAXI), h: V.int(0, 0xffffffff) },                                    // pronto para virar
+      ak: { r: V.int(1, MAXR), b: V.int(0, MAXI) },                                          // vi b jogadas suas
+      again: { r: V.int(2, MAXR) },                                                          // revanche
     },
   });
 
   /* ---------- regras (puras, iguais nos dois lados) ---------- */
-  /** Resolve travamento e viradas automáticas até o estado ficar estável. */
   function settle(st) {
     for (let guard = 0; guard < 64; guard++) {
       if (st.s.over || !SE.stuck(st.s)) { st.stuck = false; st.ready = [false, false]; return st; }
@@ -54,27 +66,52 @@
     throw new NetError('desync', 'viradas em laço');
   }
   function initial(deck) { return settle({ s: SE.deal(0, deck), stuck: false, ready: [false, false], n: 0 }); }
-  /** Aplica um evento. Devolve o novo estado, ou null se a jogada é ilegal agora. Não altera `st`. */
-  function apply(st, ev) {
+  /** Aplica uma jogada de `w`. Devolve o novo estado ou null (ilegal agora). Não altera `st`. */
+  function apply(st, w, m) {
     if (st.s.over) return null;
     const nx = { s: st.s, stuck: st.stuck, ready: st.ready.slice(), n: st.n + 1 };
-    if (ev.k === 'p') {
+    if (m.k === 'p') {
       if (st.stuck) return null;
-      const ns = SE.play(st.s, ev.w, ev.s, ev.p);
+      const slot = st.s.hand[w].indexOf(m.c);       // jogada pela CARTA: o espaço da mão pode ter mudado
+      if (slot < 0) return null;
+      const ns = SE.play(st.s, w, slot, m.p);
       if (!ns) return null;
       nx.s = ns;
-    } else if (ev.k === 'r') {
-      if (!st.stuck || st.ready[ev.w] || !st.s.draw[ev.w].length) return null;
-      nx.ready[ev.w] = true;
+    } else if (m.k === 'r') {
+      if (!st.stuck || st.ready[w] || !st.s.draw[w].length) return null;
+      nx.ready[w] = true;
     } else return null;
     return settle(nx);
   }
-  /** FNV-1a de 32 bits do estado. Serve para detectar divergência (a integridade já vem da criptografia). */
-  function hash(st) {
-    const s = st.s, str = JSON.stringify([s.hand, s.draw, s.center, s.over ? [s.over.winner, s.over.why] : 0, st.stuck, st.ready, st.n]);
-    let h = 0x811c9dc5;
+  function fnv(str, h) {
+    h = h === undefined ? 0x811c9dc5 : h;
     for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
     return h >>> 0;
+  }
+  /** Hash de 32 bits do estado: detecta divergência (a integridade das mensagens já vem da criptografia). */
+  function hash(st) {
+    const s = st.s;
+    return fnv(JSON.stringify([s.hand, s.draw, s.center, s.over ? [s.over.winner, s.over.why] : 0, st.stuck, st.ready, st.n]));
+  }
+  /**
+   * Junta os registros L[0] (anfitrião) e L[1] (convidado), usando só os prefixos n0 e n1.
+   * Jogada com base b vem depois das b primeiras do outro. Simultâneas: a moeda (i, j) decide.
+   * Devolve { st, dropped: [Set, Set] } (índices descartados por ficarem ilegais nessa ordem).
+   */
+  function merge(init, L, n0, n1, tieSeed) {
+    let st = init, i = 0, j = 0;
+    const dropped = [new Set(), new Set()];
+    while (i < n0 || j < n1) {
+      const r0 = i < n0 && L[0][i].b <= j, r1 = j < n1 && L[1][j].b <= i;
+      let w;
+      if (r0 && r1) w = fnv(i + ':' + j, tieSeed) & 1;
+      else if (r0) w = 0; else if (r1) w = 1;
+      else throw new NetError('cheat', 'bases incoerentes');
+      const idx = w ? j : i, nx = apply(st, w, L[w][idx]);
+      if (nx) st = nx; else dropped[w].add(idx);
+      if (w) j++; else i++;
+    }
+    return { st, dropped };
   }
 
   /* ---------- embaralhamento justo ---------- */
@@ -108,20 +145,26 @@
   }
   const toCanonPile = (me, p) => me === 0 ? p : 1 - p;
 
-  /* ---------- base comum dos dois lados ---------- */
-  class Base {
+  /* ---------- um jogador (anfitrião e convidado usam a mesma lógica de partida) ---------- */
+  class Player {
     /** peer: { send(obj) -> Promise, close(code) }. opts: { now, setTimeout, clearTimeout, countdownMs, onEvent } */
     constructor(peer, me, opts) {
       opts = opts || {};
-      this.peer = peer; this.me = me;
+      this.peer = peer; this.me = me; this.them = 1 - me;
       this.now = opts.now || (() => Date.now());
       this.setT = opts.setTimeout || ((f, ms) => setTimeout(f, ms));
       this.clearT = opts.clearTimeout || (id => clearTimeout(id));
       this.countdownMs = opts.countdownMs === undefined ? COUNTDOWN_MS : opts.countdownMs;
       this.onEvent = opts.onEvent || (() => {});
-      this.round = 0; this.phase = 'lobby'; this.st = null; this.dead = false;
-      this.myR = null; this.myC = null; this.theirC = null; this.theirR = null; this.sentReveal = false;
-      this.wantAgain = [false, false]; this.timer = null;
+      this.round = 0; this.phase = 'lobby'; this.dead = false; this.timer = null;
+      this.wantAgain = [false, false];
+      this._resetRound();
+    }
+    _resetRound() {
+      this.init = null; this.st = null; this.L = [[], []]; this.sentAt = []; this.acked = 0;
+      this.reported = new Set(); this.playAt = Infinity; this.goSeen = false; this.readySince = null;
+      this.myR = null; this.myC = null; this.theirC = null; this.theirR = null; this.sentReveal = false; this.revealing = false; this.dealing = false;
+      this.roundStart = this.now();
     }
     _emit(e) { try { this.onEvent(e); } catch (x) { if (typeof console !== 'undefined') console.error('[mp] erro na interface', x); } }
     _send(obj) { if (this.dead) return; this.peer.send(obj).catch(() => { /* a sessão já trata e fecha */ }); }
@@ -138,11 +181,12 @@
       try { this.peer.close(code); } finally { this._emit({ type: 'dead', code }); }
     }
     stop() { this.dead = true; if (this.timer) this.clearT(this.timer); }
-    view() { return this.st ? view(this.st, this.me) : null; }
+
+    /* ----- rodada: compromisso, revelação, largada ----- */
     _newRound(r) {
-      this.round = r; this.phase = 'commit'; this.st = null;
-      this.myR = randomBytes(32); this.myC = null; this.theirC = null; this.theirR = null; this.sentReveal = false;
-      this.wantAgain = [false, false];
+      if (this.timer) { this.clearT(this.timer); this.timer = null; }
+      this._resetRound(); this.round = r; this.phase = 'commit'; this.wantAgain = [false, false];
+      this.myR = randomBytes(32);
     }
     async _sendCommit() {
       this.myC = await commitOf(this.me === 0 ? 'host' : 'guest', this.round, this.myR);
@@ -153,196 +197,187 @@
     _maybeReveal() {
       if (this.myC && this.theirC && !this.sentReveal && !this.dead) { this.sentReveal = true; this._send({ t: 'sr', r: this.round, v: b64u(this.myR) }); this._maybeDeal(); }
     }
-    async _checkReveal(m) {
-      const want = await commitOf(this.me === 0 ? 'guest' : 'host', this.round, m.v);
-      if (!equalBytes(want, this.theirC)) throw new NetError('cheat', 'revelação não bate com o compromisso');
-      this.theirR = m.v;
+    _onCommit(m) {
+      if (this.phase !== 'commit' || m.r !== this.round || this.theirC) throw new NetError('protocol', 'compromisso fora de hora');
+      this.theirC = m.c;
+    }
+    _onReveal(m) {
+      if (this.phase !== 'commit' || m.r !== this.round || !this.theirC || this.theirR || this.revealing || !this.sentReveal) throw new NetError('protocol', 'revelação fora de hora');
+      this.revealing = true;
+      commitOf(this.me === 0 ? 'guest' : 'host', this.round, m.v).then(want => {
+        if (this.dead) return;
+        if (!equalBytes(want, this.theirC)) throw new NetError('cheat', 'revelação não bate com o compromisso');
+        this.theirR = m.v; this.revealing = false; this._maybeDeal();
+      }).catch(e => this._kill(e.code || 'protocol', e));
     }
     async _maybeDeal() {
-      if (!this.sentReveal || !this.theirR || this.st || this.dealing) return;
+      if (!this.sentReveal || !this.theirR || this.init || this.dealing) return;
       this.dealing = true;
       try {
         const rh = this.me === 0 ? this.myR : this.theirR, rg = this.me === 0 ? this.theirR : this.myR;
         const deck = await deckFrom(rh, rg, this.round);
         if (this.dead) return;
-        this.st = initial(deck); this.myR.fill(0);
+        this.init = initial(deck); this.st = this.init; this.tieSeed = fnv('tie ' + this.round + ' ' + deck.join(',')); this.myR.fill(0);
+        this._emit({ type: 'dealt', view: this.view() });
         this._dealt();
       } catch (e) { this._kill(e instanceof NetError ? e.code : 'protocol', e); }
       finally { this.dealing = false; }
     }
-    _countdown(then) {
-      this.phase = 'countdown'; this._emit({ type: 'countdown', ms: this.countdownMs });
-      this.timer = this.setT(() => { this.timer = null; if (!this.dead) then(); }, this.countdownMs);
+    _countdown() {
+      this.phase = 'countdown'; this.playAt = this.now() + this.countdownMs;
+      this._emit({ type: 'countdown', ms: this.countdownMs });
+      this.timer = this.setT(() => {
+        this.timer = null;
+        if (!this.dead && this.phase === 'countdown') { this.phase = 'play'; this._emit({ type: 'play' }); this._afterChange(); }
+      }, this.countdownMs);
     }
-    _afterChange(ev) {
-      this._emit({ type: 'state', ev, who: ev.w === this.me ? 'me' : 'them' });
-      if (this.st.s.over) { this.phase = 'over'; this._emit({ type: 'over', view: this.view() }); }
+
+    /* ----- partida ----- */
+    _recompute() {
+      const r = merge(this.init, this.L, this.L[0].length, this.L[1].length, this.tieSeed);
+      this.st = r.st;
+      // jogada minha descartada e já confirmada pelo outro: definitivo, a interface mostra a carta voltando
+      for (const idx of r.dropped[this.me]) {
+        if (idx < this.acked && !this.reported.has(idx)) { this.reported.add(idx); this._emit({ type: 'rejected', req: { c: this.L[this.me][idx].c } }); }
+      }
     }
-    /** Revanche: os dois pedem; o anfitrião começa a nova rodada. */
+    _afterChange(who) {
+      this._recompute();
+      this._emit({ type: 'state', who });
+      // fim definitivo: o estado acabou e o outro já viu todas as nossas jogadas (nada a caminho muda a ordem)
+      if (this.st.s.over && this.acked >= this.L[this.me].length && this.phase === 'play') {
+        this.phase = 'over'; this._emit({ type: 'over', view: this.view() });
+      }
+      if (this.st.stuck && this.st.ready[this.me] && !this.st.ready[this.them]) { if (this.readySince === null) this.readySince = this.now(); }
+      else this.readySince = null;
+    }
+    /** Estado do jeito que o dono da jogada via quando jogou (k jogadas dele, b do outro). */
+    _viewOf(w, k, b) {
+      return merge(this.init, this.L, w === 0 ? k : b, w === 0 ? b : k, this.tieSeed).st;
+    }
+    _started() { return this.me === 0 ? (this.phase === 'countdown' || this.phase === 'play') : this.goSeen; }
+    _onMove(m) {
+      if (m.r !== this.round || !this.init) throw new NetError('protocol', 'jogada de outra rodada');
+      if (this.phase !== 'countdown' && this.phase !== 'play') throw new NetError('protocol', 'jogada fora de hora');
+      if (!this._started() || this.now() < this.playAt - EARLY_GRACE_MS) throw new NetError('cheat', 'jogada antes da largada');
+      const w = this.them, mine = this.L[this.me], theirs = this.L[w];
+      if (m.i !== theirs.length + 1) throw new NetError('desync', 'jogada fora de sequência');
+      if (m.b > mine.length || m.b < this.acked) throw new NetError('cheat', 'base impossível');
+      // não vale fingir que não viu jogada nossa antiga (para disputar a pilha na moeda)
+      let old = 0; while (old < this.sentAt.length && this.now() - this.sentAt[old] > STALE_MS) old++;
+      if (m.b < old) throw new NetError('cheat', 'base velha demais');
+      const mv = m.t === 'mp' ? { k: 'p', c: m.c, p: m.p, b: m.b } : { k: 'r', b: m.b };
+      const after = apply(this._viewOf(w, theirs.length, m.b), w, mv);
+      if (!after) throw new NetError('cheat', 'jogada ilegal no estado que o outro via');
+      if (hash(after) !== m.h) throw new NetError('desync', 'estado divergente');
+      theirs.push(mv); this.acked = m.b;
+      this._send({ t: 'ak', r: this.round, b: theirs.length });
+      this._afterChange('them');
+    }
+    _onAck(m) {
+      if (m.r !== this.round || !this.init) {
+        if (m.r === this.round - 1) return;          // confirmação atrasada da rodada anterior: inofensiva
+        throw new NetError('protocol', 'confirmação de outra rodada');
+      }
+      if (m.b > this.L[this.me].length || m.b < this.acked) throw new NetError('cheat', 'confirmação impossível');
+      this.acked = m.b;
+      if (this.phase === 'play' || this.phase === 'countdown') this._afterChange();
+    }
+    _local(mv) {
+      if (this.dead || this.phase !== 'play' || !this.st) return false;
+      const mine = this.L[this.me];
+      if (mine.length - this.acked >= UNACKED || mine.length >= MAXI) return false;
+      const after = apply(this.st, this.me, mv);     // st = merge de tudo que conheço = o que vejo agora
+      if (!after) return false;
+      const b = this.L[this.them].length;
+      mine.push(Object.assign({ b }, mv)); this.sentAt.push(this.now());
+      const base = { r: this.round, i: mine.length, b, h: hash(after) };
+      this._send(mv.k === 'p' ? Object.assign({ t: 'mp', c: mv.c, p: mv.p }, base) : Object.assign({ t: 'mr' }, base));
+      this._afterChange('me');
+      return true;
+    }
+    /** Jogada local. slot e pile na visão deste jogador (eu embaixo). */
+    play(slot, pile) {
+      if (!this.st || this.phase !== 'play' || !Number.isInteger(slot) || (pile !== 0 && pile !== 1)) return false;
+      const c = this.st.s.hand[this.me][slot];
+      if (c === null || c === undefined) return false;
+      return this._local({ k: 'p', c, p: toCanonPile(this.me, pile) });
+    }
+    ready() { return this._local({ k: 'r' }); }
+    legal() { return this.phase === 'play' && this.st ? SE.legal(this.st.s, this.me).map(m => ({ slot: m.slot, pile: toCanonPile(this.me, m.pile) })) : []; }
+    view() { return this.st ? view(this.st, this.me) : null; }
+    /** Chamar periodicamente: prazos que dependem de silêncio do outro lado. */
+    tick() {
+      if (this.dead) return;
+      const now = this.now();
+      if (this.phase === 'commit' && now - this.roundStart > ROUND_SETUP_MS) return this._kill('timeout');
+      if (this.acked < this.L[this.me].length && now - this.sentAt[this.acked] > ACK_MS) return this._kill('timeout');
+      if (this.phase === 'play' && this.readySince !== null && now - this.readySince > READY_STALL_MS) return this._kill('stall');
+    }
+
+    /* ----- revanche ----- */
     again() {
       if (this.dead || this.phase !== 'over' || this.wantAgain[this.me]) return false;
       this.wantAgain[this.me] = true; this._send({ t: 'again', r: this.round + 1 });
       this._maybeAgain(); return true;
     }
     _onAgain(m) {
-      if (this.phase !== 'over' || m.r !== this.round + 1 || this.wantAgain[1 - this.me]) throw new NetError('protocol', 'revanche fora de hora');
-      this.wantAgain[1 - this.me] = true; this._emit({ type: 'again-asked' }); this._maybeAgain();
+      if (this.phase !== 'over' || m.r !== this.round + 1 || this.wantAgain[this.them]) throw new NetError('protocol', 'revanche fora de hora');
+      this.wantAgain[this.them] = true; this._emit({ type: 'again-asked' }); this._maybeAgain();
+    }
+    _onCommon(m) {
+      switch (m.t) {
+        case 'mp': case 'mr': this._onMove(m); return true;
+        case 'ak': this._onAck(m); return true;
+        case 'again': this._onAgain(m); return true;
+        default: return false;
+      }
     }
   }
 
-  /* ---------- anfitrião ---------- */
-  class Host extends Base {
-    constructor(peer, opts) { super(peer, 0, opts); this.pre = []; }
+  /* ---------- quem começa cada rodada ---------- */
+  class Host extends Player {
+    constructor(peer, opts) { super(peer, 0, opts); }
     /** Começa a primeira rodada (chamar quando a sessão ficar pronta). */
     start() { if (this.phase !== 'lobby' || this.dead) return false; this._newRound(1); this._sendCommit(); return true; }
-    _maybeAgain() { if (this.wantAgain[0] && this.wantAgain[1]) { this._newRound(this.round + 1); this.pre = []; this._sendCommit(); this._emit({ type: 'round', r: this.round }); } }
-    _dealt() {
-      this._send({ t: 'go', r: this.round });
-      this._emit({ type: 'dealt', view: this.view() });
-      this._countdown(() => {
-        this.phase = 'play'; this._emit({ type: 'play' });
-        const q = this.pre; this.pre = [];
-        for (const m of q) { if (this.dead) return; this._guestRequest(m); }
-      });
-    }
+    _maybeAgain() { if (this.wantAgain[0] && this.wantAgain[1]) { this._newRound(this.round + 1); this._emit({ type: 'round', r: this.round }); this._sendCommit(); } }
+    _dealt() { this._send({ t: 'go', r: this.round }); this._countdown(); }
     _on(m) {
+      if (this._onCommon(m)) return;
       switch (m.t) {
-        case 'sc':
-          if (this.phase !== 'commit' || m.r !== this.round || this.theirC) throw new NetError('protocol', 'compromisso fora de hora');
-          this.theirC = m.c; this._maybeReveal(); return;
-        case 'sr':
-          if (this.phase !== 'commit' || m.r !== this.round || !this.theirC || this.theirR || this.revealing) throw new NetError('protocol', 'revelação fora de hora');
-          this.revealing = true;
-          this._checkReveal(m).then(() => { this.revealing = false; this._maybeDeal(); }, e => this._kill(e.code || 'protocol', e));
-          return;
-        case 'rp': case 'rr':
-          if (this.phase === 'countdown' || (this.phase === 'commit' && this.st)) {
-            if (this.pre.length >= PREQUEUE) throw new NetError('protocol', 'pedidos demais antes do início');
-            this.pre.push(m); return;
-          }
-          return this._guestRequest(m);
-        case 'again': return this._onAgain(m);
+        case 'sc': this._onCommit(m); this._maybeReveal(); return;
+        case 'sr': this._onReveal(m); return;
         default: throw new NetError('protocol', 'mensagem que o anfitrião não recebe: ' + m.t);
       }
     }
-    _guestRequest(m) {
-      const ev = m.t === 'rp' ? { k: 'p', w: 1, s: m.s, p: m.p } : { k: 'r', w: 1 };
-      const nx = this.phase === 'play' ? apply(this.st, ev) : null;
-      if (!nx) { this._send({ t: 'rj', n: this.st ? this.st.n : 0 }); return; }
-      this._commit(ev, nx);
-    }
-    _commit(ev, nx) {
-      this.st = nx;
-      const h = hash(nx);
-      this._send(ev.k === 'p' ? { t: 'ep', n: nx.n, w: ev.w, s: ev.s, p: ev.p, h } : { t: 'er', n: nx.n, w: ev.w, h });
-      this._afterChange(ev);
-    }
-    /** Jogada do anfitrião (índices na visão dele, que é a canônica). */
-    play(slot, pile) {
-      if (this.dead || this.phase !== 'play') return false;
-      const ev = { k: 'p', w: 0, s: slot, p: pile }, nx = apply(this.st, ev);
-      if (!nx) return false;
-      this._commit(ev, nx); return true;
-    }
-    ready() {
-      if (this.dead || this.phase !== 'play') return false;
-      const ev = { k: 'r', w: 0 }, nx = apply(this.st, ev);
-      if (!nx) return false;
-      this._commit(ev, nx); return true;
-    }
-    legal() { return this.phase === 'play' ? SE.legal(this.st.s, 0) : []; }
   }
-
-  /* ---------- convidado ---------- */
-  class Guest extends Base {
-    constructor(peer, opts) { super(peer, 1, opts); this.pending = []; this.goSeen = false; }
+  class Guest extends Player {
+    constructor(peer, opts) { super(peer, 1, opts); }
     _maybeAgain() { /* o anfitrião manda o novo compromisso quando os dois pediram */ }
-    /** Estado otimista: o confirmado mais os pedidos ainda sem resposta (os que deixaram de valer são pulados). */
-    _spec() {
-      let s = this.st;
-      for (const q of this.pending) { const nx = apply(s, q); if (nx) s = nx; }
-      return s;
-    }
-    view() { return this.st ? view(this._spec(), 1) : null; }
-    _dealt() { this._emit({ type: 'dealt', view: this.view() }); if (this.goSeen) this._startCountdown(); }
-    _startCountdown() { this._countdown(() => { this.phase = 'play'; this._emit({ type: 'play' }); }); }
+    _dealt() { if (this.goSeen) this._countdown(); }
     _on(m) {
+      if (this._onCommon(m)) return;
       switch (m.t) {
         case 'sc': {
           const fresh = this.phase === 'lobby' && m.r === 1;
           const rematch = this.phase === 'over' && m.r === this.round + 1 && this.wantAgain[0] && this.wantAgain[1];
           if (!fresh && !rematch) throw new NetError('protocol', 'compromisso fora de hora');
-          this._newRound(m.r); this.pending = []; this.goSeen = false;
-          this.theirC = m.c;
+          this._newRound(m.r);
           if (rematch) this._emit({ type: 'round', r: this.round });
-          this._sendCommit(); return;
+          this._onCommit(m); this._sendCommit(); return;
         }
-        case 'sr':
-          if (this.phase !== 'commit' || m.r !== this.round || this.theirR || this.revealing || !this.myC) throw new NetError('protocol', 'revelação fora de hora');
-          this.revealing = true;
-          this._checkReveal(m).then(() => { this.revealing = false; this._maybeDeal(); }, e => this._kill(e.code || 'protocol', e));
-          return;
+        case 'sr': this._onReveal(m); return;
         case 'go':
           if (this.phase !== 'commit' || m.r !== this.round || this.goSeen || !this.sentReveal) throw new NetError('protocol', 'go fora de hora');
           this.goSeen = true;
-          if (this.st) this._startCountdown();
+          if (this.init) this._countdown();
           return;
-        case 'ep': case 'er': return this._event(m);
-        case 'rj': return this._reject(m);
-        case 'again': return this._onAgain(m);
         default: throw new NetError('protocol', 'mensagem que o convidado não recebe: ' + m.t);
       }
     }
-    _event(m) {
-      // o anfitrião pode começar a jogar enquanto a contagem daqui ainda corre (atraso da rede)
-      if (!this.st || !this.goSeen || (this.phase !== 'countdown' && this.phase !== 'play')) throw new NetError('protocol', 'evento fora de hora');
-      if (m.n !== this.st.n + 1) throw new NetError('desync', 'evento fora de sequência');
-      const ev = m.t === 'ep' ? { k: 'p', w: m.w, s: m.s, p: m.p } : { k: 'r', w: m.w };
-      if (ev.w === 1) {
-        const head = this.pending[0];
-        if (!head || head.k !== ev.k || (ev.k === 'p' && (head.s !== ev.s || head.p !== ev.p))) throw new NetError('cheat', 'jogada em meu nome que eu não pedi');
-        this.pending.shift();
-      }
-      const nx = apply(this.st, ev);
-      if (!nx) throw new NetError('cheat', 'jogada ilegal do anfitrião');
-      if (hash(nx) !== m.h) throw new NetError('desync', 'estado divergente');
-      this.st = nx;
-      this._afterChange(ev);
-    }
-    _reject(m) {
-      const head = this.pending[0];
-      if (!head || !this.st || m.n !== this.st.n) throw new NetError('cheat', 'recusa sem pedido ou fora de sequência');
-      if (this.phase === 'play' && apply(this.st, head)) throw new NetError('cheat', 'recusa de jogada legal');
-      this.pending.shift();
-      this._emit({ type: 'rejected', req: head });
-    }
-    /** Pede uma jogada. `pile` na visão do convidado. Devolve false se nem localmente é legal. */
-    play(slot, pile) {
-      if (this.dead || this.phase !== 'play' || this.pending.length >= PENDING) return false;
-      const p = toCanonPile(1, pile), ev = { k: 'p', w: 1, s: slot, p };
-      if (!apply(this._spec(), ev)) return false;
-      if (this.pending.some(q => q.k === 'p' && q.s === slot)) return false;     // essa carta já está a caminho
-      this.pending.push(Object.assign({ at: this.now() }, ev));
-      this._send({ t: 'rp', s: slot, p });
-      return 'pending';
-    }
-    ready() {
-      if (this.dead || this.phase !== 'play' || this.pending.length >= PENDING) return false;
-      const ev = { k: 'r', w: 1 };
-      if (!apply(this._spec(), ev) || this.pending.some(q => q.k === 'r')) return false;
-      this.pending.push(Object.assign({ at: this.now() }, ev));
-      this._send({ t: 'rr' });
-      return 'pending';
-    }
-    /** Chamar periodicamente: pedido parado demais significa anfitrião travado ou segurando a jogada. */
-    tick() {
-      if (this.dead || !this.pending.length) return;
-      if (this.now() - this.pending[0].at > STALE_MS) this._kill('timeout');
-    }
-    legal() { return this.phase === 'play' ? SE.legal(this._spec().s, 1).map(m => ({ slot: m.slot, pile: toCanonPile(1, m.pile) })) : []; }
-    isPending(slot) { return this.pending.some(q => q.k === 'p' && q.s === slot); }
   }
 
-  root.PacSpeedNet = Object.freeze({ GAME, Host, Guest, apply, initial, settle, hash, deckFrom, commitOf, view, toCanonPile, LIMITS: { MAXN, PENDING, STALE_MS, PREQUEUE, COUNTDOWN_MS } });
+  root.PacSpeedNet = Object.freeze({ GAME, Host, Guest, Player, apply, merge, initial, settle, hash, deckFrom, commitOf, view, toCanonPile,
+    LIMITS: { MAXI, UNACKED, STALE_MS, ACK_MS, READY_STALL_MS, ROUND_SETUP_MS, EARLY_GRACE_MS, COUNTDOWN_MS } });
   if (typeof module !== 'undefined') module.exports = root.PacSpeedNet;
 })(typeof window !== 'undefined' ? window : globalThis);

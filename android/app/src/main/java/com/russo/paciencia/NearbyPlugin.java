@@ -7,6 +7,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Base64;
 
@@ -58,7 +61,8 @@ import java.util.regex.Pattern;
     permissions = {
         @Permission(alias = "bt31", strings = { Manifest.permission.BLUETOOTH_ADVERTISE, Manifest.permission.BLUETOOTH_CONNECT, Manifest.permission.BLUETOOTH_SCAN }),
         @Permission(alias = "wifi33", strings = { Manifest.permission.NEARBY_WIFI_DEVICES }),
-        @Permission(alias = "fine", strings = { Manifest.permission.ACCESS_FINE_LOCATION }),
+        // Android 12+ ignora pedido de localização FINE sem COARSE junto
+        @Permission(alias = "fine", strings = { Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION }),
         @Permission(alias = "coarse", strings = { Manifest.permission.ACCESS_COARSE_LOCATION })
     }
 )
@@ -68,6 +72,8 @@ public class NearbyPlugin extends Plugin {
     private static final int MAX_BYTES = 4096;
     private static final int MAX_NAME = 24;
     private static final int MAX_FOUND = 32;
+    private static final long PENDING_MS = 10000;      // conexão aceita que não completa nisso perde a vaga
+    private static final int RATE_PER_SEC = 60;         // payloads por segundo de um aparelho antes de derrubar
     private static final Pattern B64URL = Pattern.compile("^[A-Za-z0-9_-]{1,5462}$");
     private static final Pattern NAME_JUNK = Pattern.compile("[\\p{Cc}\\p{Cf}\\u2028\\u2029]");
 
@@ -83,6 +89,9 @@ public class NearbyPlugin extends Plugin {
     private final Map<String, String> peers = new HashMap<>();
     private final Map<String, String> found = new HashMap<>();
     private String guestTarget = null;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    /** endpoint -> [início da janela de 1 s, contagem] */
+    private final Map<String, long[]> rate = new HashMap<>();
 
     @Override
     public void load() {
@@ -95,7 +104,7 @@ public class NearbyPlugin extends Plugin {
     private String[] aliasesForSdk() {
         int sdk = Build.VERSION.SDK_INT;
         if (sdk >= 33) return new String[] { "bt31", "wifi33" };
-        if (sdk >= 31) return new String[] { "bt31", "fine" };
+        if (sdk >= 31) return new String[] { "bt31", "fine" };   // "fine" pede FINE e COARSE juntos
         if (sdk >= 29) return new String[] { "fine" };
         return new String[] { "coarse" };
     }
@@ -287,6 +296,8 @@ public class NearbyPlugin extends Plugin {
             client.stopAllEndpoints();
         }
         advertising = false;
+        main.removeCallbacksAndMessages(null);
+        rate.clear();
         peers.clear();
         found.clear();
         guestTarget = null;
@@ -296,6 +307,20 @@ public class NearbyPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         synchronized (lock) { stopAllLocked(); }
+    }
+
+    /** App foi para segundo plano sem partida em andamento: para de anunciar/procurar (o nome não fica no ar). */
+    @Override
+    protected void handleOnStop() {
+        boolean stopped = false;
+        synchronized (lock) {
+            if (mode != Mode.NONE && !peers.containsValue("connected")) { stopAllLocked(); stopped = true; }
+        }
+        if (stopped) {
+            JSObject e = new JSObject();
+            e.put("type", "stopped");
+            notifyListeners("nearby", e);
+        }
     }
 
     /* ---------------- callbacks do Nearby (thread principal) ---------------- */
@@ -343,6 +368,17 @@ public class NearbyPlugin extends Plugin {
             }
             if (!accept) { client.rejectConnection(id); return; }
             client.acceptConnection(id, payloads);
+            // se não virar "connected" a tempo, libera a vaga (ninguém segura a sala só iniciando conexões)
+            main.postDelayed(() -> {
+                boolean drop;
+                synchronized (lock) { drop = "pending".equals(peers.get(id)); if (drop) { peers.remove(id); if (id.equals(guestTarget)) guestTarget = null; } }
+                if (drop) {
+                    client.disconnectFromEndpoint(id);
+                    JSObject e = new JSObject();
+                    e.put("type", "failed"); e.put("id", id);
+                    notifyListeners("nearby", e);
+                }
+            }, PENDING_MS);
         }
 
         @Override
@@ -366,6 +402,7 @@ public class NearbyPlugin extends Plugin {
         @Override
         public void onDisconnected(@NonNull String id) {
             synchronized (lock) {
+                rate.remove(id);
                 if (peers.remove(id) == null) return;
                 if (id.equals(guestTarget)) guestTarget = null;
             }
@@ -378,10 +415,16 @@ public class NearbyPlugin extends Plugin {
     private final PayloadCallback payloads = new PayloadCallback() {
         @Override
         public void onPayloadReceived(@NonNull String id, @NonNull Payload p) {
-            boolean connected;
-            synchronized (lock) { connected = "connected".equals(peers.get(id)); }
+            boolean connected, flood = false;
+            synchronized (lock) {
+                connected = "connected".equals(peers.get(id));
+                long now = SystemClock.elapsedRealtime();
+                long[] w = rate.get(id);
+                if (w == null || now - w[0] >= 1000) { w = new long[] { now, 0 }; rate.put(id, w); }
+                if (++w[1] > RATE_PER_SEC) flood = true;
+            }
             byte[] b = p.getType() == Payload.Type.BYTES ? p.asBytes() : null;
-            if (!connected || b == null || b.length == 0 || b.length > MAX_BYTES) {
+            if (flood || !connected || b == null || b.length == 0 || b.length > MAX_BYTES) {
                 // arquivo, stream, vazio, grande demais ou de quem não está conectado: derruba
                 if (p.getType() != Payload.Type.BYTES) client.cancelPayload(p.getId());
                 synchronized (lock) { peers.remove(id); }

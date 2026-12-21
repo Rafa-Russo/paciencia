@@ -14,13 +14,17 @@
 
   const PROTO = 1;
   const LIMITS = Object.freeze({
-    handshakeMs: 15000,      // do link aberto até o canal cifrado
+    firstByteMs: 3000,       // anfitrião: quem conecta e fica mudo perde a vaga rápido
+    handshakeMs: 10000,      // do link aberto até o canal cifrado
+    helloMs: 5000,           // do canal cifrado até a apresentação ("hi") do outro
     confirmMs: 120000,       // tempo para os dois tocarem em "Os emojis batem"
     pingMs: 1000,            // manda ping se ficou esse tempo sem mandar nada
     deadMs: 10000,           // sem receber nada por esse tempo = conexão perdida
     handshakeFrames: 6,      // quadros aceitos antes do canal cifrado (o protocolo usa 2 ou 3)
     rate: 30, burst: 45,     // mensagens por segundo por par, com folga para rajadas
-    attempts: 10,            // pareamentos que falham antes de a sala fechar sozinha
+    attempts: 10,            // pareamentos que falham dentro da janela...
+    failWindowMs: 60000,     // ...de 1 minuto...
+    cooldownMs: 30000,       // ...fazem a sala ignorar conexões por 30 s (sem fechar: o jogador legítimo ainda entra depois)
   });
 
   const SESSION_MSGS = {
@@ -40,7 +44,8 @@
 
   function defaults(o) {
     return {
-      now: o.now || (() => Date.now()),
+      // relógio monotônico: acertar o relógio do celular não pode derrubar ninguém
+      now: o.now || ((typeof performance !== 'undefined' && performance.now) ? () => performance.now() : () => Date.now()),
       setTimeout: o.setTimeout || ((f, ms) => setTimeout(f, ms)),
       clearTimeout: o.clearTimeout || (id => clearTimeout(id)),
       setInterval: o.setInterval || ((f, ms) => setInterval(f, ms)),
@@ -65,7 +70,7 @@
       this.reg = C.registry(Object.assign({}, SESSION_MSGS, g.schemas || {}));
       // anfitrião: uma vaga por jogador além dele. Convidado: só o anfitrião.
       this.capacity = this.role === 'host' ? g.players.max - 1 : 1;
-      this.peers = new Map(); this.nextId = 1; this.failures = 0;
+      this.peers = new Map(); this.nextId = 1; this.failTimes = []; this.cooldownUntil = 0;
       this.closed = false; this.listeners = {};
       this.hb = this.t.setInterval(() => this._beat(), 250);
     }
@@ -86,7 +91,7 @@
     attach(link, sec) {
       sec = sec || {};
       if (!link || typeof link.send !== 'function' || typeof link.close !== 'function') throw new NetError('protocol', 'link inválido');
-      if (this.closed || this.isFull()) { try { link.close(); } catch (e) { /* já fechado */ } return null; }
+      if (this.closed || this.isFull() || this.t.now() < this.cooldownUntil) { try { link.close(); } catch (e) { /* já fechado */ } return null; }
       const p = new Peer(this, this.nextId++, link, sec);
       this.peers.set(p.id, p);
       p._start();
@@ -101,9 +106,17 @@
       this._emit('closed', code || 'closed');
     }
 
-    _peerFailed(p, code) {
-      if (p.state !== 'ready' && p.everHandshook !== true) this.failures++;
-      if (this.failures >= this.limits.attempts) this.close('too-many');
+    /** Toda conexão que cai antes de a partida começar conta como tentativa, numa janela deslizante.
+        Tentativas demais pausam a sala por um tempo; a sala não fecha, para um vizinho não conseguir derrubá-la. */
+    _peerFailed(p, code, was) {
+      if (was === 'ready') return;
+      const now = this.t.now(), L = this.limits;
+      this.failTimes = this.failTimes.filter(t => now - t < L.failWindowMs);
+      this.failTimes.push(now);
+      if (this.failTimes.length >= L.attempts) {
+        this.failTimes = []; this.cooldownUntil = now + L.cooldownMs;
+        this._emit('busy', L.cooldownMs);
+      }
     }
     _beat() { for (const p of this.live()) p._beat(); }
   }
@@ -118,7 +131,7 @@
       this.bucket = C.bucket(s.limits.rate, s.limits.burst, s.t.now);
       this.q = C.serial();
       const role = s.role === 'host' ? 'R' : 'I';
-      this.hs = new SEC.Handshake({ role, psk: sec.psk || null, expectR: role === 'I' ? (sec.expectR || null) : null, keyPair: role === 'R' ? (sec.keyPair || null) : null });
+      this.hs = new SEC.Handshake({ role, psk: sec.psk || null, context: sec.context || null, expectR: role === 'I' ? (sec.expectR || null) : null, keyPair: role === 'R' ? (sec.keyPair || null) : null });
     }
 
     _start() {
@@ -129,10 +142,12 @@
       }
     }
 
+    /** Manda bytes enquanto o link estiver aberto. Quadros que já estavam sendo cifrados quando decidimos sair
+        ainda saem, antes do "bye" (senão o outro lado veria um buraco no contador e um erro de segurança falso). */
     _raw(bytes) {
-      if (this.state === 'closed') return;
+      if (this.linkDown) return;
       try { this.link.send(bytes); this.lastSend = this.s.t.now(); }
-      catch (e) { this.close('transport'); }
+      catch (e) { if (this.state !== 'closed') this.close('transport'); }
     }
 
     _onFrame(frame) {
@@ -154,7 +169,7 @@
           this.everHandshook = true;
           this.channel = new SEC.Channel(this.hs.result);
           this.sas = this.hs.result.sas.map(i => C.EMOJI[i]);
-          this.hs = null; this.state = 'hello';
+          this.hs = null; this.state = 'hello'; this.helloAt = this.s.t.now();
           await this._send({ t: 'hi', v: PROTO, game: this.s.game.id, name: this.s.name });
         }
         return;
@@ -164,7 +179,10 @@
       const msg = this.s.reg.check(raw);
       this.lastRecv = this.s.t.now();
       switch (msg.t) {
-        case 'ping': return;
+        case 'ping':
+          // ping só depois da apresentação: antes disso, quem conectou e não se apresenta não segura a vaga
+          if (this.state === 'hello') throw new NetError('protocol', 'ping antes da apresentação');
+          return;
         case 'bye': return this.close('peer-left');
         case 'hi':
           if (this.state !== 'hello') throw new NetError('protocol', 'hi fora de hora');
@@ -211,7 +229,12 @@
     _beat() {
       if (this.state === 'closed') return;
       const now = this.s.t.now(), L = this.s.limits;
-      if (!this.channel) { if (now - this.born > L.handshakeMs) this._fail(new NetError('timeout', 'pareamento demorou')); return; }
+      if (!this.channel) {
+        if (this.hs && this.hs.role === 'R' && this.hsFrames === 0 && now - this.born > L.firstByteMs) return this._fail(new NetError('timeout', 'conexão muda'));
+        if (now - this.born > L.handshakeMs) this._fail(new NetError('timeout', 'pareamento demorou'));
+        return;
+      }
+      if (this.state === 'hello' && now - this.helloAt > L.helloMs) return this._fail(new NetError('timeout', 'sem apresentação'));
       if (this.state === 'confirm' && now - this.confirmAt > L.confirmMs) return this._fail(new NetError('timeout', 'confirmação demorou'));
       if (now - this.lastRecv > L.deadMs) return this._fail(new NetError('timeout', 'sem resposta'));
       if (now - this.lastSend >= L.pingMs) { this.lastSend = now; this._send({ t: 'ping' }).catch(e => this._fail(e)); }
@@ -232,20 +255,23 @@
       const ch = this.channel, link = this.link;
       this.state = 'closed';
       link.onmessage = null; link.onclose = null;
+      const down = () => { this.linkDown = true; try { link.close(); } catch (e) { /* já caiu */ } };
       if (ch && (code === 'user' || code === 'closed') && was !== 'handshake') {
+        // o bye entra na fila de cifra depois do que já estava sendo mandado, então sai por último
         ch.seal({ t: 'bye' })
-          .then(f => { try { link.send(f); } catch (e) { /* link já caiu */ } }, () => {})
+          .then(f => this._raw(f), () => {})
           .finally(() => {
             ch.close();
             // dá tempo do "bye" chegar antes de o transporte cair (senão o outro lado vê só "conexão perdida")
-            this.s.t.setTimeout(() => { try { link.close(); } catch (e) { /* idem */ } }, 300);
+            this.s.t.setTimeout(down, 300);
           });
       } else {
         if (ch) ch.close();
-        try { link.close(); } catch (e) { /* idem */ }
+        down();
       }
       this.channel = null; this.hs = null;
-      if (!quiet) this.s._peerFailed(this, code);
+      if (!quiet) this.s._peerFailed(this, code, was);
+      this.s.peers.delete(this.id);
       this.s._emit('peer-closed', this, code, was);
     }
   }

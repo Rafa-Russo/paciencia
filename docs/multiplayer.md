@@ -1,0 +1,95 @@
+# Speed a dois (multiplayer)
+
+Dois celulares jogam Speed um contra o outro, direto de um para o outro, sem servidor do app.
+
+## Como se conecta
+
+| Modo | Quando | Como funciona |
+| --- | --- | --- |
+| **Perto** | Os dois no mesmo lugar | Nearby Connections do Google: Bluetooth para achar a sala, Wi-Fi direto entre os aparelhos para jogar. Não precisa de internet nem de roteador. Só no app Android com Google Play Services. |
+| **Longe** | Cada um num lugar | WebRTC direto entre os celulares. O convite é copiado e colado (pelo WhatsApp, por exemplo): o anfitrião manda o convite, o outro cola e manda uma resposta, o anfitrião cola a resposta. |
+
+No modo longe, servidores STUN públicos (Google e Cloudflare) só dizem a cada celular qual é o próprio endereço público. Eles não veem nem repassam nada da partida. Não existe relay (TURN): se a rede de um dos dois não permite conexão direta, o app avisa que não deu para conectar.
+
+Nos dois modos, as duas telas mostram 4 emojis. Se forem iguais e na mesma ordem, ninguém está no meio da conexão.
+
+## Arquivos
+
+| Arquivo | Papel |
+| --- | --- |
+| `www/net/core.js` | Utilitários: erros, bytes, base64url estrito, validação de mensagens, limite de taxa |
+| `www/net/secure.js` | Pareamento e canal cifrado |
+| `www/net/session.js` | Sessão genérica: vagas por jogo, confirmação por emojis, ping, limite de mensagens |
+| `www/net/speed-net.js` | Speed em rede: embaralhamento justo, quem decide o quê, validação |
+| `www/net/rtc.js` | Transporte WebRTC e formato do convite |
+| `www/net/nearby.js` | Ponte para o plugin nativo |
+| `www/net/mp.js` | Junta tudo; é o que a interface usa |
+| `android/.../NearbyPlugin.java` | Plugin nativo do Nearby (porteiro de conexões) |
+| `www/app.js`, seção "Speed a dois" | Telas e mesa da partida em rede |
+
+Cada camada só confia no que validou. O plugin nativo e o transporte são tratados como hostis pela camada de cima.
+
+## Pareamento (versão 1)
+
+I é quem entra (convidado) e R é quem recebe (anfitrião).
+
+```
+M1  I->R  [01 V] commitI = SHA256("pac-mp/1 commit" || eI || nI)
+M2  R->I  [02 V] eR (P-256, 65 bytes) || nR (32)
+M3  I->R  [03 V] eI || nI                          R confere o compromisso
+M4  R->I  [04 V] HMAC(kc, "R" || th)
+M5  I->R  [05 V] HMAC(kc, "I" || th)
+th  = SHA256("pac-mp/1" || flagPsk || M1 || M2 || M3)
+ikm = ECDH(eI, eR) || psk (zeros sem convite)
+HKDF-SHA256(ikm, sal = th)        th inclui ctx = id do convite || SHA256(eR) (vazio no Nearby) -> chave I->R | chave R->I | kc | 8 bytes para os emojis
+Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 V]
+```
+
+- O compromisso em M1 impede que alguém no meio procure, tentativa após tentativa, uma chave que faça os emojis baterem. Cada tentativa de interceptação acerta com chance de 1 em 16,7 milhões (24 bits) e, quando erra, os jogadores veem emojis diferentes.
+- No convite vão o `psk` (32 bytes), o SHA256 da chave do anfitrião e a data de criação, gerados na hora e usados uma vez. O convidado recusa outra chave e convite com mais de 15 minutos.
+- O SDP do convite e da resposta passa por um filtro: só UDP, só candidatos host/srflx, porta 1024 ou mais, nada de loopback, multicast ou link-local, e no máximo 8 endereços. Sem isso, um convite forjado faria o celular de quem cola mandar pacotes para endereços escolhidos pelo atacante.
+- Qualquer falha (tamanho, ordem, versão, autenticação) encerra a conexão de vez. O outro lado não recebe o motivo.
+
+## Sessão
+
+- Etapas: pareando, apresentação, confirmação, pronto, fechado. Mensagens do jogo só passam na etapa "pronto".
+- Cada jogo declara `players: { min, max }`. O anfitrião aceita `max - 1` conexões e recusa as demais; o Speed declara `max: 2`. Um jogo futuro de 4 jogadores aceita 3 sem mudar a sessão.
+- O plugin nativo também barra: no máximo `maxPeers` conexões, e para de anunciar quando a sala lota. O convidado só aceita a conexão que ele mesmo pediu.
+- Ping a cada 1 s sem tráfego. Sem receber nada por 10 s, a conexão é dada como perdida.
+- Até 30 mensagens por segundo (rajada de 45). 10 conexões que caem antes da partida em 1 minuto pausam a sala por 30 s (sem fechar).
+- Conexão muda perde a vaga em 3 s; quem pareia e não se apresenta, em 5 s.
+
+## Speed em rede (sem árbitro)
+
+- O anfitrião é o jogador 0 e o convidado o 1. Cada tela desenha quem está jogando embaixo.
+- **Embaralhamento:** cada lado manda o hash de 32 bytes aleatórios e só revela depois de receber o hash do outro. O baralho sai de HKDF(revelações) com Fisher-Yates sem viés.
+- **Ninguém decide a ordem sozinho.** Cada jogador mantém o próprio registro de jogadas. Cada jogada diz a carta, a pilha e quantas jogadas do outro já tinha visto (a "base"). Os dois juntam os registros com a mesma regra e chegam ao mesmo estado:
+  - uma jogada que viu a jogada do outro fica depois dela;
+  - duas jogadas que não se viram (simultâneas) são ordenadas por uma moeda tirada do baralho sorteado em conjunto;
+  - uma jogada que fica ilegal nessa ordem é descartada nos dois lados, e a carta volta para a mão.
+- **Cada jogada recebida é conferida** contra o estado que quem jogou via naquele momento. Carta fora da mão ou pilha que não aceita encerram a partida como trapaça. Um hash desse estado vem junto para detectar divergência.
+- **Limites da base:** a base não pode passar do que já mandamos, não pode voltar, e não pode ignorar uma jogada nossa mandada há mais de 1,5 s (ninguém finge não ter visto uma jogada antiga para disputar a pilha na moeda).
+- **Largada:** jogada que chega antes do fim da contagem de quem recebe (com 0,4 s de folga) é trapaça.
+- **Fim:** o fim nunca chega por mensagem. Cada lado deduz do estado, e só quando o outro já confirmou todas as suas jogadas; assim nada que ainda está a caminho muda o resultado.
+- **Prazos:** rodada que não larga em 20 s, jogada sem confirmação por 5 s e "pronto para virar" sem resposta do outro por 15 s encerram a partida. Ninguém congela o jogo para não perder.
+- No multiplayer, abrir o menu não pausa a partida. Sair do app derruba a conexão em até 10 s.
+
+## Limites conhecidos
+
+- **Cartas não ficam em segredo.** Os dois aparelhos conhecem a semente do baralho, então um app modificado consegue saber a ordem das cartas. Ninguém consegue fazer jogada ilegal, mas esconder as cartas exigiria um protocolo bem mais complexo ("mental poker").
+- **Moeda das disputas.** Um app modificado pode atrasar a própria base em até 1,5 s para transformar em "simultânea" uma disputa que perderia e cair na moeda (50%). Isso vale para os dois lados igualmente.
+- **Abandono seletivo.** Quem revela por último no embaralhamento vê o baralho antes do outro e pode sair antes de jogar. O app mostra a saída; não há placar global para punir.
+- **Robô.** Não há como impedir que um app modificado jogue sozinho.
+- **Convite.** O convite é um segredo de uso único. Quem receber o texto do convite antes do amigo consegue entrar no lugar dele. A proteção é a conferência dos emojis **com a pessoa, por outro meio** (de perto, ligação ou mensagem): na tela dela precisam aparecer os mesmos emojis. A tela de confirmação diz isso.
+- **Endereços de rede.** O convite leva endereços de rede do anfitrião (no máximo 8, filtrados) para quem recebe a mensagem; isso é inerente a uma conexão direta. Os servidores STUN públicos também veem o IP de quem conecta.
+- **Nearby.** Quem está perto consegue tentar conectar várias vezes. Depois de 10 falhas em 1 minuto a sala ignora conexões por 30 s, e conexões mudas perdem a vaga em 3 s (5 s depois do pareamento sem se apresentar). O nome do jogador é anunciado a quem está perto enquanto a sala está aberta.
+
+## Testes
+
+```
+npm run test:net                       # protocolo, criptografia, sessão, convite (Node)
+npm i --no-save puppeteer-core
+node tests/net/browser-rtc.js          # dois "celulares" no Chrome com WebRTC real
+```
+
+O CI roda `npm run test:net` antes de compilar o APK.

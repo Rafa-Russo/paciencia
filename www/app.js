@@ -739,10 +739,13 @@ function recordWin(variant, t, moves) {
   all[variant] = r; lsSet('pac2.stats', JSON.stringify(all));
   return out;
 }
+/** Número inteiro não negativo ou null: o que vem do armazenamento local não vira HTML. */
+const safeInt = v => (Number.isFinite(+v) && v !== null && v !== '' ? Math.max(0, Math.floor(+v)) : null);
 function renderRecords() {
   const all = loadStats();
   const rows = VARIANTS.map(v => {
-    const r = all[v.id];
+    const raw = all[v.id];
+    const r = raw && typeof raw === 'object' ? { bestTime: safeInt(raw.bestTime), bestMoves: safeInt(raw.bestMoves), wins: safeInt(raw.wins) || 0 } : null;
     return `<div class="rec"><span><b>${v.short}</b></span><span>${r && r.bestTime !== null ? fmt(r.bestTime) : '-'}</span><span>${r && r.bestMoves !== null ? r.bestMoves : '-'}</span><span>${r ? r.wins : 0}</span></div>`;
   });
   $('#recList').innerHTML = '<div class="rec h"><span>Jogo</span><span>Tempo</span><span>Jogadas</span><span>Vit.</span></div>' + rows.join('');
@@ -754,7 +757,7 @@ function showWin() {
   const rec = recordWin(S.variant, S.t, S.moves);
   const best = loadStats()[S.variant];
   const tags = (rec.first ? '' : (rec.time ? '<span class="newrec">Novo recorde de tempo!</span>' : '') + (rec.moves ? '<span class="newrec">Novo recorde de jogadas!</span>' : ''));
-  $('#winStats').innerHTML = `${S.moves} jogadas em ${fmt(S.t)}<br><small>Seus recordes: ${fmt(best.bestTime)} · ${best.bestMoves} jogadas</small>` + (tags ? '<br>' + tags : '<br><span class="newrec">Primeira vitória neste modo!</span>');
+  $('#winStats').innerHTML = `${S.moves} jogadas em ${fmt(S.t)}<br><small>Seus recordes: ${fmt(safeInt(best.bestTime) || 0)} · ${safeInt(best.bestMoves) || 0} jogadas</small>` + (tags ? '<br>' + tags : '<br><span class="newrec">Primeira vitória neste modo!</span>');
   renderRecords();
   $('#win').classList.add('on');
   celebrate();
@@ -1146,10 +1149,10 @@ const SPEED_MP_V = { id: 'spmp', game: 'speed', title: 'Speed a dois', sub: 'Con
 let MPX = null, mpState = null;
 const MP_ERR = {
   timeout: 'A conexão demorou demais.', transport: 'A conexão caiu.', 'peer-left': 'O outro jogador saiu.',
-  protocol: 'O outro aparelho mandou algo inesperado. Conexão encerrada.', crypto: 'Não foi possível conectar com segurança.',
+  protocol: 'O outro aparelho mandou algo inesperado. Conexão encerrada.', crypto: 'Não foi possível conectar com segurança. Confiram se os dois estão com o app atualizado e tentem de novo.',
   cheat: 'Partida anulada: o outro aparelho fez uma jogada inválida.', desync: 'Partida anulada: os dois celulares discordaram do jogo.',
   version: 'O outro celular está com outra versão do app.', full: 'A sala já está cheia.', unsupported: 'Este aparelho não tem suporte a este modo.',
-  'too-many': 'Tentativas demais. Comece de novo.', closed: null, user: null,
+  'too-many': 'Tentativas demais. Comece de novo.', refused: 'Não deu para entrar nessa sala. Tente de novo.', expired: 'Esse convite venceu. Peça um novo.', stall: 'O outro parou de jogar. Partida encerrada.', closed: null, user: null,
 };
 const mpMsg = code => (code in MP_ERR ? MP_ERR[code] : 'A conexão foi encerrada.');
 function mpEl(tag, props, kids) {
@@ -1238,9 +1241,10 @@ function mpShow(st, d = {}) {
       mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Compartilhar', on: () => mpShare(MP_ANSWER_TXT(d.code)) }), mpEl('button', { cls: 'btn', text: 'Copiar', on: () => mpCopy(MP_ANSWER_TXT(d.code)) })]),
       mpWait('Esperando o outro colar a resposta…'));
   } else if (st === 'sas') {
-    add(mpEl('p', { text: `Conectado com ${d.name}.` }),
+    add(mpEl('div', { cls: 'step', text: 'Confira com a outra pessoa' }),
       mpEl('div', { cls: 'sas', 'aria-label': 'emojis de confirmação' }, d.emojis.map(x => mpEl('span', { text: x }))),
-      mpEl('p', { text: 'Confiram: os emojis precisam ser iguais e na mesma ordem nos dois celulares. Se forem diferentes, alguém está no meio da conexão.' }),
+      mpEl('p', { text: 'Na tela dela precisam aparecer estes mesmos emojis, na mesma ordem. Perguntem um ao outro (de perto, por ligação ou mensagem). Se ela não vê emojis ou vê outros, toque em São diferentes: outro aparelho entrou no lugar dela.' }),
+      mpEl('div', { cls: 'note', style: 'margin:0 0 10px', text: `Nome que o outro aparelho mandou: ${d.name}` }),
       mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'São diferentes', on: () => { if (MPX) MPX.refuse(); } }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: 'São iguais', on: () => { if (MPX) MPX.confirm(); } })]));
   } else if (st === 'waiting') {
     add(mpWait(`Esperando ${d.name} confirmar…`));
@@ -1262,6 +1266,7 @@ function mpOnEvent(e) {
     case 'sas': mpShow('sas', e); break;
     case 'waiting': mpShow('waiting', e); break;
     case 'notice': toast('O outro celular saiu. A sala continua aberta.'); break;
+    case 'busy': toast(`Muitas tentativas de conexão. A sala volta a aceitar em ${Math.round(e.ms / 1000)} s.`, 3500); break;
     case 'start': {
       mpShow('wait', { text: 'Embaralhando…' });
       const m = MPX;
@@ -1274,6 +1279,9 @@ function mpOnEvent(e) {
 }
 function mpClosed(code) {
   MPX = null;
+  // antes da partida, erros de protocolo, cripto e versão têm a mesma frase: quem estiver no meio da conexão
+  // consegue provocar qualquer um deles, então o texto não deve afirmar a causa
+  if (!(SPD && SPD.net) && (code === 'protocol' || code === 'version')) code = 'crypto';
   const msg = mpMsg(code);
   if (SPD && SPD.net) {
     SPD.mp = null;            // já fechou: stopSpeed não precisa avisar ninguém
@@ -1314,7 +1322,7 @@ async function mpCreateInvite() {
 async function mpJoin(text) {
   // confere o texto antes de abrir conexão: erro de colagem não é erro de rede
   try { await PacRTC.decodeCode(text, 'offer'); }
-  catch (e) { toast(e.code === 'version' ? MP_ERR.version : /resposta/.test(e.message) ? 'Isso é uma resposta. Aqui vai o convite que você recebeu.' : 'Não achei um convite válido nesse texto.', 3500); return; }
+  catch (e) { toast(e.code === 'version' ? MP_ERR.version : e.code === 'expired' ? MP_ERR.expired : /resposta/.test(e.message) ? 'Isso é uma resposta. Aqui vai o convite que você recebeu.' : 'Não achei um convite válido nesse texto.', 3500); return; }
   const m = mpNew(); mpShow('wait', { text: 'Lendo o convite…' });
   try { const code = await m.joinInvite(text); if (m === MPX && code) mpShow('answer', { code }); } catch (e) { /* idem */ }
 }
@@ -1373,7 +1381,7 @@ function spNetEvent(ev) {
       spRender(false); break;
     case 'rejected': {
       spRender(false);
-      const el = [...spEls.values()].find(e => e.classList.contains('mine') && +e.dataset.slot === ev.req.s);
+      const el = spEls.get('c' + ev.req.c);       // a carta que voltou para a mão
       if (el) { el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
       break;
     }
@@ -1634,13 +1642,21 @@ function init() {
   $('#deadRestart').onclick = () => { $('#sheetDead').classList.remove('on'); startVariant(S.variant, { seed: S.seed }); };
   $('#deadNew').onclick = () => { $('#sheetDead').classList.remove('on'); buildNewUi(); $('#sheetNew').classList.add('on'); };
   // app no fundo: para os relógios (o tempo não conta e não gasta bateria) e grava a partida
+  let mpHiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       save();
       if (SPD) { clearInterval(spTimer); spTimer = null; }
-    } else if (SPD && SPD.started && !SPD.over) spRun();
+      mpHiddenAt = Date.now();
+    } else {
+      if (SPD && SPD.started && !SPD.over) spRun();
+      // sala ou busca Nearby esquecida em segundo plano por mais de 2 min: fecha (o nome não fica anunciado)
+      if (MPX && Date.now() - mpHiddenAt > 120000 && ['hosting', 'discovering'].includes(MPX.phase)) closeMp();
+    }
     syncPause();
   });
+  // uma página nova não herda sala ou busca Nearby de uma página anterior (recarga do WebView)
+  if (window.PacNearby && PacNearby.available()) PacNearby.stop().catch(() => {});
   // menu aberto = jogo pausado (o Speed já checa isso a cada passo; aqui é o relógio das paciências)
   const mo = new MutationObserver(syncPause);
   document.querySelectorAll('.ov').forEach(o => mo.observe(o, { attributes: true, attributeFilter: ['class'] }));

@@ -43,6 +43,27 @@ test('convite: SDP com mídia, sem impressão digital ou com caractere estranho 
   for (const s of bad) H.throws(() => RTC.checkSdp(s), 'protocol');
 });
 
+test('convite: candidatos perigosos são removidos e no máximo 8 ficam (regressão da varredura)', () => {
+  const base = fakeSdp(1);
+  const cand = (addr, port, extra = 'udp', typ = 'host') => `a=candidate:1 1 ${extra} 2122260223 ${addr} ${port} typ ${typ} generation 0\r\n`;
+  const bad = [cand('127.0.0.1', 5000), cand('0.0.0.0', 5000), cand('224.0.0.1', 5000), cand('169.254.1.1', 5000), cand('::1', 5000), cand('fe80::1', 5000),
+    cand('8.8.8.8', 53), cand('8.8.8.8', 5000, 'tcp'), cand('8.8.8.8', 5000, 'udp', 'relay'), cand('evil.example', 5000), cand('999.1.1.1', 5000)];
+  const good = Array.from({ length: 12 }, (_, i) => cand('192.168.0.' + (i + 2), 50000 + i));
+  const out = RTC.checkSdp(base + bad.join('') + good.join(''));
+  const kept = out.split('\r\n').filter(l => l.startsWith('a=candidate:'));
+  assert(kept.length === 8, 'ficaram ' + kept.length);
+  assert(kept.every(l => /192\.168\.0\./.test(l)), 'só os bons');
+  const md = RTC.checkSdp(base + cand('0f2d3c4b-1a2b-4c3d-8e9f-001122334455.local', 54000));
+  assert(/\.local 54000/.test(md), 'mDNS do próprio WebRTC é aceito');
+  H.throws(() => RTC.checkSdp(base + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'), 'protocol', 'duas seções');
+});
+test('convite: vencido ou com data no futuro é recusado por quem recebe', async () => {
+  const mk = now => RTC.encodeCode({ kind: 'offer', id: C.randomBytes(16), psk: C.randomBytes(32), hR: C.randomBytes(32), sdp: fakeSdp(1), now });
+  const t0 = Date.now();
+  await rejects(RTC.decodeCode(await mk(t0 - 16 * 60000), 'offer'), 'expired', 'velho');
+  await rejects(RTC.decodeCode(await mk(t0 + 11 * 60000), 'offer'), 'expired', 'futuro');
+  assert((await RTC.decodeCode(await mk(t0 - 60000), 'offer')).kind === 'offer');
+});
 /* ---------- transportes falsos ---------- */
 function fakeRtc() {
   // cada "pc" guarda o próprio SDP; applyAnswer liga os dois por um par de links
@@ -116,6 +137,26 @@ test('convite: convidado não pode colar a própria resposta nem convite velho d
   const ans = await B.joinInvite(offer); await A.acceptAnswer(ans); await e.step(10, 10);
   await rejects(A.acceptAnswer(ans), 'protocol', 'reusar resposta');
 });
+test('convite: quem tem o código adulterado (psk trocado) não pareia com o anfitrião (regressão do psk zerado)', async () => {
+  const e = env(), rtc = fakeRtc();
+  const A = mp(e, 'Ana', { rtc }), M = mp(e, 'Intruso', { rtc });
+  const offer = await A.createInvite();
+  const o = await RTC.decodeCode(offer, 'offer');
+  const forged = await RTC.encodeCode({ kind: 'offer', id: o.id, psk: C.randomBytes(32), hR: o.hR, sdp: o.sdp });
+  const ans = await M.joinInvite(forged); await A.acceptAnswer(ans); await e.step(10, 20);
+  assert(A.phase === 'closed' && M.phase === 'closed', A.phase + ' ' + M.phase);
+  assert(last(M, 'closed').code === 'crypto', 'intruso falha na confirmação de chave: ' + last(M, 'closed').code);
+  assert(!A.ev.some(x => x.type === 'sas') && !M.ev.some(x => x.type === 'sas'), 'não pode chegar aos emojis');
+});
+test('convite: dois toques em "Conectar" não derrubam a conexão (regressão)', async () => {
+  const e = env(), rtc = fakeRtc();
+  const A = mp(e, 'Ana', { rtc }), B = mp(e, 'Bia', { rtc });
+  const ans = await B.joinInvite(await A.createInvite());
+  const p1 = A.acceptAnswer(ans), p2 = A.acceptAnswer(ans).then(() => null, e => e);
+  await p1; const e2 = await p2; assert(e2 && e2.code === 'protocol', 'segundo toque recusado');
+  await e.step(10, 20);
+  assert(A.phase === 'pairing' && B.phase === 'pairing', A.phase + ' ' + B.phase);
+});
 test('convite expira em 10 minutos', async () => {
   const e = env(), rtc = fakeRtc(); const A = mp(e, 'Ana', { rtc });
   await A.createInvite(); await e.step(60000, 11);
@@ -179,3 +220,54 @@ test('ações fora de hora lançam erro e não mudam a fase', async () => {
 });
 
 if (require.main === module) run(process.argv[2]).then(f => process.exit(f ? 1 : 0));
+
+/* ---------- ponte Nearby com plugin falso ---------- */
+const NB = require(path.join(__dirname, '../../www/net/nearby.js'));
+function fakePlugin() {
+  const calls = []; let listener = null;
+  const P = {
+    calls, emit: e => listener && listener(e),
+    addListener: (n, f) => { listener = f; return Promise.resolve({ remove() {} }); },
+    status: async () => ({ playServices: true, permissions: true, bluetooth: true }),
+    requestPerms: async () => ({ granted: true }),
+    startHost: async a => { calls.push(['host', a]); }, startDiscovery: async a => { calls.push(['disc', a]); },
+    connect: async a => { calls.push(['connect', a.id]); }, send: async a => { calls.push(['send', a.id]); },
+    disconnect: async a => { calls.push(['disconnect', a.id]); }, stop: async () => { calls.push(['stop']); },
+  };
+  return P;
+}
+test('Nearby: convidado só aceita a conexão que pediu e é avisado quando a sala recusa', async () => {
+  const P = fakePlugin(); NB._setPlugin(P);
+  const links = []; let failed = 0, rooms = [];
+  const d = await NB.discover({ name: 'Bia', onLink: l => links.push(l), onRooms: r => { rooms = r; }, onFailed: () => failed++ });
+  P.emit({ type: 'found', id: 'A1', name: 'Ana' }); P.emit({ type: 'found', id: 'X9', name: '<b>x</b>' });
+  assert(rooms.length === 2);
+  P.emit({ type: 'connected', id: 'X9' });
+  assert(links.length === 0 && P.calls.some(c => c[0] === 'disconnect' && c[1] === 'X9'), 'conexão não pedida derrubada');
+  await d.connect('A1'); P.emit({ type: 'failed', id: 'A1' });
+  assert(failed === 1, 'recusa avisada');
+  await d.connect('A1'); P.emit({ type: 'connected', id: 'A1' });
+  assert(links.length === 1);
+  P.emit({ type: 'data', id: 'A1', data: '!!!' }); await flush(1);
+  assert(P.calls.some(c => c[0] === 'disconnect' && c[1] === 'A1'), 'dado inválido derruba');
+  await d.stop();
+});
+test('Nearby: "parar" atrasado da tentativa anterior não derruba a busca nova (regressão)', async () => {
+  const P = fakePlugin(); NB._setPlugin(P);
+  const h = await NB.host({ name: 'Ana', maxPeers: 1, onLink: () => {} });
+  const old = h.stop();                                   // cancelou a sala...
+  const d = await NB.discover({ name: 'Ana', onLink: () => {}, onRooms: () => {} });   // ...e já foi procurar
+  await old;
+  const stops = P.calls.filter(c => c[0] === 'stop').length;
+  const order = P.calls.map(c => c[0]).join(',');
+  assert(/host,stop,disc/.test(order) && stops === 1, 'ordem: ' + order);
+  let rooms = 0; const d2 = d; P.emit({ type: 'found', id: 'Z', name: 'Zé' });
+  await d2.stop(); void rooms;
+});
+test('Nearby: app em segundo plano avisa e a sala fecha', async () => {
+  const P = fakePlugin(); NB._setPlugin(P);
+  let stopped = 0;
+  await NB.host({ name: 'Ana', maxPeers: 1, onLink: () => {}, onStopped: () => stopped++ });
+  P.emit({ type: 'stopped' }); assert(stopped === 1);
+  await NB.stop();
+});

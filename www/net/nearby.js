@@ -37,9 +37,15 @@
   }
   const openBluetoothSettings = () => { const P = getPlugin(); return P ? P.openBluetoothSettings() : Promise.resolve(); };
 
-  /** Liga as conexões do plugin a links. `onLink(link, id)` é chamado quando uma conexão abre. */
-  function makeRouter(onLink, onRooms) {
-    const links = new Map(), rooms = new Map();
+  /** Operações no plugin em fila: um "parar" atrasado de uma tentativa velha não derruba a nova. */
+  let opQueue = Promise.resolve();
+  const queued = fn => { const p = opQueue.then(fn); opQueue = p.catch(() => {}); return p; };
+  let current = null;           // roteador ativo; só ele recebe eventos
+
+  /** Liga as conexões do plugin a links. `onLink(link, id)` é chamado quando uma conexão abre.
+      No modo convidado (onRooms definido), só a conexão que nós pedimos vira link. */
+  function makeRouter(onLink, onRooms, onFailed) {
+    const links = new Map(), rooms = new Map(), r = { links, rooms, wanted: null };
     const P = getPlugin();
     const kill = (id) => {
       const L = links.get(id); if (!L) return;
@@ -49,6 +55,7 @@
     };
     handler = (e) => {
       if (!e || typeof e.type !== 'string') return;
+      if (e.type === 'stopped') { if (r.onStopped) r.onStopped(); return; }   // app foi para segundo plano sem partida
       let id; try { id = idOk(e.id); } catch (x) { return; }
       switch (e.type) {
         case 'found': {
@@ -63,6 +70,7 @@
           return;
         case 'connected': {
           if (links.has(id)) return;
+          if (onRooms && id !== r.wanted) { P.disconnect({ id }).catch(() => {}); return; }   // convidado só aceita a que pediu
           const L = { onmessage: null, onclose: null, _closed: false };
           L.send = (bytes) => {
             if (L._closed) throw new NetError('transport', 'conexão fechada');
@@ -82,40 +90,56 @@
           if (L.onmessage) L.onmessage(bytes);
           return;
         }
-        case 'failed': case 'disconnected': kill(id); return;
+        case 'failed':
+          kill(id);
+          if (onFailed && id === r.wanted) { r.wanted = null; onFailed(id); }
+          return;
+        case 'disconnected': kill(id); return;
         default: return;
       }
     };
-    return { links, rooms, closeAll() { for (const id of [...links.keys()]) { P.disconnect({ id }).catch(() => {}); kill(id); } } };
+    r.closeAll = () => { for (const id of [...links.keys()]) { P.disconnect({ id }).catch(() => {}); kill(id); } };
+    r.handler = handler;
+    return r;
   }
 
-  async function host(o) {
-    const P = getPlugin(); if (!P) throw new NetError('unsupported', 'Nearby indisponível');
-    await listen();
-    const r = makeRouter(o.onLink, null);
-    try { await P.startHost({ name: o.name, maxPeers: o.maxPeers }); }
-    catch (e) { handler = null; throw new NetError('transport', (e && e.code) || 'ADVERTISE_FAILED'); }
-    return { stop: () => stop(r) };
+  function host(o) {
+    return queued(async () => {
+      const P = getPlugin(); if (!P) throw new NetError('unsupported', 'Nearby indisponível');
+      await listen();
+      const r = makeRouter(o.onLink, null, null); r.onStopped = o.onStopped; current = r;
+      try { await P.startHost({ name: o.name, maxPeers: o.maxPeers }); }
+      catch (e) { if (current === r) { current = null; handler = null; } throw new NetError('transport', (e && e.code) || 'ADVERTISE_FAILED'); }
+      return { stop: () => stop(r) };
+    });
   }
-  async function discover(o) {
-    const P = getPlugin(); if (!P) throw new NetError('unsupported', 'Nearby indisponível');
-    await listen();
-    const r = makeRouter(o.onLink, o.onRooms);
-    try { await P.startDiscovery({ name: o.name }); }
-    catch (e) { handler = null; throw new NetError('transport', (e && e.code) || 'DISCOVERY_FAILED'); }
-    return {
-      stop: () => stop(r),
-      connect: async (id) => {
-        idOk(id); if (!r.rooms.has(id)) throw new NetError('protocol', 'sala desconhecida');
-        try { await P.connect({ id }); } catch (e) { throw new NetError('transport', (e && e.code) || 'CONNECT_FAILED'); }
-      },
-    };
+  function discover(o) {
+    return queued(async () => {
+      const P = getPlugin(); if (!P) throw new NetError('unsupported', 'Nearby indisponível');
+      await listen();
+      const r = makeRouter(o.onLink, o.onRooms, o.onFailed); r.onStopped = o.onStopped; current = r;
+      try { await P.startDiscovery({ name: o.name }); }
+      catch (e) { if (current === r) { current = null; handler = null; } throw new NetError('transport', (e && e.code) || 'DISCOVERY_FAILED'); }
+      return {
+        stop: () => stop(r),
+        connect: async (id) => {
+          idOk(id); if (!r.rooms.has(id)) throw new NetError('protocol', 'sala desconhecida');
+          if (r.wanted) throw new NetError('protocol', 'já conectando');
+          r.wanted = id;
+          try { await P.connect({ id }); } catch (e) { r.wanted = null; throw new NetError('transport', (e && e.code) || 'CONNECT_FAILED'); }
+        },
+      };
+    });
   }
-  async function stop(r) {
-    const P = getPlugin();
-    if (r) r.closeAll();
-    handler = null;
-    if (P) await P.stop().catch(() => {});
+  /** Para uma tentativa. Se outra já começou depois, só fecha as conexões desta e não mexe no plugin. */
+  function stop(r) {
+    return queued(async () => {
+      const P = getPlugin();
+      if (r) r.closeAll();
+      if (r && current !== r) return;
+      current = null; handler = null;
+      if (P) await P.stop().catch(() => {});
+    });
   }
 
   root.PacNearby = Object.freeze({ available, prepare, openBluetoothSettings, host, discover, stop: () => stop(null), _setPlugin: p => { plugin = p; listening = null; handler = null; } });

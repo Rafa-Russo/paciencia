@@ -144,6 +144,24 @@ test('canal morto continua morto', async () => {
   const f = (await a.seal({ t: 'a' })).slice(); f[5] ^= 1; await rejects(b.open(f), 'crypto');
   await rejects(b.open(await a.seal({ t: 'b' })), 'closed');
 });
+test('psk é copiado: apagar o do chamador logo depois não muda nada (regressão)', async () => {
+  const psk = C.randomBytes(32), copy = psk.slice();
+  const I = new SEC.Handshake({ role: 'I', psk }); psk.fill(0);
+  const R = new SEC.Handshake({ role: 'R', psk: copy.slice() });
+  let m = await I.start(); m = await R.recv(m); m = await I.recv(m); m = await R.recv(m); m = await I.recv(m); await R.recv(m);
+  assert(I.done && R.done, 'pareou com o psk certo');
+  // e quem tem só zeros (ou outro psk) não pareia com quem tem o psk de verdade
+  await rejects(pair({}, { psk: copy.slice() }), 'crypto', 'sem psk contra psk');
+  const z = C.randomBytes(32); await rejects(pair({ psk: z }, { psk: copy.slice() }), 'crypto', 'psk errado');
+  throws(() => new SEC.Handshake({ role: 'I', psk: new Uint8Array(32) }), 'protocol', 'psk zerado é recusado');
+});
+test('contexto diferente (outro convite) não pareia', async () => {
+  const psk = C.randomBytes(32);
+  await rejects(pair({ psk, context: C.randomBytes(48) }, { psk: psk.slice(), context: C.randomBytes(48) }), 'crypto');
+  const ctx = C.randomBytes(48); const ok = await pair({ psk, context: ctx }, { psk: psk.slice(), context: ctx.slice() });
+  assert(ok.I.done && ok.R.done);
+  throws(() => new SEC.Handshake({ role: 'I', context: new Uint8Array(200) }), 'protocol');
+});
 test('parâmetros inválidos no construtor', () => {
   throws(() => new SEC.Handshake({ role: 'X' }), 'protocol');
   throws(() => new SEC.Handshake({ role: 'I', psk: new Uint8Array(5) }), 'protocol');
@@ -226,8 +244,8 @@ test('sessão: confirmação esquecida expira', async () => {
 });
 test('sessão: pareamento que não termina expira', async () => {
   const e = sessions(); const [la] = linkPair(); la.send = () => {};
-  const p = e.host.attach(la, {}); await e.step(1000, 17);
-  assert(p.state === 'closed');
+  const p = e.guest.attach(la, {}); await e.step(1000, 8); assert(p.state !== 'closed', 'cedo demais');
+  await e.step(1000, 3); assert(p.state === 'closed');
 });
 test('sessão: inundação de mensagens derruba', async () => {
   const e = await connected(); e.hp.confirm(); e.gp.confirm(); await e.step(10, 5);
@@ -236,15 +254,32 @@ test('sessão: inundação de mensagens derruba', async () => {
   await e.step(1, 10);
   assert(e.hp.state === 'closed');
 });
-test('sessão: lixo no lugar do pareamento conta tentativa e a sala fecha depois de 10', async () => {
-  const e = sessions();
+test('sessão: 10 tentativas falhas em 1 min pausam a sala por 30 s, sem fechar', async () => {
+  const e = sessions(); let busy = 0; e.host.on('busy', () => busy++);
   for (let i = 0; i < 10; i++) {
     const [la] = linkPair(); la.send = () => {};
-    const p = e.host.attach(la, {}); if (!p) break;
+    const p = e.host.attach(la, {}); assert(p, 'tentativa ' + i + ' recusada cedo demais');
     la.inject(new Uint8Array([1, 1, 2, 3])); await e.step(10, 3);
   }
-  assert(e.host.closed, 'sala deveria fechar');
-  const c = e.ev.host.find(x => x[0] === 'closed'); assert(c && c[1] === 'too-many');
+  assert(!e.host.closed && busy === 1, 'sala continua aberta e avisa');
+  const [x] = linkPair(); assert(e.host.attach(x, {}) === null, 'em pausa recusa');
+  await e.step(1000, 31);
+  const [y] = linkPair(); y.send = () => {}; assert(e.host.attach(y, {}) !== null, 'depois da pausa aceita de novo');
+});
+test('sessão: tentativas espalhadas no tempo não pausam a sala', async () => {
+  const e = sessions(); let busy = 0; e.host.on('busy', () => busy++);
+  for (let i = 0; i < 20; i++) {
+    const [la] = linkPair(); la.send = () => {};
+    e.host.attach(la, {}); la.inject(new Uint8Array([9])); await e.step(10, 2);
+    await e.step(1000, 7);
+  }
+  assert(busy === 0);
+});
+test('sessão: conexão muda perde a vaga em 3 s', async () => {
+  const e = sessions(); const [la] = linkPair(); la.send = () => {};
+  const p = e.host.attach(la, {}); await e.step(500, 5); assert(p.state !== 'closed');
+  await e.step(500, 3); assert(p.state === 'closed', p.state);
+  const [y] = linkPair(); assert(e.host.attach(y, {}) !== null);
 });
 test('sessão: quadro binário inválido, vazio ou enorme', async () => {
   for (const bad of [new Uint8Array(0), new Uint8Array(3000), 'texto', null]) {
@@ -256,6 +291,36 @@ test('sessão: bye fecha como saída do outro', async () => {
   const e = await connected(); e.hp.confirm(); e.gp.confirm(); await e.step(10, 5);
   e.gp.close('user'); await e.step(10, 5);
   const c = e.ev.host.find(x => x[0] === 'peer-closed'); assert(c && c[2] === 'peer-left', c && c[2]);
+});
+test('sessão: sair com quadro ainda sendo cifrado não vira erro de segurança do outro lado (regressão)', async () => {
+  const e = await connected(); e.hp.confirm(); e.gp.confirm(); await e.step(10, 5);
+  e.gp.send({ t: 'jogo', x: 3 }).catch(() => {}); e.gp.close('user');
+  await e.step(100, 10);
+  const c = e.ev.host.find(x => x[0] === 'peer-closed'); assert(c && c[2] === 'peer-left', c && c[2]);
+  assert(e.ev.host.some(x => x[0] === 'message' && x[2].x === 3), 'a última mensagem chegou');
+});
+test('sessão: pareou e não se apresenta (só manda ping) perde a vaga em 5 s (regressão)', async () => {
+  const e = sessions();
+  const [la, lb] = linkPair(); const hp = e.host.attach(la, {});
+  // convidado "mudo": faz o pareamento com o protocolo real mas nunca manda "hi"
+  const I = new SEC.Handshake({ role: 'I' });
+  let ch = null;
+  lb.onmessage = async f => { const out = await I.recv(f).catch(() => null); if (out) lb.send(out); if (I.done && !ch) ch = new SEC.Channel(I.result); };
+  lb.send(await I.start());
+  await e.step(10, 20);
+  assert(hp.state === 'hello', 'pareou: ' + hp.state);
+  await e.step(1000, 6);
+  assert(hp.state === 'closed', 'expirou: ' + hp.state);
+  assert(e.host.peers.size === 0, 'par fechado sai do mapa');
+});
+test('sessão: ping antes da apresentação derruba', async () => {
+  const e = sessions();
+  const [la, lb] = linkPair(); const hp = e.host.attach(la, {});
+  const I = new SEC.Handshake({ role: 'I' }); let ch = null;
+  lb.onmessage = async f => { const out = await I.recv(f).catch(() => null); if (out) lb.send(out); if (I.done && !ch) ch = new SEC.Channel(I.result); };
+  lb.send(await I.start()); await e.step(10, 20);
+  lb.send(await ch.seal({ t: 'ping' })); await e.step(10, 5);
+  assert(hp.state === 'closed');
 });
 test('sessão: nomes reservados e jogos inválidos', () => {
   throws(() => new SES.Session({ role: 'host', game: { id: 'x', players: { max: 2 }, schemas: { hi: {} } } }), 'protocol');
