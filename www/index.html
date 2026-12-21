@@ -107,6 +107,18 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 .card.art.down{background:var(--back);background-size:100% 100%}
 .card.art.down .artimg{display:none}
 #board.instant .card{transition:none!important}
+#speedBoard{position:absolute;inset:0;display:none;touch-action:none}
+#board.speedmode>*:not(#speedBoard){display:none!important}
+#board.speedmode #speedBoard{display:block}
+#speedBoard .card{transition:transform .26s cubic-bezier(.2,.8,.2,1);cursor:pointer}
+#speedBoard .card.drag{transition:none;z-index:500!important}
+#speedBoard .card.mine.sel{outline:3px solid var(--ink);outline-offset:-2px}
+#speedBoard .card.nope{animation:nope .28s}
+#speedBoard .card.hint,#speedBoard .slot.hint{outline:3px solid var(--hint);outline-offset:-2px;animation:pulse .9s ease-in-out infinite}
+#speedBoard .card.dp::before{content:attr(data-n);position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:calc(var(--cw)*.4);color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.7)}
+#speedBoard .card.bot{cursor:default}
+#speedBoard .splbl{position:absolute;left:10px;font-size:11px;letter-spacing:.12em;color:var(--ink2);font-weight:700}
+@keyframes nope{25%{margin-left:-5px}75%{margin-left:5px}}
 .nochip .card.art .idx{display:none}
 
 /* ---------- JANELAS ---------- */
@@ -184,8 +196,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 </svg>
 
 <div id="app">
-  <div id="hud"><div class="st"><small>JOGO</small><b id="gname">Paciência</b></div><div class="st"><small>TEMPO</small><b id="time">0:00</b></div><div class="st"><small>JOGADAS</small><b id="moves">0</b></div></div>
-  <div id="board"><button id="finish">Finalizar</button></div>
+  <div id="hud"><div class="st"><small>JOGO</small><b id="gname">Paciência</b></div><div class="st"><small>TEMPO</small><b id="time">0:00</b></div><div class="st"><small id="movesLbl">JOGADAS</small><b id="moves">0</b></div></div>
+  <div id="board"><button id="finish">Finalizar</button><div id="speedBoard"></div></div>
   <div id="bar">
     <button id="cfg"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17" fill="none" stroke="#9aa3e6" stroke-width="7" stroke-dasharray="6.7 6.65" transform="rotate(-10 24 24)"/><circle cx="24" cy="24" r="14.5" fill="#9aa3e6"/><circle cx="24" cy="24" r="6" style="fill:var(--bar)"/></svg>Config.</button>
     <button id="new"><svg viewBox="0 0 48 48"><rect x="17" y="6" width="24" height="34" rx="4" fill="#6f6bd6" transform="rotate(12 29 23)"/><rect x="6" y="8" width="24" height="34" rx="4" fill="#fff"/><path d="M18 34 C8 27 8 18 13 17 C16 16.5 18 18.5 18 20 C18 18.5 20 16.5 23 17 C28 18 28 27 18 34 Z" fill="#e5484d"/></svg>Novo jogo</button>
@@ -255,6 +267,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 
 <script src="version.js"></script>
 <script src="vendor/toranpu.js"></script>
+<script src="speed.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

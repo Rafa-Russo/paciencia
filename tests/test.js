@@ -269,6 +269,47 @@ P.showDead();
   const f=col('flat');ok('flat continua em 2 cores',f[1]===f[2]&&f[0]===f[3]&&f[0]!==f[1],f.join(' | '));
   P.prefs.theme='coral';P.applyPrefs(false);
 }
+// ---- Speed ----
+{
+  const E=window.SpeedEngine;
+  let bad=null;
+  for(let sd=1;sd<=40&&!bad;sd++){const d=E.deal(sd);const all=[...d.hand[0],...d.hand[1],...d.draw[0],...d.draw[1],...d.center[0],...d.center[1]];if(new Set(all).size!==52)bad='baralho '+sd;}
+  ok('speed: distribuição usa as 52 cartas sem repetir',!bad,bad);
+  ok('speed: vizinhança (A com 2 e com K; 5 não com 7)',E.near(0,1)&&E.near(0,12)&&E.near(13,25)&&!E.near(4,6)&&!E.near(5,5));
+  let ends=0,never=0;
+  for(let sd=1;sd<=30;sd++){const r=E.simulate(sd,'normal',{lo:900,hi:1800},100);if(r.winner===-1)never++;else ends++;}
+  ok('speed: 30 partidas simuladas terminam',never===0&&ends===30,never);
+  // regras
+  const d=E.deal(3);let ill=E.play(d,0,0,0);const lg=E.legal(d,0);
+  ok('speed: jogada ilegal é recusada, legal é aceita',(lg.length?!!E.play(d,0,lg[0].slot,lg[0].pile):true)&&(E.near(d.hand[0][0],E.top(d,0))?true:ill===null));
+  // interface
+  document.querySelector('#new').click();await wait(30);
+  ok('speed: aparece na lista de jogos',[...document.querySelectorAll('#newList .opt')].some(b=>b.dataset.id==='sp'));
+  document.querySelector('#sheetNew').classList.remove('on');
+  P.prefs.tier='any';P.startSpeed(5);await wait(400);
+  ok('speed: tela montada (10 cartas de mão + 2 piles de compra + centro)',document.querySelectorAll('#speedBoard .card.mine').length===5&&document.querySelectorAll('#speedBoard .card.bot').length===5&&document.querySelectorAll('#speedBoard .card.dp').length===2&&document.querySelector('#board').classList.contains('speedmode')&&P.S===null);
+  ok('speed: HUD mostra nome e cartas',/Speed/.test(document.querySelector('#gname').textContent)&&document.querySelector('#moves').textContent==='25 × 25'&&document.querySelector('#movesLbl').textContent==='RESTAM');
+  // jogar de verdade pela interface
+  let m=E.legal(P.SPD.m.s,0)[0],tries=0;
+  while(!m&&tries++<80){P.spStep(500);m=E.legal(P.SPD.m.s,0)[0];}
+  if(m){const before=P.SPD.m.s.plays[0];const r=P.spTry(m.slot,m.pile);ok('speed: jogada do usuário é aplicada ('+r+')',!!r&&P.SPD.m.s.plays[0]===before+1);}
+  // robô joga sozinho com o tempo
+  const b0=P.SPD.m.s.plays[1];for(let i=0;i<900&&P.SPD.m.s.plays[1]===b0&&!P.SPD.m.s.over;i++){const h=E.legal(P.SPD.m.s,0)[0];if(h&&i%7===0)P.spTry(h.slot,h.pile);P.spStep(100);}
+  ok('speed: robô joga com o passar do tempo',P.SPD.m.s.plays[1]>b0||P.SPD.m.s.over,JSON.stringify({b0,p:P.SPD.m.s.plays,clock:P.SPD.m.clock,ov:[...document.querySelectorAll('.ov.on')].map(x=>x.id),hid:document.hidden,botAt:P.SPD.m.botAt,stuckAt:P.SPD.m.stuckAt,bl:E.legal(P.SPD.m.s,1).length,hl:E.legal(P.SPD.m.s,0).length}));
+  // joga até o fim com um humano automático
+  let guard=0;
+  while(!P.SPD.over&&guard++<6000){
+    const ms=E.legal(P.SPD.m.s,0);
+    if(ms.length&&guard%9===0)P.spTry(ms[0].slot,ms[0].pile);
+    P.spStep(100);
+  }
+  await wait(900);
+  ok('speed: partida termina e mostra o resultado',P.SPD.over&&document.querySelector('#win').classList.contains('on')&&/Você venceu|robô|Empate/.test(document.querySelector('#win h2').textContent),document.querySelector('#win h2').textContent);
+  document.querySelector('#win').classList.remove('on');
+  // volta para as paciências
+  P.startVariant('k1',{seed:3,noAnim:true});await wait(50);
+  ok('speed -> paciência: volta ao normal',!document.querySelector('#board').classList.contains('speedmode')&&!!P.S&&document.querySelector('#movesLbl').textContent==='JOGADAS'&&document.querySelectorAll('#board .card').length===52&&document.querySelector('#win h2').textContent==='Você venceu!');
+}
 // ---- dica embaixo, tema oled ----
 {
   const bottomY=document.querySelector('#bar').getBoundingClientRect().top;
