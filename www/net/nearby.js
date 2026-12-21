@@ -72,6 +72,7 @@
         case 'connected': {
           if (links.has(id)) return;
           if (onRooms && id !== r.wanted) { P.disconnect({ id }).catch(() => {}); return; }   // convidado só aceita a que pediu
+          if (!onRooms && links.size >= r.maxLinks) { P.disconnect({ id }).catch(() => {}); return; }   // teto próprio, além do plugin e da sessão
           const L = { onmessage: null, onclose: null, _closed: false };
           L.send = (bytes) => {
             if (L._closed) throw new NetError('transport', 'conexão fechada');
@@ -108,7 +109,7 @@
     return queued(async () => {
       const P = getPlugin(); if (!P) throw new NetError('unsupported', 'Nearby indisponível');
       await listen();
-      const r = makeRouter(o.onLink, null, null); r.onStopped = o.onStopped; current = r;
+      const r = makeRouter(o.onLink, null, null); r.onStopped = o.onStopped; r.maxLinks = o.maxPeers; current = r;
       try { await P.startHost({ name: o.name, maxPeers: o.maxPeers }); }
       catch (e) { if (current === r) { current = null; handler = null; } throw new NetError('transport', (e && e.code) || 'ADVERTISE_FAILED'); }
       return { stop: () => stop(r) };

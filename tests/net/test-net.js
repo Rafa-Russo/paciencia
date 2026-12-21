@@ -266,6 +266,18 @@ test('sessão: 10 tentativas falhas em 1 min pausam a sala por 15 s, sem fechar'
   await e.step(1000, 16);
   const [y] = linkPair(); y.send = () => {}; assert(e.host.attach(y, {}) !== null, 'depois da pausa aceita de novo');
 });
+test('sessão: travar na confirmação pesa 5 tentativas e 2 travadas pausam a sala (regressão da rodada 3)', async () => {
+  const e = sessions(); let busy = 0; e.host.on('busy', () => busy++);
+  for (let k = 0; k < 2; k++) {
+    const [la, lb] = linkPair(); const hp = e.host.attach(la, {});
+    const g = new SES.Session({ role: 'guest', game: G, name: 'X', now: e.clock.now, setTimeout: e.clock.setTimeout, clearTimeout: e.clock.clearTimeout, setInterval: e.clock.setInterval, clearInterval: e.clock.clearInterval });
+    g.attach(lb, {}); await e.step(10, 20);
+    assert(hp.state === 'confirm', 'chegou à confirmação: ' + hp.state);
+    await e.step(1000, 32);                                  // nunca confirma
+    assert(hp.state === 'closed'); g.close();
+  }
+  assert(busy === 1, 'pausou depois de 2 travadas: ' + busy);
+});
 test('sessão: tentativas espalhadas no tempo não pausam a sala', async () => {
   const e = sessions(); let busy = 0; e.host.on('busy', () => busy++);
   for (let i = 0; i < 20; i++) {

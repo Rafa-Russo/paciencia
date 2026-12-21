@@ -78,6 +78,17 @@ test('convite: candidato escondido atrás de quebra de linha solta é recusado (
   const out = RTC.checkSdp(base + 'a=x-candidate:1 1 udp 1 192.168.1.50 50000 typ host\r\na=Candidate:1 1 udp 1 192.168.1.50 50000 typ host\r\n');
   assert(!/192\.168/.test(out), 'menção a candidato fora do formato exato é descartada');
 });
+test('convite: ajustes da revisão do filtro (rodada 3b)', () => {
+  const base = fakeSdp(1);
+  const cand = (addr, typ = 'srflx') => `a=candidate:1 1 udp 2122260223 ${addr} 50000 typ ${typ} generation 0\r\n`;
+  H.throws(() => RTC.checkSdp(base.replace('webrtc-datachannel', 'candidate')), 'protocol', 'm= com "candidate"');
+  for (const a of ['2001:2::1', '2001:10::1', '2001:20::1', '3fff::1', '192.88.99.1']) {
+    const out = RTC.checkSdp(base + cand(a));
+    assert(!out.includes(a), 'faixa não roteável passou: ' + a);
+  }
+  const up = RTC.checkSdp(base + cand('1F0E2D3C-1A2B-4C3D-8E9F-A5B4C3D2E1F0.LOCAL', 'host'));
+  assert(!/\.LOCAL/.test(up), 'mDNS em maiúsculas recusado');
+});
 test('convite: vencido ou com data no futuro é recusado por quem recebe', async () => {
   const mk = now => RTC.encodeCode({ kind: 'offer', id: C.randomBytes(16), psk: C.randomBytes(32), hR: C.randomBytes(32), sdp: fakeSdp(1), now });
   const t0 = Date.now();

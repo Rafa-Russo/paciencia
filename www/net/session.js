@@ -114,7 +114,9 @@
       if (was === 'ready') return;
       const now = this.t.now(), L = this.limits;
       this.failTimes = this.failTimes.filter(t => now - t < L.failWindowMs);
-      this.failTimes.push(now);
+      // quem pareia e fica parado (sem se apresentar ou sem confirmar) segurou a vaga muito tempo: pesa 5 tentativas
+      const weight = (code === 'timeout' && (was === 'hello' || was === 'confirm')) ? 5 : 1;
+      for (let k = 0; k < weight; k++) this.failTimes.push(now);
       if (this.failTimes.length >= L.attempts) {
         this.failTimes = []; this.cooldownUntil = now + L.cooldownMs;
         this._emit('busy', L.cooldownMs);

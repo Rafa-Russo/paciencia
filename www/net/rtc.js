@@ -61,6 +61,7 @@
     if (a0 === 198 && (a1 === 18 || a1 === 19)) return false;
     if (a0 === 198 && a1 === 51 && a2 === 100) return false;
     if (a0 === 203 && a1 === 0 && a2 === 113) return false;
+    if (a0 === 192 && a1 === 88 && a2 === 99) return false;              // relay 6to4 (obsoleto)
     return true;
   }
   /** IPv6 global unicast (2000::/3), interpretado por completo: nada de IPv4 embutido, 6to4 ou documentação. */
@@ -77,7 +78,8 @@
     if (g[0] < 0x2000 || g[0] > 0x3fff) return false;                    // só 2000::/3
     if (g[0] === 0x2001 && g[1] === 0x0db8) return false;                // documentação
     if (g[0] === 0x2002) return false;                                   // 6to4 (IPv4 embutido)
-    if (g[0] === 0x2001 && g[1] === 0) return false;                     // Teredo (IPv4 embutido)
+    if (g[0] === 0x2001 && g[1] < 0x200) return false;                   // 2001::/23: Teredo, benchmarking, ORCHID
+    if (g[0] === 0x3fff && g[1] < 0x1000) return false;                  // 3fff::/20: documentação (RFC 9637)
     return true;
   }
   const MDNS = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.local$/;
@@ -94,14 +96,20 @@
     for (const ln of lines) {
       // toda linha é "x=valor" (ou a vazia do fim); qualquer menção a candidato fora do formato exato é descartada
       if (ln !== '' && !/^[a-z]=/.test(ln)) fail('protocol', 'linha de SDP fora do formato');
-      if (!ln.startsWith('a=candidate:')) { if (!/candidate/i.test(ln)) out.push(ln); continue; }
+      if (!ln.startsWith('a=candidate:')) {
+        if (/candidate/i.test(ln)) {
+          if (!ln.startsWith('a=')) fail('protocol', 'linha estrutural com "candidate"');
+          continue;                                          // atributo com cara de candidato fora do formato: some
+        }
+        out.push(ln); continue;
+      }
       const f = ln.slice(12).split(' ');
       // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> ...
       if (f.length < 8 || f[1] !== '1' || f[2].toLowerCase() !== 'udp' || f[6] !== 'typ') continue;
       if (!/^\d{4,5}$/.test(f[5]) || +f[5] < 1024 || +f[5] > 65535) continue;
       const addr = f[4].toLowerCase(), typ = f[7];
       let ok = false;
-      if (typ === 'host') ok = MDNS.test(addr);
+      if (typ === 'host') ok = MDNS.test(f[4]);              // exatamente como o WebRTC gera (minúsculas)
       else if (typ === 'srflx' && srflx < 2) { ok = publicV4(addr) || publicV6(addr); if (ok) srflx++; }
       if (ok && kept < MAX_CANDIDATES) { out.push(ln); kept++; }
     }
@@ -118,7 +126,9 @@
     if (/\r\nm=(audio|video)/.test(sdp)) fail('protocol', 'SDP com mídia');
     if (!/\r\nm=application /.test(sdp)) fail('protocol', 'SDP sem canal de dados');
     if ((sdp.match(/\r\nm=/g) || []).length !== 1) fail('protocol', 'SDP com mais de uma seção');
-    return sanitizeSdp(sdp);
+    const clean = sanitizeSdp(sdp);
+    if (!/\r\nm=application /.test(clean)) fail('protocol', 'SDP sem canal de dados depois da limpeza');
+    return clean;
   }
 
   /* ---------- código do convite ---------- */
@@ -196,7 +206,7 @@
     } catch (e) { try { x.pc.close(); } catch (y) { /* nada */ } throw e instanceof NetError ? e : new NetError('transport', 'não deu para preparar a conexão'); }
   }
   async function makeAnswer(offerSdp) {
-    checkSdp(offerSdp);
+    offerSdp = checkSdp(offerSdp);                          // aplica sempre a versão LIMPA
     const x = newPc();
     try {
       await x.pc.setRemoteDescription({ type: 'offer', sdp: offerSdp });
@@ -206,7 +216,7 @@
     } catch (e) { try { x.pc.close(); } catch (y) { /* nada */ } throw e instanceof NetError ? e : new NetError('transport', 'convite não aceito pelo WebRTC'); }
   }
   async function applyAnswer(pc, answerSdp) {
-    checkSdp(answerSdp);
+    answerSdp = checkSdp(answerSdp);                        // aplica sempre a versão LIMPA
     if (pc.signalingState !== 'have-local-offer') fail('protocol', 'resposta fora de hora');
     try { await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp }); }
     catch (e) { throw new NetError('transport', 'resposta não aceita pelo WebRTC'); }
