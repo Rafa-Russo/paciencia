@@ -947,7 +947,7 @@ function spUpdateHud() {
 function spLabels() {
   spBoard.insertAdjacentHTML('beforeend', `<div class="splbl" style="top:6px">ROBÔ</div><div class="splbl" style="bottom:4px">VOCÊ</div>`);
 }
-function startSpeed(seedIn) {
+function startSpeed(seedIn, o = {}) {
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch && cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
   S = null; lsSet('pac2.save', '');
@@ -958,20 +958,47 @@ function startSpeed(seedIn) {
   $('#gname').textContent = 'Speed\u00a0· ' + SPEED_NAME[level];
   $('#movesLbl').textContent = 'RESTAM'; $('#undo').disabled = true; $('#finish').classList.remove('on');
   spLabels(); spLayout(); spRender(false);
-  spLast = performance.now(); clearInterval(spTimer);
+  SPD.started = false;
+  if (o.skipIntro) { spBegin(); return; }
+  spBoard.insertAdjacentHTML('beforeend', `<div id="spIntro"><div><h3>Speed · ${SPEED_NAME[level]}</h3><p>Jogue uma carta um acima ou um abaixo do topo das pilhas do meio. Zere suas cartas antes do robô.</p><button class="btn" id="spGo">Começar</button></div></div>`);
+  $('#spGo').onclick = () => {
+    const box = $('#spIntro'); let n = 3;
+    const tick = () => {
+      if (!SPD || !box.isConnected) return;
+      if (n === 0) { box.remove(); spBegin(); return; }
+      box.innerHTML = `<div class="count">${n}</div>`; n--;
+      setTimeout(tick, 700);
+    };
+    tick();
+  };
+}
+function spBegin() {
+  if (!SPD) return;
+  SPD.started = true; spLast = performance.now(); clearInterval(spTimer);
   spTimer = setInterval(() => { const now = performance.now(), dt = Math.min(120, now - spLast); spLast = now; spStep(dt); }, 40);
-  toast('Valendo! Jogue uma carta um acima ou um abaixo do topo.', 2600);
 }
 function spPaused() { return !!document.querySelector('.ov.on:not(#win)') || document.hidden; }
 function spStep(dt) {
-  if (!SPD || SPD.over || spPaused()) return;
+  if (!SPD || SPD.over || !SPD.started || spPaused()) return;
   SPD.m.step(dt); spUpdateHud();
 }
 function spOnEvent(e) {
   if (!SPD) return;
-  if (e.type === 'stuck') toast('Sem jogadas. Virando uma carta de cada…', 1000);
+  if (e.type === 'stuck') { spStuckUi(true); if (!e.ready[0]) toast('Sem jogadas! Toque no seu monte para virar.', 3200); }
+  if (e.type === 'ready') { spReadyUi(); return; }
+  if (e.type === 'flip') spStuckUi(false);
   if (e.type === 'over') { SPD.over = true; clearInterval(spTimer); spTimer = null; spRender(false); setTimeout(spShowEnd, 650); return; }
   spSel = null; spRender(false);
+}
+function spStuckUi(on) {
+  const d0 = spEls.get('d0'), d1 = spEls.get('d1');
+  if (d0) d0.classList.toggle('hint', on && SPD.m.s.draw[0].length > 0);
+  if (!on) { [d0, d1].forEach(d => d && d.classList.remove('ready')); }
+}
+function spReadyUi() {
+  const m = SPD.m, d0 = spEls.get('d0'), d1 = spEls.get('d1');
+  if (d0) { d0.classList.toggle('ready', m.ready[0] && m.s.draw[0].length > 0); if (m.ready[0]) d0.classList.remove('hint'); }
+  if (d1) d1.classList.toggle('ready', m.ready[1] && m.s.draw[1].length > 0);
 }
 function spShowEnd() {
   if (!SPD) return;
@@ -1009,7 +1036,13 @@ function spPileAt(x, y) {
   return bd < spGeo.cw * 1.3 ? best : null;
 }
 spBoard.addEventListener('pointerdown', e => {
-  if (!SPD || SPD.over || spPaused() || e.button > 0) return;
+  if (!SPD || SPD.over || !SPD.started || spPaused() || e.button > 0) return;
+  const pile = e.target.closest('.card.dp');
+  if (pile) {
+    if (pile.dataset.n === undefined || spEls.get('d0') !== pile) return;
+    if (!SPD.m.stuck) { pile.classList.add('nope'); setTimeout(() => pile.classList.remove('nope'), 300); toast('Ainda há jogadas. Vire só quando ninguém puder jogar.', 2000); return; }
+    SPD.m.humanFlip(); return;
+  }
   const el = e.target.closest('.card.mine');
   const br = spBoard.getBoundingClientRect();
   if (!el) {

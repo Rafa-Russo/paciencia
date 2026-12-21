@@ -118,6 +118,14 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #speedBoard .card.dp::before{content:attr(data-n);position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:calc(var(--cw)*.4);color:#fff;text-shadow:0 1px 4px rgba(0,0,0,.7)}
 #speedBoard .card.bot{cursor:default}
 #speedBoard .splbl{position:absolute;left:10px;font-size:11px;letter-spacing:.12em;color:var(--ink2);font-weight:700}
+#speedBoard .card.dp.ready{outline:3px solid #5bd68a;outline-offset:-2px}
+#spIntro{position:absolute;inset:0;z-index:600;display:grid;place-items:center;background:rgba(0,0,0,.45);text-align:center;padding:24px}
+#spIntro>div{background:var(--bar);color:var(--ink);border-radius:18px;padding:22px 20px;max-width:300px;box-shadow:0 10px 30px rgba(0,0,0,.45)}
+#spIntro h3{margin:0 0 8px;font-size:20px}
+#spIntro p{margin:0 0 16px;color:var(--ink2);font-size:14px;line-height:1.4}
+#spIntro .btn{width:100%;background:var(--ink);color:var(--bar);font-weight:700}
+#spIntro .count{font-size:84px;font-weight:800;line-height:1;padding:10px 40px;animation:pop .7s ease-out}
+@keyframes pop{0%{transform:scale(1.5);opacity:0}30%{opacity:1}100%{transform:scale(.9)}}
 @keyframes nope{25%{margin-left:-5px}75%{margin-left:5px}}
 .nochip .card.art .idx{display:none}
 

@@ -286,7 +286,13 @@ P.showDead();
   document.querySelector('#new').click();await wait(30);
   ok('speed: aparece na lista de jogos',[...document.querySelectorAll('#newList .opt')].some(b=>b.dataset.id==='sp'));
   document.querySelector('#sheetNew').classList.remove('on');
-  P.prefs.tier='any';P.startSpeed(5);await wait(400);
+  P.prefs.tier='any';P.startSpeed(5);await wait(100);
+  ok('speed: mostra o prompt de início e não começa sozinho',!!document.querySelector('#spIntro #spGo')&&!P.SPD.started);
+  for(let i=0;i<20;i++)P.spStep(100);
+  ok('speed: parado antes de começar (relógio em 0)',P.SPD.m.clock===0);
+  document.querySelector('#spGo').click();await wait(2500);
+  ok('speed: contagem 3-2-1 e depois começa',!document.querySelector('#spIntro')&&P.SPD.started);
+  P.startSpeed(5,{skipIntro:true});await wait(300);
   ok('speed: tela montada (10 cartas de mão + 2 piles de compra + centro)',document.querySelectorAll('#speedBoard .card.mine').length===5&&document.querySelectorAll('#speedBoard .card.bot').length===5&&document.querySelectorAll('#speedBoard .card.dp').length===2&&document.querySelector('#board').classList.contains('speedmode')&&P.S===null);
   ok('speed: HUD mostra nome e cartas',/Speed/.test(document.querySelector('#gname').textContent)&&document.querySelector('#moves').textContent==='25 × 25'&&document.querySelector('#movesLbl').textContent==='RESTAM');
   // jogar de verdade pela interface
@@ -296,6 +302,20 @@ P.showDead();
   // robô joga sozinho com o tempo
   const b0=P.SPD.m.s.plays[1];for(let i=0;i<900&&P.SPD.m.s.plays[1]===b0&&!P.SPD.m.s.over;i++){const h=E.legal(P.SPD.m.s,0)[0];if(h&&i%7===0)P.spTry(h.slot,h.pile);P.spStep(100);}
   ok('speed: robô joga com o passar do tempo',P.SPD.m.s.plays[1]>b0||P.SPD.m.s.over,JSON.stringify({b0,p:P.SPD.m.s.plays,clock:P.SPD.m.clock,ov:[...document.querySelectorAll('.ov.on')].map(x=>x.id),hid:document.hidden,botAt:P.SPD.m.botAt,stuckAt:P.SPD.m.stuckAt,bl:E.legal(P.SPD.m.s,1).length,hl:E.legal(P.SPD.m.s,0).length}));
+  // travamento: o usuário precisa tocar no monte
+  {
+    const T=window.SpeedEngine;P.startSpeed(9,{skipIntro:true});await wait(100);
+    let g=0;while(!P.SPD.m.stuck&&g++<4000){const h=T.legal(P.SPD.m.s,0)[0];if(h&&g%5===0)P.spTry(h.slot,h.pile);P.spStep(100);}
+    ok('speed: travou e pede o toque no monte',P.SPD.m.stuck&&document.querySelector('#speedBoard .dp.hint')!==null);
+    const c0=P.SPD.m.s.draw[0].length;
+    for(let i=0;i<60;i++)P.spStep(100);
+    ok('speed: sem o toque do usuário, não vira sozinho',P.SPD.m.s.draw[0].length===c0&&P.SPD.m.ready[1]);
+    const tapPile=()=>{const el=document.querySelector('#speedBoard .dp');const r=el.getBoundingClientRect();return el;};
+    document.querySelector('#speedBoard').dispatchEvent(new Event('x'));
+    const d0=[...document.querySelectorAll('#speedBoard .dp')].find(e=>e.style.transform&&+/translate3d\(([-\d.]+)px/.exec(e.style.transform)[1]>100)||document.querySelectorAll('#speedBoard .dp')[0];
+    d0.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));
+    ok('speed: toque no monte vira as cartas dos dois',P.SPD.m.s.draw[0].length===c0-1&&P.SPD.m.s.draw[1].length>=0&&!P.SPD.m.stuck);
+  }
   // joga até o fim com um humano automático
   let guard=0;
   while(!P.SPD.over&&guard++<6000){

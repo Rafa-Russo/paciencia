@@ -3,7 +3,8 @@
    Cada jogador tem 5 cartas na mão (viradas) e uma pilha de compra de 20. No meio, duas pilhas.
    Vale jogar uma carta de valor um acima ou um abaixo do topo (A liga com 2 e com K).
    A mão é completada da pilha de compra a cada jogada. Quem zerar mão e compra primeiro vence.
-   Sem jogadas para os dois: cada um vira uma carta da própria compra no meio (você na esquerda, o robô na direita). */
+   Sem jogadas para os dois: cada um precisa tocar no próprio monte. Quando os dois estão prontos, cada um vira uma carta da compra no meio
+   (você na esquerda, o robô na direita). */
 (function (root) {
   'use strict';
   const HAND = 5, DRAW = 20;
@@ -56,7 +57,6 @@
 
   /** Dificuldade do robô: tempo de reação em ms (sorteado entre lo e hi) a cada jogada. */
   const LEVELS = { facil: { lo: 2300, hi: 4000 }, normal: { lo: 1300, hi: 2300 }, dificil: { lo: 750, hi: 1350 } };
-  const STUCK_MS = 900;
 
   /** Uma partida em tempo (ms) controlado por step(dt): serve para o jogo e para simular. */
   function Match(seed, level, opts) {
@@ -64,7 +64,7 @@
     this.s = deal(seed); this.clock = 0;
     this.cfg = typeof level === 'string' ? LEVELS[level] : level;
     this.rng = mulberry((seed ^ 0x9e3779b9) >>> 0);
-    this.botAt = null; this.stuckAt = null;
+    this.botAt = null; this.stuck = false; this.ready = [false, false]; this.readyAt = [null, null];
     this.sim = opts.human || null; this.simAt = null;   // "humano" automático, só para simulação
     this.on = opts.on || (() => {});
   }
@@ -86,20 +86,35 @@
     if (!ms.length) return null;
     return ms[Math.floor(this.rng() * ms.length)];
   };
+  /** Toque no próprio monte: só vale quando os dois estão sem jogadas. */
+  Match.prototype.humanFlip = function () {
+    if (!this.stuck || this.s.over || this.ready[0]) return false;
+    this.ready[0] = true; this.on({ type: 'ready', who: 0, state: this.s });
+    this.tryFlip(); return true;
+  };
+  Match.prototype.tryFlip = function () {
+    if (!this.ready[0] || !this.ready[1]) return;
+    this.stuck = false; this.ready = [false, false]; this.readyAt = [null, null]; this.botAt = null; this.simAt = null;
+    this.s = flip(this.s);
+    this.on({ type: 'flip', state: this.s });
+    if (this.s.over) this.on({ type: 'over', state: this.s });
+  };
   Match.prototype.step = function (dt) {
     if (this.s.over) return;
     this.clock += dt;
     if (stuck(this.s)) {
-      if (this.stuckAt === null) { this.stuckAt = this.clock + STUCK_MS; this.on({ type: 'stuck', state: this.s }); }
-      if (this.clock >= this.stuckAt) {
-        this.stuckAt = null; this.botAt = null; this.simAt = null;
-        this.s = flip(this.s);
-        this.on({ type: 'flip', state: this.s });
-        if (this.s.over) this.on({ type: 'over', state: this.s });
+      if (!this.stuck) {   // acabou de travar: quem não tem monte já está pronto; o robô "toca" depois de um tempo
+        this.stuck = true;
+        this.ready = [!this.s.draw[0].length, !this.s.draw[1].length];
+        this.readyAt = [this.sim ? this.clock + this.rand(this.sim.lo, this.sim.hi) * 0.6 : null, this.clock + this.rand(this.cfg.lo, this.cfg.hi) * 0.4];
+        this.on({ type: 'stuck', state: this.s, ready: this.ready.slice() });
       }
+      if (!this.ready[1] && this.clock >= this.readyAt[1]) { this.ready[1] = true; this.on({ type: 'ready', who: 1, state: this.s }); }
+      if (this.sim && !this.ready[0] && this.clock >= this.readyAt[0]) { this.ready[0] = true; this.on({ type: 'ready', who: 0, state: this.s }); }
+      this.tryFlip();
       return;
     }
-    this.stuckAt = null;
+    this.stuck = false;
     // robô
     if (!legal(this.s, 1).length) this.botAt = null;
     else {
@@ -124,6 +139,6 @@
     return { winner: m.s.over ? m.s.over.winner : -1, ms: m.clock, why: m.s.over && m.s.over.why, left: [left(m.s, 0), left(m.s, 1)] };
   }
 
-  root.SpeedEngine = { deal, legal, play, stuck, flip, near, left, top, Match, simulate, LEVELS, STUCK_MS, HAND, DRAW, mulberry };
+  root.SpeedEngine = { deal, legal, play, stuck, flip, near, left, top, Match, simulate, LEVELS, HAND, DRAW, mulberry };
   if (typeof module !== 'undefined') module.exports = root.SpeedEngine;
 })(typeof window !== 'undefined' ? window : globalThis);
