@@ -15,9 +15,23 @@
     let a = (seed >>> 0) || 1;
     return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   }
-  function deal(seed) {
-    const rng = mulberry(seed), deck = Array.from({ length: 52 }, (_, i) => i);
-    for (let i = 51; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+  /** true se `d` é exatamente uma permutação de 0..51 (baralho vindo de fora, como no jogo em rede). */
+  function isDeck(d) {
+    if (!Array.isArray(d) || d.length !== 52) return false;
+    const seen = new Uint8Array(52);
+    for (const c of d) { if (!Number.isInteger(c) || c < 0 || c > 51 || seen[c]) return false; seen[c] = 1; }
+    return true;
+  }
+  /** Distribui a partir de uma semente (contra o robô) ou de um baralho já embaralhado (em rede). */
+  function deal(seed, given) {
+    let deck;
+    if (given !== undefined) {
+      if (!isDeck(given)) throw new TypeError('baralho inválido');
+      deck = given.slice();
+    } else {
+      const rng = mulberry(seed); deck = Array.from({ length: 52 }, (_, i) => i);
+      for (let i = 51; i > 0; i--) { const j = Math.floor(rng() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; }
+    }
     let k = 0; const take = n => deck.slice(k, k += n);
     const hand = [take(HAND), take(HAND)], draw = [take(DRAW), take(DRAW)], center = [[deck[k++]], [deck[k++]]];
     return { hand, draw, center, over: null, plays: [0, 0] };
@@ -139,6 +153,6 @@
     return { winner: m.s.over ? m.s.over.winner : -1, ms: m.clock, why: m.s.over && m.s.over.why, left: [left(m.s, 0), left(m.s, 1)] };
   }
 
-  root.SpeedEngine = { deal, legal, play, stuck, flip, near, left, top, Match, simulate, LEVELS, HAND, DRAW, mulberry };
+  root.SpeedEngine = { deal, isDeck, clone, legal, play, stuck, flip, near, left, top, Match, simulate, LEVELS, HAND, DRAW, mulberry };
   if (typeof module !== 'undefined') module.exports = root.SpeedEngine;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -194,6 +194,22 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #fx .card{box-shadow:none}
 #finish{position:absolute;left:50%;bottom:16px;transform:translateX(-50%);display:none;z-index:2000;padding:0 26px;height:48px;border-radius:24px;font-size:16px;font-weight:700;border:0;background:var(--ink);color:var(--bar);box-shadow:0 4px 14px rgba(0,0,0,.4)}
 #finish.on{display:block}
+/* multiplayer */
+#sheetMp .panel{min-height:46vh}
+#mpBody p{margin:4px 0 12px;color:var(--ink2);font-size:14px;line-height:1.45}
+#mpBody .code{display:block;box-sizing:border-box;width:100%;height:88px;font:12px/1.35 ui-monospace,Menlo,monospace;background:var(--btn);color:var(--ink);border:2px solid transparent;border-radius:12px;padding:10px;resize:none;word-break:break-all}
+#mpBody .code:focus,#mpBody input:focus{outline:none;border-color:var(--ink)}
+#mpBody input{box-sizing:border-box;width:100%;height:46px;border-radius:12px;border:2px solid transparent;background:var(--btn);color:var(--ink);font:inherit;font-size:16px;padding:0 12px}
+#mpBody .row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0 4px}
+#mpBody .btn.main{background:var(--ink);color:var(--bar);width:100%;margin-top:8px}
+#mpBody .wait{display:flex;align-items:center;gap:12px;margin:14px 0;font-weight:600}
+#mpBody .wait i{flex:none;width:18px;height:18px;border-radius:50%;border:3px solid var(--btn);border-top-color:var(--ink);animation:spin .8s linear infinite}
+#mpBody .sas{display:flex;justify-content:center;gap:14px;font-size:46px;line-height:1;margin:16px 0 18px}
+#mpBody .opt[disabled]{opacity:.45;cursor:default}
+#mpBody .step{font-weight:700;margin:14px 0 6px}
+#mpBody .note{font-size:12px;color:var(--ink2);margin-top:14px;line-height:1.4}
+#winLeave{display:none;width:100%;margin-top:8px}
+#win.net #winLeave{display:block}
 </style>
 </head>
 <body>
@@ -264,6 +280,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
     </div>
   </div>
 </div>
+<div class="ov" id="sheetMp">
+  <div class="panel">
+    <h2 id="mpTitle">Speed a dois</h2>
+    <div id="mpBody"></div>
+    <button class="btn" id="mpCancel" style="width:100%;margin-top:12px">Cancelar</button>
+  </div>
+</div>
 <div class="ov" id="modal">
   <div class="panel">
     <p id="modalText"></p>
@@ -275,6 +298,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
     <h2>Você venceu!</h2>
     <p id="winStats"></p>
     <button class="btn" id="winNew" style="width:100%;background:var(--ink);color:var(--bar)">Novo jogo</button>
+    <button class="btn" id="winLeave">Sair</button>
   </div>
 </div>
 <div id="fx"></div>
@@ -282,6 +306,13 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 <script src="version.js"></script>
 <script src="vendor/toranpu.js"></script>
 <script src="speed.js"></script>
+<script src="net/core.js"></script>
+<script src="net/secure.js"></script>
+<script src="net/session.js"></script>
+<script src="net/speed-net.js"></script>
+<script src="net/rtc.js"></script>
+<script src="net/nearby.js"></script>
+<script src="net/mp.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

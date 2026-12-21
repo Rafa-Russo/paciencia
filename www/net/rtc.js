@@ -1,0 +1,181 @@
+/* Transporte "longe": WebRTC direto entre os dois celulares, com o convite trocado pelo WhatsApp (copiar e colar).
+   Nenhum servidor nosso. Servidores STUN públicos só respondem a cada celular qual é o próprio endereço público;
+   não veem nem repassam nada da partida. Sem relay (TURN): se a rede não deixa conexão direta, o app avisa.
+
+   Convite (anfitrião -> convidado):  "PAC1." + base64url( 01 01 | id(16) | psk(32) | SHA256(eR)(32) | SDP comprimido )
+   Resposta (convidado -> anfitrião): "PAC1." + base64url( 01 02 | id(16) | SDP comprimido )
+   O psk e a chave do anfitrião amarram o pareamento a quem recebeu o convite (ver secure.js).
+   A resposta não leva segredo: quem a forjar ainda precisa passar pelo pareamento com psk e pelos emojis. */
+(function (root) {
+  'use strict';
+  const C = root.PacNetCore || (typeof require !== 'undefined' ? require('./core.js') : null);
+  const { NetError, fail, concat, b64u, unb64u, isBytes } = C;
+
+  const ICE = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+  const KIND = { offer: 1, answer: 2 };
+  const MAX_CODE = 6000;          // caracteres do código colado
+  const MAX_SDP = 8000;           // SDP descomprimido
+  const MAX_DC_BUFFER = 256 * 1024;
+  const MAX_FRAME = 4096;
+  const GATHER_MS = 5000;
+  const OPEN_MS = 30000;
+
+  /* ---------- compressão com limite (bomba de descompressão não passa) ---------- */
+  async function deflate(bytes) {
+    if (typeof root.CompressionStream === 'undefined') fail('unsupported', 'compressão indisponível');
+    const s = new Blob([bytes]).stream().pipeThrough(new root.CompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  async function inflate(bytes, max) {
+    if (typeof root.DecompressionStream === 'undefined') fail('unsupported', 'descompressão indisponível');
+    const reader = new Blob([bytes]).stream().pipeThrough(new root.DecompressionStream('deflate-raw')).getReader();
+    const parts = []; let n = 0;
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        n += value.length;
+        if (n > max) { reader.cancel().catch(() => {}); fail('protocol', 'convite grande demais'); }
+        parts.push(value);
+      }
+    } catch (e) { if (e instanceof NetError) throw e; throw new NetError('protocol', 'convite corrompido'); }
+    return concat(...parts);
+  }
+
+  /** SDP aceitável: ASCII imprimível com CRLF, começa com v=0, tem impressão digital DTLS, nada de mídia. */
+  function checkSdp(sdp) {
+    if (typeof sdp !== 'string' || sdp.length < 20 || sdp.length > MAX_SDP) fail('protocol', 'SDP com tamanho inválido');
+    if (!sdp.startsWith('v=0\r\n')) fail('protocol', 'SDP sem v=0');
+    if (/[^\x20-\x7e\r\n]/.test(sdp)) fail('protocol', 'SDP com caractere inválido');
+    if (!/\r\na=fingerprint:sha-256 [0-9A-F:]{95}\r\n/.test(sdp)) fail('protocol', 'SDP sem impressão digital');
+    if (/\r\nm=(audio|video)/.test(sdp)) fail('protocol', 'SDP com mídia');
+    if (!/\r\nm=application /.test(sdp)) fail('protocol', 'SDP sem canal de dados');
+    return sdp;
+  }
+
+  /* ---------- código do convite ---------- */
+  async function encodeCode(o) {
+    const sdp = C.utf8(checkSdp(o.sdp));
+    const z = await deflate(sdp);
+    let head;
+    if (o.kind === 'offer') {
+      if (!isBytes(o.id) || o.id.length !== 16 || !isBytes(o.psk) || o.psk.length !== 32 || !isBytes(o.hR) || o.hR.length !== 32) fail('protocol', 'convite incompleto');
+      head = concat(new Uint8Array([1, KIND.offer]), o.id, o.psk, o.hR);
+    } else if (o.kind === 'answer') {
+      if (!isBytes(o.id) || o.id.length !== 16) fail('protocol', 'resposta incompleta');
+      head = concat(new Uint8Array([1, KIND.answer]), o.id);
+    } else fail('protocol', 'tipo de código');
+    return 'PAC1.' + b64u(concat(head, z));
+  }
+  /** Acha o código num texto colado (pode vir com a mensagem do WhatsApp em volta) e decodifica com todas as checagens. */
+  async function decodeCode(text, expectKind) {
+    if (typeof text !== 'string' || text.length > MAX_CODE + 2000) fail('protocol', 'texto grande demais');
+    const all = text.match(/PAC1\.[A-Za-z0-9_-]+/g) || [];
+    if (all.length !== 1) fail('protocol', all.length ? 'mais de um código no texto' : 'nenhum código no texto');
+    const s = all[0].slice(5);
+    if (s.length > MAX_CODE) fail('protocol', 'código grande demais');
+    const b = unb64u(s, MAX_CODE);
+    if (b.length < 2 || b[0] !== 1) fail('version', 'código de outra versão do app');
+    const kind = b[1] === KIND.offer ? 'offer' : b[1] === KIND.answer ? 'answer' : null;
+    if (!kind) fail('protocol', 'tipo de código desconhecido');
+    if (expectKind && kind !== expectKind) fail('protocol', kind === 'offer' ? 'isso é um convite, não uma resposta' : 'isso é uma resposta, não um convite');
+    let o = 2;
+    const take = n => { if (o + n > b.length) fail('protocol', 'código cortado'); const r = b.slice(o, o + n); o += n; return r; };
+    const out = { kind, id: take(16) };
+    if (kind === 'offer') { out.psk = take(32); out.hR = take(32); }
+    const rest = b.slice(o);
+    if (rest.length < 8) fail('protocol', 'código cortado');
+    out.sdp = checkSdp(C.fromUtf8(await inflate(rest, MAX_SDP)));
+    return out;
+  }
+
+  /* ---------- WebRTC ---------- */
+  function rtcAvailable() { return typeof root.RTCPeerConnection === 'function'; }
+  function newPc() {
+    if (!rtcAvailable()) fail('unsupported', 'WebRTC indisponível');
+    const pc = new root.RTCPeerConnection({ iceServers: ICE, iceCandidatePoolSize: 0, bundlePolicy: 'max-bundle', rtcpMuxPolicy: 'require' });
+    // canal pré-combinado (id 0): o outro lado não consegue abrir canais extras que a gente aceitaria
+    const dc = pc.createDataChannel('pac', { negotiated: true, id: 0, ordered: true });
+    pc.ondatachannel = e => { try { e.channel.close(); } catch (x) { /* nada */ } };
+    return { pc, dc };
+  }
+  /** Espera juntar os candidatos (endereços) ou o tempo acabar; devolve o SDP final. */
+  function gathered(pc, ms) {
+    return new Promise((resolve) => {
+      if (pc.iceGatheringState === 'complete') return resolve();
+      const t = setTimeout(done, ms || GATHER_MS);
+      function done() { clearTimeout(t); pc.removeEventListener('icegatheringstatechange', chk); resolve(); }
+      function chk() { if (pc.iceGatheringState === 'complete') done(); }
+      pc.addEventListener('icegatheringstatechange', chk);
+    }).then(() => {
+      const d = pc.localDescription;
+      if (!d || !d.sdp) fail('transport', 'sem descrição local');
+      return d.sdp;
+    });
+  }
+  async function makeOffer() {
+    const x = newPc();
+    try {
+      await x.pc.setLocalDescription(await x.pc.createOffer());
+      x.sdp = checkSdp(await gathered(x.pc));
+      return x;
+    } catch (e) { try { x.pc.close(); } catch (y) { /* nada */ } throw e instanceof NetError ? e : new NetError('transport', 'não deu para preparar a conexão'); }
+  }
+  async function makeAnswer(offerSdp) {
+    checkSdp(offerSdp);
+    const x = newPc();
+    try {
+      await x.pc.setRemoteDescription({ type: 'offer', sdp: offerSdp });
+      await x.pc.setLocalDescription(await x.pc.createAnswer());
+      x.sdp = checkSdp(await gathered(x.pc));
+      return x;
+    } catch (e) { try { x.pc.close(); } catch (y) { /* nada */ } throw e instanceof NetError ? e : new NetError('transport', 'convite não aceito pelo WebRTC'); }
+  }
+  async function applyAnswer(pc, answerSdp) {
+    checkSdp(answerSdp);
+    if (pc.signalingState !== 'have-local-offer') fail('protocol', 'resposta fora de hora');
+    try { await pc.setRemoteDescription({ type: 'answer', sdp: answerSdp }); }
+    catch (e) { throw new NetError('transport', 'resposta não aceita pelo WebRTC'); }
+  }
+  /** Promessa que resolve quando o canal abre (ou falha por tempo / conexão recusada). */
+  function opened(pc, dc, ms) {
+    return new Promise((resolve, reject) => {
+      if (dc.readyState === 'open') return resolve();
+      const t = setTimeout(() => { cleanup(); reject(new NetError('timeout', 'conexão direta não abriu')); }, ms || OPEN_MS);
+      const onOpen = () => { cleanup(); resolve(); };
+      const onState = () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') { cleanup(); reject(new NetError('transport', 'a rede não permitiu conexão direta')); } };
+      function cleanup() { clearTimeout(t); dc.removeEventListener('open', onOpen); pc.removeEventListener('connectionstatechange', onState); }
+      dc.addEventListener('open', onOpen); pc.addEventListener('connectionstatechange', onState);
+    });
+  }
+  /** Transforma o canal aberto no "link" que a sessão usa. */
+  function link(pc, dc) {
+    const L = { onmessage: null, onclose: null };
+    let closed = false;
+    dc.binaryType = 'arraybuffer';
+    const down = () => {
+      if (closed) return; closed = true;
+      try { dc.close(); } catch (e) { /* nada */ }
+      try { pc.close(); } catch (e) { /* nada */ }
+      const f = L.onclose; L.onclose = null; L.onmessage = null;
+      if (f) f();
+    };
+    dc.onmessage = e => {
+      if (closed) return;
+      if (!(e.data instanceof ArrayBuffer) || e.data.byteLength === 0 || e.data.byteLength > MAX_FRAME) { down(); return; }
+      if (L.onmessage) L.onmessage(new Uint8Array(e.data));
+    };
+    dc.onclose = down; dc.onerror = down;
+    pc.addEventListener('connectionstatechange', () => { if (pc.connectionState === 'failed' || pc.connectionState === 'closed') down(); });
+    L.send = bytes => {
+      if (closed || dc.readyState !== 'open') throw new NetError('transport', 'canal fechado');
+      if (dc.bufferedAmount > MAX_DC_BUFFER) throw new NetError('transport', 'canal entupido');
+      dc.send(bytes);
+    };
+    L.close = down;
+    return L;
+  }
+
+  root.PacRTC = Object.freeze({ encodeCode, decodeCode, checkSdp, makeOffer, makeAnswer, applyAnswer, opened, link, rtcAvailable, deflate, inflate, ICE, LIMITS: { MAX_CODE, MAX_SDP, MAX_FRAME } });
+  if (typeof module !== 'undefined') module.exports = root.PacRTC;
+})(typeof window !== 'undefined' ? window : globalThis);

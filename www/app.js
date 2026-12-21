@@ -436,9 +436,9 @@ function syncPause() {
 }
 /** Fecha o que estiver por cima (confirmação, depois menus, depois o resultado). Devolve se fechou algo. */
 function closeTop() {
-  for (const id of ['modal', 'sheetDead', 'sheetCfg', 'sheetNew', 'win']) {
+  for (const id of ['modal', 'sheetMp', 'sheetDead', 'sheetCfg', 'sheetNew', 'win']) {
     const el = $('#' + id);
-    if (el.classList.contains('on')) { el.classList.remove('on'); if (id === 'win') clearFx(); return true; }
+    if (el.classList.contains('on')) { if (id === 'sheetMp') { closeMp(); return true; } el.classList.remove('on'); if (id === 'win') clearFx(); return true; }
   }
   return false;
 }
@@ -879,9 +879,9 @@ function buildNewUi() {
     tr.appendChild(b);
   });
   const list = $('#newList'); list.innerHTML = '';
-  [...VARIANTS, SPEED_V].forEach(v => {
+  [...VARIANTS, SPEED_V, SPEED_MP_V].forEach(v => {
     const b = document.createElement('button'); b.className = 'opt'; b.dataset.id = v.id;
-    b.innerHTML = `${gameIcon(v)}<span style="flex:1;margin-left:14px"><b>${v.title}</b><small>${v.sub}</small></span>${(v.id === 'sp' ? !!SPD : S && S.variant === v.id) ? '<i>Atual</i>' : ''}`;
+    b.innerHTML = `${gameIcon(v)}<span style="flex:1;margin-left:14px"><b>${v.title}</b><small>${v.sub}</small></span>${(v.id === 'sp' ? !!SPD && !SPD.net : v.id === 'spmp' ? !!(SPD && SPD.net) : S && S.variant === v.id) ? '<i>Atual</i>' : ''}`;
     b.onclick = () => requestNew(v.id);
     list.appendChild(b);
   });
@@ -900,6 +900,11 @@ let SPD = null, spTimer = null, spLast = 0, spEls = new Map(), spSel = null, spG
 const spBoard = $('#speedBoard');
 const speedActive = () => !!SPD;
 function stopSpeed() {
+  if (SPD && SPD.net && SPD.mp) {   // partida em rede: avisa o outro e fecha a conexão
+    const m = SPD.mp; SPD.mp = null; if (MPX === m) MPX = null;
+    m.leave();
+  }
+  $('#win').classList.remove('net'); $('#winNew').disabled = false;
   clearInterval(spTimer); spTimer = null; SPD = null; spSel = null; spEndDrags();
   spEls.forEach(e => e.remove()); spEls.clear(); spBoard.innerHTML = '';
   board.classList.remove('speedmode');
@@ -934,7 +939,7 @@ function spPut(key, mk, x, y, z, from, cls) {
   return el;
 }
 function spRender(instant) {
-  if (!SPD) return;
+  if (!SPD || !SPD.m.s) return;
   const s = SPD.m.s; spLayout();
   const want = new Set();
   const card = (key, n, x, y, z, from, cls) => { want.add(key); const el = spPut(key, () => { const e = buildCardEl(n); return e; }, x, y, z, from, cls); };
@@ -959,7 +964,7 @@ function spRender(instant) {
     el.classList.toggle('ready', m.stuck && m.ready[who] && n > 0);
     const lk = 'l' + who; want.add(lk);
     const lb = spPut(lk, () => { const e = document.createElement('div'); e.className = 'pilelbl'; return e; }, q.x, q.y + spGeo.ch + 3, 4, null, null);
-    lb.textContent = mine ? 'SEU MONTE' : 'ROBÔ'; lb.style.width = spGeo.cw + 'px';
+    lb.textContent = mine ? 'SEU MONTE' : oppLabel(); lb.style.width = spGeo.cw + 'px';
   }
   // faixa de virada: aparece sempre que ninguém tem jogada (não some com Dica nem com toques errados)
   const m = SPD.m, fk = 'flip';
@@ -968,7 +973,11 @@ function spRender(instant) {
     const wait = m.ready[0] || !s.draw[0].length;
     const fb = spPut(fk, () => { const e = document.createElement('button'); e.id = 'spFlip'; return e; }, 0, spGeo.yMid - 52, 30, null, { waiting: wait });
     fb.style.width = spGeo.W + 'px';
-    fb.innerHTML = wait ? '<span>Esperando o robô virar…</span>' : '<span>Ninguém tem jogada · <b>Toque para virar</b></span>';
+    // nome do outro jogador vem de fora: só textContent
+    const sp = document.createElement('span');
+    if (wait) sp.textContent = `Esperando ${oppName()} virar…`;
+    else { sp.append('Ninguém tem jogada · '); const bb = document.createElement('b'); bb.textContent = 'Toque para virar'; sp.append(bb); }
+    fb.replaceChildren(sp);
   }
   spEls.forEach((el, key) => { if (!want.has(key)) { el.remove(); spEls.delete(key); } });
   if (instant) { spEls.forEach(el => { el.style.transition = 'none'; }); void spBoard.offsetWidth; spEls.forEach(el => { el.style.transition = ''; }); }
@@ -976,14 +985,20 @@ function spRender(instant) {
 }
 let spHud = '';
 function spUpdateHud() {
-  if (!SPD) return;
+  if (!SPD || !SPD.m.s) return;
   const s = SPD.m.s, t = fmt(Math.floor(SPD.m.clock / 1000)), r = SE.left(s, 0) + ' × ' + SE.left(s, 1);
   if (t + r === spHud) return;          // roda 25 vezes por segundo: só mexe no DOM quando muda
   spHud = t + r; $('#time').textContent = t; $('#moves').textContent = r;
 }
 function spLabels() {
-  spBoard.insertAdjacentHTML('beforeend', `<div class="splbl" style="top:6px">ROBÔ</div><div class="splbl" style="bottom:4px">VOCÊ</div>`);
+  const a = document.createElement('div'), b = document.createElement('div');
+  a.className = b.className = 'splbl'; a.style.top = '6px'; b.style.bottom = '4px';
+  a.textContent = SPD && SPD.net ? SPD.opp.toUpperCase() : 'ROBÔ'; b.textContent = 'VOCÊ';
+  spBoard.append(a, b);
 }
+/** "o robô" ou o nome do outro jogador (texto vindo de fora: usar só com textContent). */
+const oppName = () => (SPD && SPD.net ? SPD.opp : 'o robô');
+const oppLabel = () => (SPD && SPD.net ? [...SPD.opp.toUpperCase()].slice(0, 10).join('') : 'ROBÔ');
 function startSpeed(seedIn, o = {}) {
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch && cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
@@ -997,7 +1012,8 @@ function startSpeed(seedIn, o = {}) {
   spLabels(); spLayout(); spRender(false);
   SPD.started = false;
   if (o.skipIntro) { spBegin(); return; }
-  spBoard.insertAdjacentHTML('beforeend', `<div id="spIntro"><div><h3>Speed · ${SPEED_NAME[level]}</h3><p>Jogue uma carta um acima ou um abaixo do topo das pilhas do meio. Zere suas cartas antes do robô.</p><button class="btn" id="spGo">Começar</button></div></div>`);
+  spBoard.insertAdjacentHTML('beforeend', `<div id="spIntro"><div><h3>Speed · ${SPEED_NAME[level]}</h3><p>Jogue uma carta um acima ou um abaixo do topo das pilhas do meio. Zere suas cartas antes do robô.</p><button class="btn" id="spGo">Começar</button><button class="btn" id="spMp" style="margin-top:8px;background:var(--btn);color:var(--ink)">Jogar com alguém</button></div></div>`);
+  $('#spMp').onclick = () => openMp();
   $('#spGo').onclick = e => {
     if (e.currentTarget.disabled) return;
     e.currentTarget.disabled = true;
@@ -1020,7 +1036,7 @@ function spRun() {
   spLast = performance.now(); clearInterval(spTimer);
   spTimer = setInterval(() => { const now = performance.now(), dt = Math.min(120, now - spLast); spLast = now; spStep(dt); }, 40);
 }
-function spPaused() { return !!document.querySelector('.ov.on:not(#win)') || document.hidden; }
+function spPaused() { if (SPD && SPD.net) return document.hidden; return !!document.querySelector('.ov.on:not(#win)') || document.hidden; }
 function spStep(dt) {
   if (!SPD || SPD.over || !SPD.started || spPaused()) return;
   SPD.m.step(dt); spUpdateHud();
@@ -1033,6 +1049,7 @@ function spOnEvent(e) {
 }
 function spShowEnd() {
   if (!SPD) return;
+  if (SPD.net) return spNetShowEnd();
   const s = SPD.m.s, w = s.over.winner, secs = Math.floor(SPD.m.clock / 1000);
   const l0 = SE.left(s, 0), l1 = SE.left(s, 1);
   $('#win h2').textContent = w === 0 ? 'Você venceu!' : w === 1 ? 'O robô foi mais rápido' : 'Empate';
@@ -1059,8 +1076,8 @@ function speedHint() {
   if (!ms.length) {
     const m = SPD.m;
     if (m.stuck && !m.ready[0] && SPD.m.s.draw[0].length) toast('Ninguém tem jogada: toque no seu monte para virar.', 2600);
-    else if (m.stuck) toast('Esperando o robô virar.', 2000);
-    else toast('Nenhuma carta sua serve agora. Fique de olho: o robô vai mudar o meio.', 2600);
+    else if (m.stuck) toast(`Esperando ${oppName()} virar.`, 2000);
+    else toast(`Nenhuma carta sua serve agora. Fique de olho: ${oppName()} vai mudar o meio.`, 2600);
     return;
   }
   ms.forEach(m => { const el = [...spEls.values()].find(e => e.classList.contains('mine') && +e.dataset.slot === m.slot); if (el) el.classList.add('hint'); });
@@ -1123,6 +1140,264 @@ function spPointerEnd(e, cancel) {
 window.addEventListener('pointerup', e => spPointerEnd(e, false));
 window.addEventListener('pointercancel', e => spPointerEnd(e, true));
 
+/* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
+   Tudo que vem do outro aparelho (nome, emojis) entra na tela só por textContent. */
+const SPEED_MP_V = { id: 'spmp', game: 'speed', title: 'Speed a dois', sub: 'Contra alguém · perto ou pelo WhatsApp', short: 'Speed' };
+let MPX = null, mpState = null;
+const MP_ERR = {
+  timeout: 'A conexão demorou demais.', transport: 'A conexão caiu.', 'peer-left': 'O outro jogador saiu.',
+  protocol: 'O outro aparelho mandou algo inesperado. Conexão encerrada.', crypto: 'Não foi possível conectar com segurança.',
+  cheat: 'Partida anulada: o outro aparelho fez uma jogada inválida.', desync: 'Partida anulada: os dois celulares discordaram do jogo.',
+  version: 'O outro celular está com outra versão do app.', full: 'A sala já está cheia.', unsupported: 'Este aparelho não tem suporte a este modo.',
+  'too-many': 'Tentativas demais. Comece de novo.', closed: null, user: null,
+};
+const mpMsg = code => (code in MP_ERR ? MP_ERR[code] : 'A conexão foi encerrada.');
+function mpEl(tag, props, kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'text') e.textContent = v; else if (k === 'cls') e.className = v; else if (k === 'on') e.onclick = v;
+    else if (k === 'disabled') e.disabled = !!v; else e.setAttribute(k, v);
+  }
+  for (const c of kids || []) if (c) e.append(c);
+  return e;
+}
+const mpOpt = (title, sub, on, disabled) => mpEl('button', { cls: 'opt', on, disabled }, [mpEl('span', {}, [mpEl('b', { text: title }), mpEl('small', { text: sub })])]);
+const mpWait = text => mpEl('div', { cls: 'wait' }, [mpEl('i'), mpEl('span', { text })]);
+const mpPlug = n => window.Capacitor && Capacitor.Plugins && Capacitor.Plugins[n];
+async function mpCopy(text) {
+  try { const P = mpPlug('Clipboard'); if (P) await P.write({ string: text }); else await navigator.clipboard.writeText(text); toast('Copiado.'); }
+  catch (e) { toast('Não deu para copiar. Segure o texto e copie.'); }
+}
+async function mpPaste(ta) {
+  try { const P = mpPlug('Clipboard'); const v = P ? (await P.read()).value : await navigator.clipboard.readText(); if (typeof v === 'string') ta.value = v.slice(0, 9000); }
+  catch (e) { toast('Não deu para colar. Segure a caixa e cole.'); }
+}
+async function mpShare(text) {
+  try { const P = mpPlug('Share'); if (P) await P.share({ text }); else if (navigator.share) await navigator.share({ text }); else await mpCopy(text); }
+  catch (e) { /* compartilhamento cancelado */ }
+}
+const MP_INVITE_TXT = c => `Bora jogar Speed? No Paciência, toque em Novo jogo › Speed a dois › Tenho um convite e cole esta mensagem inteira:\n\n${c}`;
+const MP_ANSWER_TXT = c => `Resposta do convite do Speed. Cole no Paciência, em "Cole aqui a resposta":\n\n${c}`;
+
+function openMp() {
+  if (SPD && SPD.net) { toast('Você já está numa partida a dois.'); return; }
+  $('#sheetNew').classList.remove('on');
+  mpShow('menu'); $('#sheetMp').classList.add('on');
+}
+function closeMp() {
+  if (MPX) { const m = MPX; MPX = null; m.leave(); }
+  mpState = null; $('#sheetMp').classList.remove('on');
+}
+function mpNew() {
+  if (MPX) { const o = MPX; MPX = null; o.leave(); }
+  const m = new PacMP.MP({ name: prefs.mpName || '', onEvent: e => { if (m === MPX) mpOnEvent(e); } });
+  MPX = m; return m;
+}
+/** Desenha uma tela do painel. Só textContent para o que vem de fora. */
+function mpShow(st, d = {}) {
+  mpState = st;
+  const b = $('#mpBody'), add = (...k) => k.forEach(x => x && b.append(x));
+  b.replaceChildren();
+  $('#mpCancel').textContent = st === 'menu' ? 'Fechar' : 'Cancelar';
+  if (st === 'menu') {
+    const name = mpEl('input', { type: 'text', maxlength: '20', placeholder: 'Jogador', autocomplete: 'off', enterkeyhint: 'done' });
+    name.value = prefs.mpName || '';
+    name.oninput = () => { prefs.mpName = name.value.slice(0, 20); savePrefs(); };
+    const near = PacNearby.available(), far = PacRTC.rtcAvailable();
+    add(mpEl('div', { cls: 'lbl', text: 'Seu nome', style: 'margin-top:0' }), name,
+      mpEl('div', { cls: 'lbl', text: 'Perto de você' }),
+      mpEl('div', { cls: 'opts' }, [
+        mpOpt('Criar sala', near ? 'O outro celular procura e entra' : 'Só no app instalado no Android', mpHostNearby, !near),
+        mpOpt('Procurar sala', near ? 'Achar uma sala aberta aqui perto' : 'Só no app instalado no Android', mpDiscover, !near)]),
+      mpEl('div', { cls: 'lbl', text: 'Longe' }),
+      mpEl('div', { cls: 'opts' }, [
+        mpOpt('Criar convite', 'Mande pelo WhatsApp e cole a resposta', mpCreateInvite, !far),
+        mpOpt('Tenho um convite', 'Cole o convite que você recebeu', () => mpShow('paste'), !far)]),
+      mpEl('div', { cls: 'note', text: 'A partida vai direto de um celular para o outro, cifrada, sem servidor. Nos dois celulares aparecem os mesmos emojis: confira antes de jogar.' }));
+  } else if (st === 'hosting') {
+    add(mpWait('Sala aberta. No outro celular: Speed a dois › Procurar sala.'),
+      mpEl('p', { text: `Quem estiver perto vê a sala com o nome “${PacNetSession.cleanName(prefs.mpName)}”.` }));
+  } else if (st === 'discovering') {
+    add(mpWait('Procurando salas por perto…'), mpEl('div', { cls: 'opts', id: 'mpRooms' }));
+    mpRooms(d.rooms || []);
+  } else if (st === 'invite') {
+    const code = mpEl('textarea', { cls: 'code', readonly: '' }); code.value = d.code;
+    const ans = mpEl('textarea', { cls: 'code', placeholder: 'Cole aqui a resposta do outro jogador' });
+    add(mpEl('div', { cls: 'step', text: '1. Mande este convite' }), code,
+      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Compartilhar', on: () => mpShare(MP_INVITE_TXT(d.code)) }), mpEl('button', { cls: 'btn', text: 'Copiar', on: () => mpCopy(MP_INVITE_TXT(d.code)) })]),
+      mpEl('div', { cls: 'step', text: '2. Cole aqui a resposta' }), ans,
+      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Colar', on: () => mpPaste(ans) }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: 'Conectar', on: () => mpAnswer(ans.value) })]),
+      mpEl('div', { cls: 'note', text: 'O convite vale por 10 minutos e para uma pessoa só.' }));
+  } else if (st === 'paste') {
+    const ta = mpEl('textarea', { cls: 'code', placeholder: 'Cole aqui a mensagem do convite' });
+    add(mpEl('div', { cls: 'step', text: 'Cole o convite que você recebeu' }), ta,
+      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Colar', on: () => mpPaste(ta) }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: 'Continuar', on: () => mpJoin(ta.value) })]));
+  } else if (st === 'answer') {
+    const code = mpEl('textarea', { cls: 'code', readonly: '' }); code.value = d.code;
+    add(mpEl('div', { cls: 'step', text: 'Mande esta resposta de volta' }), code,
+      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Compartilhar', on: () => mpShare(MP_ANSWER_TXT(d.code)) }), mpEl('button', { cls: 'btn', text: 'Copiar', on: () => mpCopy(MP_ANSWER_TXT(d.code)) })]),
+      mpWait('Esperando o outro colar a resposta…'));
+  } else if (st === 'sas') {
+    add(mpEl('p', { text: `Conectado com ${d.name}.` }),
+      mpEl('div', { cls: 'sas', 'aria-label': 'emojis de confirmação' }, d.emojis.map(x => mpEl('span', { text: x }))),
+      mpEl('p', { text: 'Confiram: os emojis precisam ser iguais e na mesma ordem nos dois celulares. Se forem diferentes, alguém está no meio da conexão.' }),
+      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'São diferentes', on: () => { if (MPX) MPX.refuse(); } }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: 'São iguais', on: () => { if (MPX) MPX.confirm(); } })]));
+  } else if (st === 'waiting') {
+    add(mpWait(`Esperando ${d.name} confirmar…`));
+  } else {
+    add(mpWait(d.text || 'Conectando…'));
+  }
+}
+function mpRooms(rooms) {
+  const box = $('#mpRooms'); if (!box) return;
+  box.replaceChildren(...rooms.map(r => mpOpt(r.name, 'Tocar para entrar', () => mpConnect(r.id))));
+}
+function mpOnEvent(e) {
+  switch (e.type) {
+    case 'rooms': if (mpState === 'discovering') mpRooms(e.rooms); break;
+    case 'phase':
+      if (e.phase === 'connecting' && mpState !== 'connecting') mpShow('connecting');
+      else if (e.phase === 'hosting' && mpState !== 'hosting' && $('#sheetMp').classList.contains('on')) mpShow('hosting');
+      break;
+    case 'sas': mpShow('sas', e); break;
+    case 'waiting': mpShow('waiting', e); break;
+    case 'notice': toast('O outro celular saiu. A sala continua aberta.'); break;
+    case 'start': {
+      mpShow('wait', { text: 'Embaralhando…' });
+      const m = MPX;
+      // a mesa só aparece quando o baralho está pronto (os dois já revelaram a parte deles)
+      m.onGame = ev => { if (ev.type === 'dealt' && m === MPX) { m.onGame = spNetEvent; startSpeedNet(m, e.ctl, e.name); spNetEvent(ev); } };
+      break;
+    }
+    case 'closed': mpClosed(e.code); break;
+  }
+}
+function mpClosed(code) {
+  MPX = null;
+  const msg = mpMsg(code);
+  if (SPD && SPD.net) {
+    SPD.mp = null;            // já fechou: stopSpeed não precisa avisar ninguém
+    $('#win').classList.remove('on');
+    stopSpeed(); startSpeed();
+    if (msg) toast(msg, 4500);
+    return;
+  }
+  if ($('#sheetMp').classList.contains('on')) mpShow('menu');
+  if (msg) toast(msg, 4000);
+}
+async function mpNearbyReady() {
+  let r;
+  try { r = await PacNearby.prepare(); } catch (e) { r = 'error'; }
+  if (r === 'ok') return true;
+  if (r === 'bt-off') confirmBox('Ligue o Bluetooth para achar o outro celular.', () => PacNearby.openBluetoothSettings(), 'Abrir ajustes');
+  else toast({ 'no-play': 'Este modo precisa do Google Play Services.', denied: 'Sem a permissão de dispositivos próximos não dá para achar o outro celular.', unsupported: 'Só funciona no app instalado.' }[r] || 'Não deu para usar o modo perto.', 3500);
+  return false;
+}
+async function mpHostNearby() {
+  if (!(await mpNearbyReady())) return;
+  const m = mpNew(); mpShow('hosting');
+  try { await m.hostNearby(); } catch (e) { /* o evento 'closed' já avisou */ }
+}
+async function mpDiscover() {
+  if (!(await mpNearbyReady())) return;
+  const m = mpNew(); mpShow('discovering');
+  try { await m.discoverNearby(); } catch (e) { /* idem */ }
+}
+async function mpConnect(id) {
+  if (!MPX) return;
+  try { await MPX.connectNearby(id); } catch (e) { toast('Não deu para entrar nessa sala.'); if (MPX && MPX.phase === 'discovering') mpShow('discovering'); }
+}
+async function mpCreateInvite() {
+  const m = mpNew(); mpShow('wait', { text: 'Preparando o convite…' });
+  try { const code = await m.createInvite(); if (m === MPX && code) mpShow('invite', { code }); } catch (e) { /* idem */ }
+}
+async function mpJoin(text) {
+  // confere o texto antes de abrir conexão: erro de colagem não é erro de rede
+  try { await PacRTC.decodeCode(text, 'offer'); }
+  catch (e) { toast(e.code === 'version' ? MP_ERR.version : /resposta/.test(e.message) ? 'Isso é uma resposta. Aqui vai o convite que você recebeu.' : 'Não achei um convite válido nesse texto.', 3500); return; }
+  const m = mpNew(); mpShow('wait', { text: 'Lendo o convite…' });
+  try { const code = await m.joinInvite(text); if (m === MPX && code) mpShow('answer', { code }); } catch (e) { /* idem */ }
+}
+async function mpAnswer(text) {
+  const m = MPX; if (!m) return;
+  try { await m.acceptAnswer(text); }
+  catch (e) { if (m === MPX && m.phase === 'inviting') toast(/outro convite/.test(e.message) ? 'Essa resposta é de outro convite.' : /convite, não/.test(e.message) ? 'Esse é o seu convite. Cole a resposta que o outro mandou.' : 'Não achei uma resposta válida nesse texto.', 3500); }
+}
+
+/** Adaptador: a mesa do Speed desenha a partida em rede como se fosse o Match do robô (eu sempre embaixo). */
+function spNetAdapter(ctl) {
+  return {
+    net: true, clock: 0,
+    get s() { const v = ctl.view(); return v ? v.s : null; },
+    get stuck() { const v = ctl.view(); return !!(v && v.stuck); },
+    get ready() { const v = ctl.view(); return v ? v.ready : [false, false]; },
+    human(slot, pile) { return ctl.play(slot, pile); },
+    humanFlip() { return ctl.ready(); },
+    step(dt) { if (ctl.phase === 'play') this.clock += dt; if (ctl.tick) ctl.tick(); },
+  };
+}
+function startSpeedNet(m, ctl, name) {
+  stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch();
+  $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on'); $('#sheetMp').classList.remove('on'); $('#sheetNew').classList.remove('on');
+  clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
+  board.classList.add('speedmode');
+  SPD = { net: true, mp: m, ctl, opp: name, level: 'net', seed: 0, over: false, started: false };
+  SPD.m = spNetAdapter(ctl);
+  $('#gname').textContent = 'Speed\u00a0· ' + name;
+  $('#movesLbl').textContent = 'RESTAM'; $('#undo').disabled = true; $('#finish').classList.remove('on');
+  spLabels(); spLayout();
+}
+function spNetCountdown(ms) {
+  const old = $('#spIntro'); if (old) old.remove();
+  const box = mpEl('div', { id: 'spIntro' }); spBoard.append(box);
+  let n = 3; const me = SPD, step = Math.max(150, Math.floor(ms / 3));
+  const tick = () => {
+    if (SPD !== me || !box.isConnected) return;
+    if (n === 0) { box.remove(); return; }
+    box.replaceChildren(mpEl('div', { cls: 'count', text: String(n) })); n--;
+    setTimeout(tick, step);
+  };
+  tick();
+}
+function spNetEvent(ev) {
+  if (!SPD || !SPD.net) return;
+  switch (ev.type) {
+    case 'dealt':
+      SPD.over = false; SPD.started = false; SPD.m.clock = 0; spSel = null;
+      $('#win').classList.remove('on', 'net'); $('#winNew').disabled = false;
+      spRender(true); break;
+    case 'countdown': spNetCountdown(ev.ms); break;
+    case 'play': SPD.started = true; spRun(); spRender(false); break;
+    case 'state':
+      if (spSel !== null && !SE.legal(SPD.m.s, 0).some(x => x.slot === spSel)) spSel = null;
+      spRender(false); break;
+    case 'rejected': {
+      spRender(false);
+      const el = [...spEls.values()].find(e => e.classList.contains('mine') && +e.dataset.slot === ev.req.s);
+      if (el) { el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
+      break;
+    }
+    case 'over': {
+      SPD.over = true; clearInterval(spTimer); spTimer = null; spEndDrags(); spRender(false);
+      const me = SPD; setTimeout(() => { if (SPD === me && SPD.over) spShowEnd(); }, 650); break;
+    }
+    case 'again-asked': toast(`${SPD.opp} quer revanche.`, 2200); break;
+    case 'round':
+      SPD.over = false; $('#win').classList.remove('on', 'net'); $('#winNew').disabled = false;
+      toast('Embaralhando…', 1500); break;
+  }
+}
+function spNetShowEnd() {
+  const s = SPD.m.s, w = s.over.winner, secs = Math.floor(SPD.m.clock / 1000);
+  const l0 = SE.left(s, 0), l1 = SE.left(s, 1);
+  $('#win h2').textContent = w === 0 ? 'Você venceu!' : w === 1 ? `${SPD.opp} foi mais rápido` : 'Empate';
+  const small = mpEl('small', { text: `Sobraram ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para ${SPD.opp}` });
+  $('#winStats').replaceChildren(document.createTextNode('Speed a dois · ' + fmt(secs)), document.createElement('br'), small);
+  const again = SPD.ctl.wantAgain && SPD.ctl.wantAgain[SPD.ctl.me];
+  $('#winNew').textContent = again ? `Esperando ${SPD.opp}…` : 'Revanche'; $('#winNew').disabled = !!again;
+  $('#win').classList.add('net', 'on');
+}
+
 /* ---------- jogos sorteados com solução garantida e faixa de dificuldade ----------
    Cada distribuição é testada com o solucionador da Toranpu: só entra se ele achou uma vitória.
    Dificuldade: Klondike = nº de jogadas da solução; FreeCell e Spider = esforço de busca
@@ -1167,6 +1442,7 @@ async function findDeal(v, want, maxMs, token) {
 let prepTimer = null, preparing = false;
 async function newGame(id) {
   if (id === 'sp') { startSpeed(); return; }
+  if (id === 'spmp') { if (SPD && SPD.net) { stopSpeed(); startSpeed(); } openMp(); return; }
   if (preparing) return;
   const v = variantOf(id), want = prefs.tier || 'any';
   if (SPD) SPD.started = false;   // o robô não continua jogando enquanto o próximo jogo é preparado
@@ -1203,6 +1479,8 @@ function prefetchSoon() {
 }
 function requestNew(id) {
   $('#sheetNew').classList.remove('on');
+  if (SPD && SPD.net && !SPD.over) { confirmBox(`Sair da partida com ${SPD.opp}?`, () => newGame(id), 'Sair'); return; }
+  if (id === 'spmp') { newGame(id); return; }
   if (SPD && !SPD.over && SPD.m.s.plays[0] + SPD.m.s.plays[1] > 0) confirmBox('Começar um novo jogo? A partida atual será perdida.', () => newGame(id), 'Novo jogo');
   else if (S && !S.won && !S.lost && S.moves > 0) confirmBox('Começar um novo jogo? O jogo atual será perdido.', () => newGame(id), 'Novo jogo');
   else newGame(id);
@@ -1340,7 +1618,12 @@ function init() {
   ['sheetNew', 'sheetCfg', 'sheetDead'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));
   $('#modalNo').onclick = () => $('#modal').classList.remove('on');
   $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
-  $('#winNew').onclick = () => { if (SPD) { $('#win').classList.remove('on'); $('#new').click(); } else newGame(S.variant); };
+  $('#winNew').onclick = () => {
+    if (SPD && SPD.net) { if (SPD.ctl.again()) { $('#winNew').textContent = `Esperando ${SPD.opp}…`; $('#winNew').disabled = true; } return; }
+    if (SPD) { $('#win').classList.remove('on'); $('#new').click(); } else newGame(S.variant);
+  };
+  $('#winLeave').onclick = () => { $('#win').classList.remove('on'); if (SPD && SPD.net) { stopSpeed(); startSpeed(); } };
+  $('#mpCancel').onclick = closeMp;
   $('#finish').onclick = runAuto;
   $('#updGo').onclick = installUpdate;
   $('#updCheck').onclick = () => manualUpdate();
@@ -1363,7 +1646,12 @@ function init() {
   document.querySelectorAll('.ov').forEach(o => mo.observe(o, { attributes: true, attributeFilter: ['class'] }));
   // botão voltar do Android: fecha o menu aberto; sem menu, minimiza o app (não fecha o jogo)
   const AppP = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
-  if (AppP && AppP.addListener) AppP.addListener('backButton', () => { if (!closeTop() && AppP.minimizeApp) AppP.minimizeApp(); });
+  if (AppP && AppP.addListener) AppP.addListener('backButton', () => {
+    if (closeTop()) return;
+    // em rede, voltar não minimiza direto: sair do app derruba a partida
+    if (SPD && SPD.net && !SPD.over) { confirmBox(`Sair da partida com ${SPD.opp}?`, () => { stopSpeed(); startSpeed(); }, 'Sair'); return; }
+    if (AppP.minimizeApp) AppP.minimizeApp();
+  });
   addEventListener('keydown', e => { if (e.key === 'Escape') closeTop(); });
   addEventListener('pagehide', () => save());
   new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); }).observe(board);
@@ -1375,7 +1663,8 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
+  get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();
