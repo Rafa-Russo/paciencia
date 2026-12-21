@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         // plugins do próprio app precisam ser registrados antes do super.onCreate
         registerPlugin(NearbyPlugin.class);
+        registerPlugin(UpdateVerifierPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
