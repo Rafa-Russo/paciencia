@@ -47,7 +47,8 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 
 - O compromisso em M1 impede que alguém no meio procure, tentativa após tentativa, uma chave que faça os emojis baterem. Cada tentativa de interceptação acerta com chance de 1 em 16,7 milhões (24 bits) e, quando erra, os jogadores veem emojis diferentes.
 - No convite vão o `psk` (32 bytes), o SHA256 da chave do anfitrião e a data de criação, gerados na hora e usados uma vez. O convidado recusa outra chave e convite com mais de 15 minutos.
-- O SDP do convite e da resposta passa por um filtro: só UDP, só candidatos host/srflx, porta 1024 ou mais, nada de loopback, multicast ou link-local, e no máximo 8 endereços. Sem isso, um convite forjado faria o celular de quem cola mandar pacotes para endereços escolhidos pelo atacante.
+- O SDP do convite e da resposta passa por um filtro: só UDP, porta 1024 ou mais; candidato local só como nome mDNS gerado pelo WebRTC (nunca IP em claro); IP só em candidato srflx, só público (IPv4 roteável ou IPv6 global, interpretado por completo), no máximo 2; no máximo 6 candidatos. Sem isso, um convite forjado faria o celular de quem cola mandar pacotes para a rede local ou para terceiros. Ainda dá para apontar até 2 endereços públicos, como em qualquer convite WebRTC.
+- Consequência: no modo longe, dois celulares na mesma rede Wi-Fi conectam pelo endereço público (depende do roteador). Para quem está junto, o modo perto é o indicado.
 - Qualquer falha (tamanho, ordem, versão, autenticação) encerra a conexão de vez. O outro lado não recebe o motivo.
 
 ## Sessão
@@ -65,19 +66,22 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 - **Embaralhamento:** cada lado manda o hash de 32 bytes aleatórios e só revela depois de receber o hash do outro. O baralho sai de HKDF(revelações) com Fisher-Yates sem viés.
 - **Ninguém decide a ordem sozinho.** Cada jogador mantém o próprio registro de jogadas. Cada jogada diz a carta, a pilha e quantas jogadas do outro já tinha visto (a "base"). Os dois juntam os registros com a mesma regra e chegam ao mesmo estado:
   - uma jogada que viu a jogada do outro fica depois dela;
-  - duas jogadas que não se viram (simultâneas) são ordenadas por uma moeda tirada do baralho sorteado em conjunto;
-  - uma jogada que fica ilegal nessa ordem é descartada nos dois lados, e a carta volta para a mão.
+  - duas jogadas que não se viram (simultâneas) e cabem em qualquer ordem são ordenadas por uma moeda tirada do sorteio conjunto; se só uma ordem deixa as duas valerem, vale essa;
+  - **se as duas brigam pela mesma pilha (cada uma só vale sozinha), as duas cartas voltam para a mão.** Assim ninguém ganha a pilha fingindo que jogou "ao mesmo tempo";
+  - uma jogada que fica ilegal na ordem final é descartada nos dois lados, e a carta volta para a mão.
 - **Cada jogada recebida é conferida** contra o estado que quem jogou via naquele momento. Carta fora da mão ou pilha que não aceita encerram a partida como trapaça. Um hash desse estado vem junto para detectar divergência.
-- **Limites da base:** a base não pode passar do que já mandamos, não pode voltar, e não pode ignorar uma jogada nossa mandada há mais de 1,5 s (ninguém finge não ter visto uma jogada antiga para disputar a pilha na moeda).
-- **Largada:** jogada que chega antes do fim da contagem de quem recebe (com 0,4 s de folga) é trapaça.
+- **Limites da base:** a base não pode passar do que já mandamos nem voltar (isso é trapaça comprovada), e não pode ignorar uma jogada nossa mandada há mais de 1 s (isso encerra como "conexão instável", porque rede lenta e trapaça se confundem).
+- **Largada:** jogada que chega mais de 1 s antes do fim da contagem de quem recebe encerra como "conexão instável".
 - **Fim:** o fim nunca chega por mensagem. Cada lado deduz do estado, e só quando o outro já confirmou todas as suas jogadas; assim nada que ainda está a caminho muda o resultado.
-- **Prazos:** rodada que não larga em 20 s, jogada sem confirmação por 5 s e "pronto para virar" sem resposta do outro por 15 s encerram a partida. Ninguém congela o jogo para não perder.
+- **Prazos:** rodada (ou revanche aceita) que não larga em 20 s, jogada sem confirmação por 3 s e "pronto para virar" sem resposta do outro por 10 s encerram a partida. Os prazos rodam em todas as fases. Se a partida já tinha acabado na tela de quem espera a confirmação, o resultado aparece mesmo assim (o perdedor não consegue negar a vitória do outro), marcado como não confirmado.
+- Quando o outro sai depois do fim, o resultado continua na tela; só a revanche fica indisponível.
 - No multiplayer, abrir o menu não pausa a partida. Sair do app derruba a conexão em até 10 s.
 
 ## Limites conhecidos
 
 - **Cartas não ficam em segredo.** Os dois aparelhos conhecem a semente do baralho, então um app modificado consegue saber a ordem das cartas. Ninguém consegue fazer jogada ilegal, mas esconder as cartas exigiria um protocolo bem mais complexo ("mental poker").
-- **Moeda das disputas.** Um app modificado pode atrasar a própria base em até 1,5 s para transformar em "simultânea" uma disputa que perderia e cair na moeda (50%). Isso vale para os dois lados igualmente.
+- **Anular disputas.** Um app modificado pode fingir que não viu uma jogada de até 1 s atrás para transformar uma disputa em "simultânea". Com a regra atual isso só faz as duas cartas voltarem (ele também perde a jogada); na simulação do pentest, a taxa de vitória do trapaceiro ficou igual à de um honesto.
+- **Largada.** Um app modificado pode começar a jogar até 1 s antes do outro.
 - **Abandono seletivo.** Quem revela por último no embaralhamento vê o baralho antes do outro e pode sair antes de jogar. O app mostra a saída; não há placar global para punir.
 - **Robô.** Não há como impedir que um app modificado jogue sozinho.
 - **Convite.** O convite é um segredo de uso único. Quem receber o texto do convite antes do amigo consegue entrar no lugar dele. A proteção é a conferência dos emojis **com a pessoa, por outro meio** (de perto, ligação ou mensagem): na tela dela precisam aparecer os mesmos emojis. A tela de confirmação diz isso.

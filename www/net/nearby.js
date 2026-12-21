@@ -61,7 +61,7 @@
         case 'found': {
           if (!onRooms) return;
           let name; try { name = nameOk(e.name); } catch (x) { return; }
-          if (!rooms.has(id) && rooms.size >= MAX_ROOMS) return;
+          if (!rooms.has(id) && rooms.size >= MAX_ROOMS) rooms.delete(rooms.keys().next().value);   // cheia: sai a mais antiga
           rooms.set(id, name); onRooms([...rooms].map(([i, n]) => ({ id: i, name: n })));
           return;
         }

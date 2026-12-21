@@ -17,7 +17,7 @@ async function until(page, fn, ms = 20000, arg) {
 const clickText = (page, text) => page.evaluate(t => { const b = [...document.querySelectorAll('#sheetMp button')].find(x => x.textContent.includes(t)); if (!b) return false; b.click(); return true; }, text);
 
 (async () => {
-  const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--disable-features=WebRtcHideLocalIpsWithMdns', '--allow-file-access-from-files'] });
+  const browser = await puppeteer.launch({ executablePath: '/usr/bin/google-chrome', headless: 'new', args: ['--no-sandbox', '--allow-file-access-from-files'] });
   try {
     const ctxA = await browser.createBrowserContext(), ctxB = await browser.createBrowserContext();
     const A = await ctxA.newPage(), B = await ctxB.newPage();
@@ -81,10 +81,16 @@ const clickText = (page, text) => page.evaluate(t => { const b = [...document.qu
     ok(`estado igual nos dois depois de ${nA} eventos`, hA === hB && nA > 5, `${hA} ${hB}`);
     ok('HUD mostra cartas restantes', await A.evaluate(() => /\d+ × \d+/.test(document.querySelector('#moves').textContent)));
 
-    // B sai: A deve voltar ao Speed contra o robô com aviso
+    // B sai: durante a partida A volta ao robô com aviso; com a partida já terminada, o resultado fica na tela
+    const wasOver = await A.evaluate(() => __pac.SPD.over);
     await B.evaluate(() => { __pac.stopSpeed(); });
-    const back = await until(A, () => __pac.SPD && !__pac.SPD.net && document.querySelector('#toast').textContent, 15000);
-    ok('saída do outro avisada e volta ao robô', !!back && /saiu|caiu/.test(back), back);
+    if (wasOver) {
+      const kept = await until(A, () => __pac.SPD && __pac.SPD.net && __pac.SPD.closed && document.querySelector('#winNew').disabled && document.querySelector('#toast').textContent, 15000);
+      ok('partida terminada: resultado fica, revanche desativada, aviso da saída', !!kept && /saiu|encerrada/.test(kept), kept);
+    } else {
+      const back = await until(A, () => __pac.SPD && !__pac.SPD.net && document.querySelector('#toast').textContent, 15000);
+      ok('saída do outro avisada e volta ao robô', !!back && /saiu|caiu/.test(back), back);
+    }
   } finally { await browser.close(); }
   const fails = out.filter(l => l.startsWith('FAIL')).length;
   console.log(`\n${out.length - fails} passaram, ${fails} falharam`);

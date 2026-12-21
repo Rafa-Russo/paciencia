@@ -7,8 +7,11 @@
    Como funciona:
      - Cada jogador tem o próprio registro de jogadas. Cada jogada diz a CARTA, a pilha e quantas jogadas do outro
        já tinha visto ("base"). Os dois juntam os dois registros com a MESMA regra (merge) e chegam ao mesmo estado.
-     - Jogada que viu a jogada do outro vem depois dela. Duas jogadas que não se viram (simultâneas) são ordenadas
-       por uma moeda que sai do baralho sorteado em conjunto: nenhum lado controla nem tem vantagem fixa.
+     - Jogada que viu a jogada do outro vem depois dela. Duas jogadas que não se viram (simultâneas):
+         * se as duas cabem em qualquer ordem, uma moeda tirada do sorteio decide a ordem;
+         * se só uma ordem deixa as duas valerem, vale essa;
+         * se brigam pela mesma pilha (cada uma só vale sozinha), AS DUAS voltam para a mão.
+       Assim ninguém ganha a pilha fingindo que jogou "ao mesmo tempo": o máximo que consegue é anular as duas.
      - Uma jogada que fica ilegal nessa ordem (o outro pegou a pilha antes) é descartada nos dois lados: a carta
        volta para a mão. Isso só é definitivo quando o outro confirma ter visto a jogada ("ak").
      - Cada jogada recebida é conferida contra o estado que QUEM JOGOU via naquele momento (mesmo merge com os
@@ -34,11 +37,11 @@
   const MAXI = 2000;            // jogadas de um jogador numa rodada (uma partida real tem dezenas)
   const MAXR = 10000;           // rodadas numa sessão
   const UNACKED = 8;            // jogadas minhas que o outro ainda não confirmou
-  const STALE_MS = 1500;        // jogada nossa mais velha que isso precisa estar na base do outro
-  const ACK_MS = 5000;          // jogada nossa sem confirmação por esse tempo = outro travado
-  const READY_STALL_MS = 15000; // travados, eu pronto e o outro não vira por esse tempo = abandonou
+  const STALE_MS = 1000;        // jogada nossa mais velha que isso precisa estar na base do outro
+  const ACK_MS = 3000;          // jogada nossa sem confirmação por esse tempo = outro travado (honesto confirma na hora)
+  const READY_STALL_MS = 10000; // travados, eu pronto e o outro não vira por esse tempo = abandonou
   const ROUND_SETUP_MS = 20000; // do início da rodada até a largada
-  const EARLY_GRACE_MS = 400;   // folga para o timer do outro ter disparado um pouco antes
+  const EARLY_GRACE_MS = 1000;  // jogada do outro chegando antes da nossa largada: até isso é atraso de rede, não trapaça
   const COUNTDOWN_MS = 2100;
 
   const GAME = Object.freeze({
@@ -104,14 +107,31 @@
     while (i < n0 || j < n1) {
       const r0 = i < n0 && L[0][i].b <= j, r1 = j < n1 && L[1][j].b <= i;
       let w;
-      if (r0 && r1) w = fnv(i + ':' + j, tieSeed) & 1;
-      else if (r0) w = 0; else if (r1) w = 1;
+      if (r0 && r1) {
+        const a = L[0][i], b = L[1][j];
+        const x = apply(st, 0, a), u = apply(st, 1, b);
+        const ab = x && apply(x, 1, b), ba = u && apply(u, 0, a);
+        if (x && u && !ab && !ba) {
+          // disputa de verdade: cada uma só vale sozinha. Nenhuma vale.
+          dropped[0].add(i); dropped[1].add(j); i++; j++;
+          continue;
+        }
+        if (ab && ba) w = coin(tieSeed, i, j);
+        else if (ab) w = 0; else if (ba) w = 1;
+        else w = x ? 0 : u ? 1 : coin(tieSeed, i, j);     // no máximo uma vale: a que vale vai primeiro
+      } else if (r0) w = 0; else if (r1) w = 1;
       else throw new NetError('cheat', 'bases incoerentes');
       const idx = w ? j : i, nx = apply(st, w, L[w][idx]);
       if (nx) st = nx; else dropped[w].add(idx);
       if (w) j++; else i++;
     }
     return { st, dropped };
+  }
+  /** Moeda (i, j): mistura de 32 bits com todos os bits da semente (o FNV puro tinha o bit baixo previsível). */
+  function coin(seed, i, j) {
+    let h = (seed ^ Math.imul(i + 1, 0x9e3779b1) ^ Math.imul(j + 1, 0x85ebca77)) >>> 0;
+    h ^= h >>> 16; h = Math.imul(h, 0x7feb352d); h ^= h >>> 15; h = Math.imul(h, 0x846ca68b); h ^= h >>> 16;
+    return (h >>> 31) & 1;
   }
 
   /* ---------- embaralhamento justo ---------- */
@@ -217,7 +237,10 @@
         const rh = this.me === 0 ? this.myR : this.theirR, rg = this.me === 0 ? this.theirR : this.myR;
         const deck = await deckFrom(rh, rg, this.round);
         if (this.dead) return;
-        this.init = initial(deck); this.st = this.init; this.tieSeed = fnv('tie ' + this.round + ' ' + deck.join(',')); this.myR.fill(0);
+        // semente da moeda: SHA-256 das duas revelações (nenhum lado escolhe; muda a cada rodada)
+        const tie = new Uint8Array(await root.crypto.subtle.digest('SHA-256', concat(utf8('pac-speed tie ' + this.round + ' '), rh, rg)));
+        if (this.dead) return;
+        this.init = initial(deck); this.st = this.init; this.tieSeed = new DataView(tie.buffer).getUint32(0); this.myR.fill(0);
         this._emit({ type: 'dealt', view: this.view() });
         this._dealt();
       } catch (e) { this._kill(e instanceof NetError ? e.code : 'protocol', e); }
@@ -259,13 +282,16 @@
     _onMove(m) {
       if (m.r !== this.round || !this.init) throw new NetError('protocol', 'jogada de outra rodada');
       if (this.phase !== 'countdown' && this.phase !== 'play') throw new NetError('protocol', 'jogada fora de hora');
-      if (!this._started() || this.now() < this.playAt - EARLY_GRACE_MS) throw new NetError('cheat', 'jogada antes da largada');
+      if (!this._started()) throw new NetError('cheat', 'jogada antes da largada');
+      // o "go" pode chegar atrasado (rede): até EARLY_GRACE_MS é tolerado; além disso a rede está ruim demais para o
+      // Speed ser justo, e não dá para distinguir atraso de trapaça, então o código é neutro
+      if (this.now() < this.playAt - EARLY_GRACE_MS) throw new NetError('desync', 'largada fora de sincronia');
       const w = this.them, mine = this.L[this.me], theirs = this.L[w];
       if (m.i !== theirs.length + 1) throw new NetError('desync', 'jogada fora de sequência');
       if (m.b > mine.length || m.b < this.acked) throw new NetError('cheat', 'base impossível');
       // não vale fingir que não viu jogada nossa antiga (para disputar a pilha na moeda)
       let old = 0; while (old < this.sentAt.length && this.now() - this.sentAt[old] > STALE_MS) old++;
-      if (m.b < old) throw new NetError('cheat', 'base velha demais');
+      if (m.b < old) throw new NetError('desync', 'base velha demais (rede lenta ou jogada atrasada de propósito)');
       const mv = m.t === 'mp' ? { k: 'p', c: m.c, p: m.p, b: m.b } : { k: 'r', b: m.b };
       const after = apply(this._viewOf(w, theirs.length, m.b), w, mv);
       if (!after) throw new NetError('cheat', 'jogada ilegal no estado que o outro via');
@@ -310,8 +336,15 @@
     tick() {
       if (this.dead) return;
       const now = this.now();
-      if (this.phase === 'commit' && now - this.roundStart > ROUND_SETUP_MS) return this._kill('timeout');
-      if (this.acked < this.L[this.me].length && now - this.sentAt[this.acked] > ACK_MS) return this._kill('timeout');
+      if ((this.phase === 'lobby' || this.phase === 'commit' || this.phase === 'countdown') && now - this.roundStart > ROUND_SETUP_MS) return this._kill('timeout');
+      // os dois pediram revanche e a rodada nova não começa
+      if (this.phase === 'over' && this.wantAgain[0] && this.wantAgain[1] && this.againAt && now - this.againAt > ROUND_SETUP_MS) return this._kill('timeout');
+      if (this.acked < this.L[this.me].length && now - this.sentAt[this.acked] > ACK_MS) {
+        // o outro parou de confirmar. Se a partida já tinha acabado na nossa tela, quem não confirma é quem perdeu
+        // tentando negar o resultado: mostra o fim (marcado como não confirmado) antes de encerrar.
+        if (this.st && this.st.s.over && this.phase === 'play') { this.phase = 'over'; this._emit({ type: 'over', view: this.view(), unconfirmed: true }); }
+        return this._kill('timeout');
+      }
       if (this.phase === 'play' && this.readySince !== null && now - this.readySince > READY_STALL_MS) return this._kill('stall');
     }
 
@@ -319,11 +352,14 @@
     again() {
       if (this.dead || this.phase !== 'over' || this.wantAgain[this.me]) return false;
       this.wantAgain[this.me] = true; this._send({ t: 'again', r: this.round + 1 });
+      if (this.wantAgain[this.them]) this.againAt = this.now();
       this._maybeAgain(); return true;
     }
     _onAgain(m) {
       if (this.phase !== 'over' || m.r !== this.round + 1 || this.wantAgain[this.them]) throw new NetError('protocol', 'revanche fora de hora');
-      this.wantAgain[this.them] = true; this._emit({ type: 'again-asked' }); this._maybeAgain();
+      this.wantAgain[this.them] = true; this._emit({ type: 'again-asked' });
+      if (this.wantAgain[this.me]) this.againAt = this.now();
+      this._maybeAgain();
     }
     _onCommon(m) {
       switch (m.t) {
@@ -377,7 +413,7 @@
     }
   }
 
-  root.PacSpeedNet = Object.freeze({ GAME, Host, Guest, Player, apply, merge, initial, settle, hash, deckFrom, commitOf, view, toCanonPile,
+  root.PacSpeedNet = Object.freeze({ GAME, Host, Guest, Player, apply, merge, coin, initial, settle, hash, deckFrom, commitOf, view, toCanonPile,
     LIMITS: { MAXI, UNACKED, STALE_MS, ACK_MS, READY_STALL_MS, ROUND_SETUP_MS, EARLY_GRACE_MS, COUNTDOWN_MS } });
   if (typeof module !== 'undefined') module.exports = root.PacSpeedNet;
 })(typeof window !== 'undefined' ? window : globalThis);

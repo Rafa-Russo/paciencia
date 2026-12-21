@@ -17,7 +17,7 @@
     firstByteMs: 3000,       // anfitrião: quem conecta e fica mudo perde a vaga rápido
     handshakeMs: 10000,      // do link aberto até o canal cifrado
     helloMs: 5000,           // do canal cifrado até a apresentação ("hi") do outro
-    confirmMs: 120000,       // tempo para os dois tocarem em "Os emojis batem"
+    confirmMs: 60000,        // tempo para os dois tocarem em "Os emojis batem"
     pingMs: 1000,            // manda ping se ficou esse tempo sem mandar nada
     deadMs: 10000,           // sem receber nada por esse tempo = conexão perdida
     handshakeFrames: 6,      // quadros aceitos antes do canal cifrado (o protocolo usa 2 ou 3)
@@ -37,7 +37,9 @@
   /** Limpa o nome digitado: tira controles, normaliza e corta. Vazio vira "Jogador". */
   function cleanName(s) {
     s = typeof s === 'string' ? s.normalize('NFC') : '';
-    s = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '').trim();
+    s = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '');
+    // marcas combinantes (Zalgo; acentos já vêm compostos pelo NFC) e caracteres que desenham "nada"
+    s = s.replace(/[\p{M}\p{Cf}\u115f\u1160\u3164\uffa0\u2800]/gu, '').trim();
     s = [...s].slice(0, 20).join('');
     return s || 'Jogador';
   }

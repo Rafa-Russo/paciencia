@@ -73,6 +73,9 @@
       const Ctl = this.session.role === 'host' ? SN.Host : SN.Guest;
       this.ctl = new Ctl(peerApi, Object.assign({ onEvent: e => this.onGame(e) }, this.timers));
       this._phase('playing');
+      // prazos do jogo valem em todas as fases (embaralhamento, revanche), não só com a mesa rodando
+      const si = this.timers.setInterval || ((f, ms) => setInterval(f, ms));
+      this.tickT = si(() => { if (this.ctl) this.ctl.tick(); }, 500);
       this._emit({ type: 'start', role: this.session.role, name: p.name, ctl: this.ctl });
       if (this.session.role === 'host') this.ctl.start();
     }
@@ -211,6 +214,7 @@
       if (this.phase === 'closed') return;
       this.phase = 'closed';
       if (this.ctl) this.ctl.stop();
+      if (this.tickT) { (this.timers.clearInterval || (id => clearInterval(id)))(this.tickT); this.tickT = null; }
       if (this.inviteT) { this.clearT(this.inviteT); this.inviteT = null; }
       if (this.lobbyT) { this.clearT(this.lobbyT); this.lobbyT = null; }
       if (this.invite && this.invite.psk) this.invite.psk.fill(0);

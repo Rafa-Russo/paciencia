@@ -19,7 +19,7 @@
   const MAX_FRAME = 4096;
   const GATHER_MS = 5000;
   const OPEN_MS = 30000;
-  const MAX_CANDIDATES = 8;              // endereços aceitos num SDP (o nosso também é cortado)
+  const MAX_CANDIDATES = 6;              // endereços aceitos num SDP (o nosso também é cortado)
   const INVITE_MAX_AGE_S = 15 * 60;      // convite mais velho que isso é recusado por quem recebe
   const INVITE_FUTURE_S = 10 * 60;       // tolerância para relógios adiantados
 
@@ -45,39 +45,63 @@
     return concat(...parts);
   }
 
-  /** Endereço de candidato que nunca deve ser alvo: loopback, não especificado, multicast, broadcast, link-local. */
-  function badAddr(a) {
-    a = a.toLowerCase();
-    if (/\.local$/.test(a)) return !/^[0-9a-f-]{36}\.local$/.test(a);         // só nomes mDNS do próprio WebRTC
-    const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
-    if (v4) {
-      const o = v4.slice(1).map(Number);
-      if (o.some(x => x > 255)) return true;
-      return o[0] === 0 || o[0] === 127 || o[0] >= 224 || (o[0] === 169 && o[1] === 254);
-    }
-    if (a.includes(':')) {
-      if (!/^[0-9a-f:]+$/.test(a)) return true;
-      return a === '::' || a === '::1' || a.startsWith('fe8') || a.startsWith('fe9') || a.startsWith('fea') || a.startsWith('feb') || a.startsWith('ff');
-    }
+  /** IPv4 público e roteável? (nada de rede local, CGNAT, loopback, documentação, multicast, reservado) */
+  function publicV4(a) {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+    if (!m) return false;
+    const o = m.slice(1).map(Number);
+    if (o.some(x => x > 255) || m.slice(1).some(x => x.length > 1 && x[0] === '0')) return false;
+    const [a0, a1, a2] = o;
+    if (a0 === 0 || a0 === 10 || a0 === 127 || a0 >= 224) return false;
+    if (a0 === 100 && a1 >= 64 && a1 <= 127) return false;              // CGNAT
+    if (a0 === 169 && a1 === 254) return false;                         // link-local
+    if (a0 === 172 && a1 >= 16 && a1 <= 31) return false;
+    if (a0 === 192 && a1 === 168) return false;
+    if (a0 === 192 && a1 === 0 && (a2 === 0 || a2 === 2)) return false;
+    if (a0 === 198 && (a1 === 18 || a1 === 19)) return false;
+    if (a0 === 198 && a1 === 51 && a2 === 100) return false;
+    if (a0 === 203 && a1 === 0 && a2 === 113) return false;
     return true;
   }
+  /** IPv6 global unicast (2000::/3), interpretado por completo: nada de IPv4 embutido, 6to4 ou documentação. */
+  function publicV6(a) {
+    if (!/^[0-9a-f:]+$/.test(a) || a.length > 39) return false;
+    const halves = a.split('::');
+    if (halves.length > 2) return false;
+    const part = h => (h === '' ? [] : h.split(':'));
+    const left = part(halves[0]), right = halves.length === 2 ? part(halves[1]) : [];
+    if ([...left, ...right].some(g => !/^[0-9a-f]{1,4}$/.test(g))) return false;
+    const fill = halves.length === 2 ? 8 - left.length - right.length : 0;
+    if (halves.length === 2 ? fill < 1 : left.length !== 8) return false;
+    const g = [...left, ...Array(fill).fill('0'), ...right].map(x => parseInt(x, 16));
+    if (g[0] < 0x2000 || g[0] > 0x3fff) return false;                    // só 2000::/3
+    if (g[0] === 0x2001 && g[1] === 0x0db8) return false;                // documentação
+    if (g[0] === 0x2002) return false;                                   // 6to4 (IPv4 embutido)
+    if (g[0] === 0x2001 && g[1] === 0) return false;                     // Teredo (IPv4 embutido)
+    return true;
+  }
+  const MDNS = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.local$/;
   /**
-   * Limpa os candidatos (endereços) de um SDP: só UDP, só host/srflx, porta >= 1024, nenhum endereço proibido, no
-   * máximo MAX_CANDIDATES. Sem isso, um convite forjado faria o celular de quem cola mandar pacotes para endereços
-   * escolhidos pelo atacante (varredura de rede/terceiros). Também reduz quantos endereços nossos vão no convite.
+   * Limpa os candidatos (endereços) de um SDP. Sem isso, um convite forjado faria o celular de quem cola mandar
+   * pacotes para endereços escolhidos pelo atacante: rede local, outros aparelhos, serviços na internet.
+   *  - host: só nomes mDNS que o próprio WebRTC gera (o IP local nunca aparece em claro);
+   *  - srflx: só IP público (IPv4 roteável ou IPv6 global), no máximo 2;
+   *  - só UDP, componente 1, porta 1024..65535; nada de relay/prflx/TCP; no máximo MAX_CANDIDATES no total.
+   * O mesmo filtro corta o nosso SDP antes de virar convite (menos endereços nossos vão na mensagem).
    */
   function sanitizeSdp(sdp) {
-    const lines = sdp.split('\r\n'), out = []; let kept = 0;
+    const lines = sdp.split('\r\n'), out = []; let kept = 0, srflx = 0;
     for (const ln of lines) {
-      if (ln.startsWith('a=candidate:')) {
-        const f = ln.slice(12).split(' ');
-        // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> ...
-        const ok = f.length >= 8 && f[1] === '1' && f[2].toLowerCase() === 'udp' && f[6] === 'typ' && (f[7] === 'host' || f[7] === 'srflx')
-          && /^\d+$/.test(f[5]) && +f[5] >= 1024 && +f[5] <= 65535 && !badAddr(f[4]) && kept < MAX_CANDIDATES;
-        if (ok) { out.push(ln); kept++; }
-        continue;
-      }
-      out.push(ln);
+      if (!ln.startsWith('a=candidate:')) { out.push(ln); continue; }
+      const f = ln.slice(12).split(' ');
+      // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> ...
+      if (f.length < 8 || f[1] !== '1' || f[2].toLowerCase() !== 'udp' || f[6] !== 'typ') continue;
+      if (!/^\d{4,5}$/.test(f[5]) || +f[5] < 1024 || +f[5] > 65535) continue;
+      const addr = f[4].toLowerCase(), typ = f[7];
+      let ok = false;
+      if (typ === 'host') ok = MDNS.test(addr);
+      else if (typ === 'srflx' && srflx < 2) { ok = publicV4(addr) || publicV6(addr); if (ok) srflx++; }
+      if (ok && kept < MAX_CANDIDATES) { out.push(ln); kept++; }
     }
     return out.join('\r\n');
   }
@@ -224,6 +248,6 @@
     return L;
   }
 
-  root.PacRTC = Object.freeze({ encodeCode, decodeCode, checkSdp, sanitizeSdp, makeOffer, makeAnswer, applyAnswer, opened, link, rtcAvailable, deflate, inflate, ICE, LIMITS: { MAX_CODE, MAX_SDP, MAX_FRAME } });
+  root.PacRTC = Object.freeze({ encodeCode, decodeCode, checkSdp, sanitizeSdp, publicV4, publicV6, makeOffer, makeAnswer, applyAnswer, opened, link, rtcAvailable, deflate, inflate, ICE, LIMITS: { MAX_CODE, MAX_SDP, MAX_FRAME } });
   if (typeof module !== 'undefined') module.exports = root.PacRTC;
 })(typeof window !== 'undefined' ? window : globalThis);

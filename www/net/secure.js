@@ -95,8 +95,9 @@
       if (opts.context != null && !(C.isBytes(opts.context) && opts.context.length <= 128)) fail('protocol', 'context inválido');
       if (opts.psk != null && opts.psk.every(b => b === 0)) fail('protocol', 'psk zerado');
       // cópias próprias: apagar o original no chamador não pode afetar o pareamento
-      this.role = opts.role; this.psk = opts.psk ? opts.psk.slice() : null; this.expectR = opts.expectR ? opts.expectR.slice() : null; this.kp = opts.keyPair || null;
-      this.ctx = opts.context ? opts.context.slice() : new Uint8Array(0);
+      // new Uint8Array(x) copia de verdade (Buffer.slice do Node devolveria uma vista do mesmo buffer)
+      this.role = opts.role; this.psk = opts.psk ? new Uint8Array(opts.psk) : null; this.expectR = opts.expectR ? new Uint8Array(opts.expectR) : null; this.kp = opts.keyPair || null;
+      this.ctx = opts.context ? new Uint8Array(opts.context) : new Uint8Array(0);
       this.step = 0; this.done = false; this.dead = false; this.result = null;
     }
     _die(e) { this.dead = true; this.kp = null; if (this.psk) this.psk.fill(0); this.psk = null; throw e instanceof NetError ? e : new NetError('crypto', String(e && e.message || e)); }

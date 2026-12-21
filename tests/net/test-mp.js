@@ -43,18 +43,29 @@ test('convite: SDP com mídia, sem impressão digital ou com caractere estranho 
   for (const s of bad) H.throws(() => RTC.checkSdp(s), 'protocol');
 });
 
-test('convite: candidatos perigosos são removidos e no máximo 8 ficam (regressão da varredura)', () => {
+test('convite: só mDNS do WebRTC e IP público em srflx passam (regressão da varredura, rodadas 1 e 2)', () => {
   const base = fakeSdp(1);
   const cand = (addr, port, extra = 'udp', typ = 'host') => `a=candidate:1 1 ${extra} 2122260223 ${addr} ${port} typ ${typ} generation 0\r\n`;
-  const bad = [cand('127.0.0.1', 5000), cand('0.0.0.0', 5000), cand('224.0.0.1', 5000), cand('169.254.1.1', 5000), cand('::1', 5000), cand('fe80::1', 5000),
-    cand('8.8.8.8', 53), cand('8.8.8.8', 5000, 'tcp'), cand('8.8.8.8', 5000, 'udp', 'relay'), cand('evil.example', 5000), cand('999.1.1.1', 5000)];
-  const good = Array.from({ length: 12 }, (_, i) => cand('192.168.0.' + (i + 2), 50000 + i));
+  const uuid = i => `0f2d3c4b-1a2b-4c3d-8e9f-0011223344${String(i).padStart(2, '0')}.local`;
+  const bad = [
+    cand('127.0.0.1', 5000), cand('0.0.0.0', 5000), cand('224.0.0.1', 5000), cand('169.254.1.1', 5000), cand('::1', 5000), cand('fe80::1', 5000),
+    cand('192.168.0.5', 50000), cand('10.0.0.1', 50000), cand('172.20.1.1', 50000), cand('100.64.0.1', 50000),     // rede local / CGNAT em host
+    cand('192.168.0.5', 50000, 'udp', 'srflx'), cand('10.1.1.1', 50000, 'udp', 'srflx'), cand('100.100.1.1', 50000, 'udp', 'srflx'),
+    cand('203.0.113.7', 40000, 'udp', 'srflx'), cand('8.8.8.8', 40000),                                          // documentação; IP em host
+    cand('0:0:0:0:0:0:0:1', 5000, 'udp', 'srflx'), cand('::ffff:7f00:1', 5000, 'udp', 'srflx'), cand('::ffff:a9fe:a9fe', 5000, 'udp', 'srflx'),
+    cand('64:ff9b::7f00:1', 5000, 'udp', 'srflx'), cand('fec0::1', 5000, 'udp', 'srflx'), cand('fc00::1', 5000, 'udp', 'srflx'),
+    cand('2002:7f00:1::1', 5000, 'udp', 'srflx'), cand('2001:db8::1', 5000, 'udp', 'srflx'), cand('2001:0:4136:e378::1', 5000, 'udp', 'srflx'),
+    cand('8.8.8.8', 53, 'udp', 'srflx'), cand('8.8.8.8', 5000, 'tcp', 'srflx'), cand('8.8.8.8', 5000, 'udp', 'relay'), cand('8.8.8.8', 5000, 'udp', 'prflx'),
+    cand('evil.example', 5000), cand('aaaa.local', 5000), cand('999.1.1.1', 5000, 'udp', 'srflx'), cand('08.8.8.8', 5000, 'udp', 'srflx'),
+  ];
+  const good = [cand(uuid(1), 54000), cand(uuid(2), 54001), cand('8.8.4.4', 50001, 'udp', 'srflx'), cand('2800:3f0:4001::1', 50002, 'udp', 'srflx'), cand('1.1.1.1', 50003, 'udp', 'srflx')];
   const out = RTC.checkSdp(base + bad.join('') + good.join(''));
   const kept = out.split('\r\n').filter(l => l.startsWith('a=candidate:'));
-  assert(kept.length === 8, 'ficaram ' + kept.length);
-  assert(kept.every(l => /192\.168\.0\./.test(l)), 'só os bons');
-  const md = RTC.checkSdp(base + cand('0f2d3c4b-1a2b-4c3d-8e9f-001122334455.local', 54000));
-  assert(/\.local 54000/.test(md), 'mDNS do próprio WebRTC é aceito');
+  assert(kept.length === 4, 'ficaram ' + kept.length + ': ' + kept.join(' | '));
+  assert(kept.some(l => l.includes(uuid(1))) && kept.some(l => l.includes('8.8.4.4')) && kept.some(l => l.includes('2800:3f0')), 'os bons ficaram');
+  assert(!kept.some(l => l.includes('1.1.1.1')), 'no máximo 2 srflx');
+  const many = RTC.checkSdp(base + Array.from({ length: 20 }, (_, i) => cand(uuid(i), 50000 + i)).join(''));
+  assert(many.split('\r\n').filter(l => l.startsWith('a=candidate:')).length === 6, 'no máximo 6 no total');
   H.throws(() => RTC.checkSdp(base + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'), 'protocol', 'duas seções');
 });
 test('convite: vencido ou com data no futuro é recusado por quem recebe', async () => {

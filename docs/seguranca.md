@@ -30,6 +30,31 @@ Registro dos testes de invasão do multiplayer. Cada tipo de ataque foi testado 
 
 Estão em "Limites conhecidos" em `multiplayer.md`: cartas visíveis para um app modificado, moeda das disputas com base atrasada em até 1,5 s, abandono seletivo, robôs, convite interceptado (mitigado pela conferência dos emojis com a pessoa) e endereços de rede no convite.
 
-## Rodada 2
+## Rodada 2 (commit `c5ddf61`, agentes novos, sem acesso à documentação)
 
-Ver abaixo, após o reteste com agentes novos.
+| Vetor | Resultado | Principais achados |
+| --- | --- | --- |
+| Atacante na rede | Cripto e canal resistiram; MITM só com emojis diferentes | Vizinho segura a sala Nearby parado na confirmação (média) |
+| Conexões extras | Nunca houve 2ª vaga em nenhuma fase | A pausa contra abuso vira negação de serviço (média); conexão pendente segura a vaga (baixa) |
+| Repetição e injeção | 76 adulterações de transporte e 57 injeções de jogo barradas | Moeda previsível; atraso de rede virava "trapaça" contra honesto; prazos fora da mesa não rodavam |
+| Entrada malformada e DoS | ~1,3 milhão de entradas sem erro inesperado | IPv6 não canônico passava pelo filtro do convite (baixa) |
+| Oponente trapaceiro | 26 de 26 mensagens maliciosas barradas; 60 de 60 resultados iguais | **Roubo de disputas com base velha + moeda conhecida: 74 a 79% de vitórias** (alta); perdedor negava a vitória; virada lenta |
+| Android e XSS | Nenhum XSS | CSP com `'unsafe-inline'`; corridas e lista de salas lotável no plugin |
+| Criptografia | psk e contexto chegam à derivação; compromisso e canal resistiram | **Moeda de desempate fixa por rodada** (defeito do FNV: o anfitrião ganhava todas as disputas empatadas) |
+| Convite | Forjas, réplicas e bombas resistiram | IPs de rede local e públicos arbitrários ainda passavam no SDP (média) |
+
+### Correções
+
+- **Disputas:** quando duas jogadas simultâneas brigam pela mesma pilha, as duas voltam. A moeda passou a usar uma mistura de 32 bits com semente SHA-256 das revelações. Rodando a prova de conceito do pentest contra o código novo, o trapaceiro ficou com 40 a 46% de vitórias, igual ao honesto (antes, 74 a 79%).
+- **Prazos:** rodam em todas as fases (a cola do multiplayer chama `tick()` a cada 0,5 s). Confirmação em 3 s, virada em 10 s, rodada e revanche em 20 s. O vencedor vê a vitória mesmo se o perdedor parar de confirmar (prova de conceito: 46 de 46).
+- **Rede lenta:** atraso na largada e base velha encerram como "conexão instável", não como trapaça.
+- **Convite:** só nomes mDNS do WebRTC como candidato local; IP só público, no máximo 2, com IPv6 interpretado por completo.
+- **Plugin:** número de tentativa nos prazos e nas respostas atrasadas, lista de salas que descarta a mais antiga, limpeza única por endpoint, prazo de conexão pendente de 6 s, nomes sem marcas combinantes nem caracteres invisíveis. Compilado contra stubs com os cenários do pentest.
+- **CSP:** `script-src 'self'` sem inline, com `android.minWebViewVersion = 100` (a ponte do Capacitor entra por script de início de documento, fora da CSP).
+- **Interface:** resultado fica na tela se o outro sai depois do fim.
+
+### Limites aceitos nesta rodada
+
+- **Vizinho por perto (Nearby):** quem está perto consegue atrapalhar a sala com tentativas repetidas, ou ficar parado na tela dos emojis até 1 minuto. O anfitrião vê os emojis e pode recusar. É o equivalente a interferir no rádio.
+- **Convite interceptado:** quem tem o texto do convite entra no lugar do amigo. A defesa é conferir os emojis com a pessoa por outro meio.
+- **Plugins nativos alcançáveis por um XSS** (troca do caminho do servidor, instalador de APK): nenhum XSS foi encontrado, e a CSP agora barra script inline. O atualizador do app baixar APK sem conferir hash é anterior ao multiplayer e fica como recomendação.

@@ -170,13 +170,14 @@ for (const [nome, me, other, dir] of SIDES) {
     w[me].play(ms[0].slot, ms[0].pile); await w.pump(400);
     assert(closedBy(w, other, 'cheat'), JSON.stringify(w.closed));
   }));
-  test(`${nome} trapaceiro: fingir não ter visto jogada antiga do outro = anulada`, until(async () => {
+  test(`${nome} trapaceiro: fingir não ter visto jogada antiga do outro = encerrada`, until(async () => {
     const w = await started({ tap: (d, m) => { if (d === dir && (m.t === 'mp' || m.t === 'mr') && w.evil) m.b = 0; return [m]; } });
     const O = w[other], ms = O.legal(); if (!ms.length) return 'skip';
     O.play(ms[0].slot, ms[0].pile); await w.pump(2000);       // jogada do outro já tem mais de 1,5 s
     const mm = w[me].legal(); if (!mm.length) return 'skip';
     w.evil = true; w[me].play(mm[0].slot, mm[0].pile); await w.pump(400);
-    assert(closedBy(w, other, 'cheat'), JSON.stringify(w.closed));
+    // já tinha confirmado a jogada: mentir sobre a base é trapaça comprovada; sem confirmação, base velha = 'desync'
+    assert(closedBy(w, other, 'cheat') || closedBy(w, other, 'desync'), JSON.stringify(w.closed));
   }));
   test(`${nome} trapaceiro: número de jogada pulado = anulada`, until(async () => {
     const w = await started({ tap: (d, m) => { if (d === dir && m.t === 'mp') m.i += 1; return [m]; } });
@@ -218,7 +219,7 @@ for (const [nome, me, other, dir] of SIDES) {
     const c = P.st.s.hand[P.me][ms[0].slot], after = SN.apply(P.st, P.me, { k: 'p', c, p: ms[0].pile });
     P._send({ t: 'mp', r: 1, i: 1, b: 0, c, p: ms[0].pile, h: SN.hash(after) });
     await w.pump(10);
-    assert(closedBy(w, other, 'cheat'), JSON.stringify(w.closed));
+    assert(closedBy(w, other, 'desync') || closedBy(w, other, 'cheat'), JSON.stringify(w.closed));
   }));
   test(`${nome} trapaceiro: nunca vira quando travado = encerra por abandono em 15 s`, async () => {
     const w = await started();
@@ -235,6 +236,38 @@ for (const [nome, me, other, dir] of SIDES) {
     assert(closedBy(w, other, 'stall'), JSON.stringify(w.closed));
   });
 }
+test('disputa pela mesma pilha: as duas cartas voltam (ninguém ganha fingindo simultaneidade)', () => {
+  for (let seed = 1; seed < 3000; seed++) {
+    const d0 = SE.deal(seed); const d = [...d0.hand[0], ...d0.hand[1], ...d0.draw[0], ...d0.draw[1], d0.center[0][0], d0.center[1][0]];
+    const st = SN.initial(d); if (st.stuck) continue;
+    const a = SE.legal(st.s, 0), b = SE.legal(st.s, 1);
+    for (const x of a) for (const y of b) {
+      if (x.pile !== y.pile) continue;
+      const ca = st.s.hand[0][x.slot], cb = st.s.hand[1][y.slot];
+      const A = { k: 'p', c: ca, p: x.pile, b: 0 }, B = { k: 'p', c: cb, p: y.pile, b: 0 };
+      const ab = SN.apply(SN.apply(st, 0, A), 1, B), ba = SN.apply(SN.apply(st, 1, B), 0, A);
+      if (ab || ba) continue;                                   // não é disputa de verdade
+      const r = SN.merge(st, [[A], [B]], 1, 1, 12345);
+      assert(r.dropped[0].has(0) && r.dropped[1].has(0), 'as duas descartadas');
+      assert(SN.hash(r.st) === SN.hash(st), 'estado igual ao de antes');
+      return;
+    }
+  }
+  throw new Error('nenhuma disputa encontrada');
+});
+test('moeda: equilibrada e sem padrão por rodada (regressão do FNV)', () => {
+  let ones = 0, n = 0;
+  for (let s = 0; s < 200; s++) { const seed = (s * 2654435761) >>> 0; for (let i = 0; i < 20; i++) { ones += SN.coin(seed, i, i); n++; } }
+  assert(ones / n > 0.45 && ones / n < 0.55, 'moeda viciada: ' + (ones / n));
+  const seed = 987654321; const row = Array.from({ length: 32 }, (_, i) => SN.coin(seed, i, i)).join('');
+  assert(/0/.test(row) && /1/.test(row), 'a moeda muda ao longo da partida');
+});
+test('prazo da revanche: os dois pediram e a rodada não começa = tempo esgotado', async () => {
+  const w = await playMatch(5, { tap: (d, m) => (d === 'h>g' && m.t === 'sc' && m.r === 2) ? [] : [m] });
+  w.guest.again(); w.host.again();
+  for (let i = 0; i < 25; i++) await w.pump(1000);
+  assert(closedBy(w, 'guest', 'timeout'), JSON.stringify(w.closed));
+});
 test('anfitrião não aceita "go", compromisso duplicado nem revanche fora de hora', async () => {
   const w = await started(); w.host.receive(REG.check({ t: 'go', r: 1 })); assert(closedBy(w, 'host', 'protocol'));
   const w2 = await started(); w2.host.receive(REG.check({ t: 'sc', r: 1, c: C.b64u(C.randomBytes(32)) })); assert(closedBy(w2, 'host', 'protocol'));

@@ -41,7 +41,10 @@ import com.google.android.gms.nearby.connection.PayloadTransferUpdate;
 import com.google.android.gms.nearby.connection.Strategy;
 
 import java.util.ArrayList;
+import java.text.Normalizer;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
@@ -72,10 +75,11 @@ public class NearbyPlugin extends Plugin {
     private static final int MAX_BYTES = 4096;
     private static final int MAX_NAME = 24;
     private static final int MAX_FOUND = 32;
-    private static final long PENDING_MS = 10000;      // conexão aceita que não completa nisso perde a vaga
+    private static final long PENDING_MS = 6000;       // conexão aceita que não completa nisso perde a vaga
     private static final int RATE_PER_SEC = 60;         // payloads por segundo de um aparelho antes de derrubar
     private static final Pattern B64URL = Pattern.compile("^[A-Za-z0-9_-]{1,5462}$");
-    private static final Pattern NAME_JUNK = Pattern.compile("[\\p{Cc}\\p{Cf}\\u2028\\u2029]");
+    // controles, formatação, marcas combinantes (Zalgo) e caracteres "invisíveis" (preenchedores Hangul, braille vazio)
+    private static final Pattern NAME_JUNK = Pattern.compile("[\\p{Cc}\\p{Cf}\\p{M}\\u2028\\u2029\\u115F\\u1160\\u3164\\uFFA0\\u2800]");
 
     private enum Mode { NONE, HOST, GUEST }
 
@@ -87,7 +91,13 @@ public class NearbyPlugin extends Plugin {
     private boolean advertising = false;
     /** endpoint -> "pending" | "connected" */
     private final Map<String, String> peers = new HashMap<>();
-    private final Map<String, String> found = new HashMap<>();
+    /** salas achadas, na ordem em que apareceram; cheia, a mais antiga sai (anúncios falsos não escondem a real) */
+    private final LinkedHashMap<String, String> found = new LinkedHashMap<>();
+    /** muda a cada início/parada: resposta atrasada de uma tentativa velha não mexe na nova */
+    private long gen = 0;
+    /** endpoint -> número da tentativa pendente (o prazo velho não derruba uma tentativa nova do mesmo id) */
+    private final Map<String, Long> pendingTok = new HashMap<>();
+    private long tok = 0;
     private String guestTarget = null;
     private final Handler main = new Handler(Looper.getMainLooper());
     /** endpoint -> [início da janela de 1 s, contagem] */
@@ -201,17 +211,24 @@ public class NearbyPlugin extends Plugin {
         String name = clean(call.getString("name"));
         if (mp == null || mp < 1 || mp > 7) { call.reject("maxPeers inválido", "BAD_ARGS"); return; }
         if (!ready(call)) return;
+        final long g;
         synchronized (lock) {
             stopAllLocked();
             mode = Mode.HOST;
             maxPeers = mp;
             myName = name;
+            g = gen;
         }
         Strategy strategy = mp == 1 ? Strategy.P2P_POINT_TO_POINT : Strategy.P2P_STAR;
         AdvertisingOptions opts = new AdvertisingOptions.Builder().setStrategy(strategy).build();
         client.startAdvertising(name, SERVICE_ID, lifecycle, opts)
-            .addOnSuccessListener(v -> { synchronized (lock) { advertising = true; } call.resolve(); })
-            .addOnFailureListener(e -> { synchronized (lock) { mode = Mode.NONE; } call.reject("não deu para anunciar", "ADVERTISE_FAILED"); });
+            .addOnSuccessListener(v -> {
+                boolean stale;
+                synchronized (lock) { stale = gen != g; if (!stale) advertising = true; }
+                if (stale) client.stopAdvertising();      // parado enquanto começava: não fica no ar
+                call.resolve();
+            })
+            .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) mode = Mode.NONE; } call.reject("não deu para anunciar", "ADVERTISE_FAILED"); });
     }
 
     /* ---------------- convidado ---------------- */
@@ -220,16 +237,23 @@ public class NearbyPlugin extends Plugin {
     public void startDiscovery(PluginCall call) {
         String name = clean(call.getString("name"));
         if (!ready(call)) return;
+        final long g;
         synchronized (lock) {
             stopAllLocked();
             mode = Mode.GUEST;
             maxPeers = 1;
             myName = name;
+            g = gen;
         }
         DiscoveryOptions opts = new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_POINT_TO_POINT).build();
         client.startDiscovery(SERVICE_ID, discovery, opts)
-            .addOnSuccessListener(v -> call.resolve())
-            .addOnFailureListener(e -> { synchronized (lock) { mode = Mode.NONE; } call.reject("não deu para procurar", "DISCOVERY_FAILED"); });
+            .addOnSuccessListener(v -> {
+                boolean stale;
+                synchronized (lock) { stale = gen != g; }
+                if (stale) client.stopDiscovery();
+                call.resolve();
+            })
+            .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) mode = Mode.NONE; } call.reject("não deu para procurar", "DISCOVERY_FAILED"); });
     }
 
     @PluginMethod
@@ -277,7 +301,7 @@ public class NearbyPlugin extends Plugin {
         String id = call.getString("id");
         if (id == null) { call.reject("id", "BAD_ARGS"); return; }
         boolean known;
-        synchronized (lock) { known = peers.remove(id) != null; if (id.equals(guestTarget)) guestTarget = null; }
+        synchronized (lock) { known = peers.containsKey(id); dropLocked(id); }
         if (known) client.disconnectFromEndpoint(id);
         call.resolve();
     }
@@ -296,12 +320,22 @@ public class NearbyPlugin extends Plugin {
             client.stopAllEndpoints();
         }
         advertising = false;
+        gen++;
         main.removeCallbacksAndMessages(null);
         rate.clear();
+        pendingTok.clear();
         peers.clear();
         found.clear();
         guestTarget = null;
         mode = Mode.NONE;
+    }
+
+    /** Tira um endpoint de todos os registros. Chamar com o lock. */
+    private void dropLocked(String id) {
+        peers.remove(id);
+        rate.remove(id);
+        pendingTok.remove(id);
+        if (id.equals(guestTarget)) guestTarget = null;
     }
 
     @Override
@@ -332,7 +366,13 @@ public class NearbyPlugin extends Plugin {
             String name = clean(info.getEndpointName());
             synchronized (lock) {
                 if (mode != Mode.GUEST) return;
-                if (!found.containsKey(id) && found.size() >= MAX_FOUND) return;   // vizinhança barulhenta não enche a memória
+                if (!found.containsKey(id) && found.size() >= MAX_FOUND) {        // cheia: sai a mais antiga
+                    Iterator<String> it = found.keySet().iterator();
+                    String old = it.next(); it.remove();
+                    JSObject gone = new JSObject();
+                    gone.put("type", "lost"); gone.put("id", old);
+                    notifyListeners("nearby", gone);
+                }
                 found.put(id, name);
             }
             JSObject e = new JSObject();
@@ -364,14 +404,20 @@ public class NearbyPlugin extends Plugin {
                 } else {
                     accept = false;
                 }
-                if (accept) peers.put(id, "pending");
+                if (accept) { peers.put(id, "pending"); pendingTok.put(id, ++tok); }
             }
             if (!accept) { client.rejectConnection(id); return; }
+            final long myTok;
+            synchronized (lock) { Long t = pendingTok.get(id); myTok = t == null ? -1 : t; }
             client.acceptConnection(id, payloads);
             // se não virar "connected" a tempo, libera a vaga (ninguém segura a sala só iniciando conexões)
             main.postDelayed(() -> {
                 boolean drop;
-                synchronized (lock) { drop = "pending".equals(peers.get(id)); if (drop) { peers.remove(id); if (id.equals(guestTarget)) guestTarget = null; } }
+                synchronized (lock) {
+                    Long t = pendingTok.get(id);
+                    drop = "pending".equals(peers.get(id)) && t != null && t == myTok;   // só o prazo DESTA tentativa
+                    if (drop) dropLocked(id);
+                }
                 if (drop) {
                     client.disconnectFromEndpoint(id);
                     JSObject e = new JSObject();
@@ -387,8 +433,9 @@ public class NearbyPlugin extends Plugin {
             boolean stopAdv = false;
             synchronized (lock) {
                 if (!"pending".equals(peers.get(id))) return;
-                if (!ok) { peers.remove(id); if (id.equals(guestTarget)) guestTarget = null; }
+                if (!ok) dropLocked(id);
                 else {
+                    pendingTok.remove(id);
                     peers.put(id, "connected");
                     if (mode == Mode.HOST && peers.size() >= maxPeers && advertising) { advertising = false; stopAdv = true; }
                 }
@@ -402,9 +449,9 @@ public class NearbyPlugin extends Plugin {
         @Override
         public void onDisconnected(@NonNull String id) {
             synchronized (lock) {
-                rate.remove(id);
-                if (peers.remove(id) == null) return;
-                if (id.equals(guestTarget)) guestTarget = null;
+                boolean known = peers.containsKey(id);
+                dropLocked(id);
+                if (!known) return;
             }
             JSObject e = new JSObject();
             e.put("type", "disconnected"); e.put("id", id);
@@ -427,7 +474,7 @@ public class NearbyPlugin extends Plugin {
             if (flood || !connected || b == null || b.length == 0 || b.length > MAX_BYTES) {
                 // arquivo, stream, vazio, grande demais ou de quem não está conectado: derruba
                 if (p.getType() != Payload.Type.BYTES) client.cancelPayload(p.getId());
-                synchronized (lock) { peers.remove(id); }
+                synchronized (lock) { dropLocked(id); }
                 client.disconnectFromEndpoint(id);
                 JSObject e = new JSObject();
                 e.put("type", "disconnected"); e.put("id", id);
@@ -447,7 +494,7 @@ public class NearbyPlugin extends Plugin {
     /** Nome vindo de fora (ou da página): sem caracteres de controle/formatação, no máximo MAX_NAME pontos de código. */
     static String clean(String s) {
         if (s == null) return "Jogador";
-        String t = NAME_JUNK.matcher(s).replaceAll("").trim();
+        String t = NAME_JUNK.matcher(Normalizer.normalize(s, Normalizer.Form.NFC)).replaceAll("").trim();
         int cps = t.codePointCount(0, t.length());
         if (cps > MAX_NAME) t = t.substring(0, t.offsetByCodePoints(0, MAX_NAME));
         return t.isEmpty() ? "Jogador" : t;

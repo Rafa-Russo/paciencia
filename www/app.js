@@ -757,7 +757,7 @@ function showWin() {
   const rec = recordWin(S.variant, S.t, S.moves);
   const best = loadStats()[S.variant];
   const tags = (rec.first ? '' : (rec.time ? '<span class="newrec">Novo recorde de tempo!</span>' : '') + (rec.moves ? '<span class="newrec">Novo recorde de jogadas!</span>' : ''));
-  $('#winStats').innerHTML = `${S.moves} jogadas em ${fmt(S.t)}<br><small>Seus recordes: ${fmt(safeInt(best.bestTime) || 0)} · ${safeInt(best.bestMoves) || 0} jogadas</small>` + (tags ? '<br>' + tags : '<br><span class="newrec">Primeira vitória neste modo!</span>');
+  $('#winStats').innerHTML = `${safeInt(S.moves) || 0} jogadas em ${fmt(safeInt(S.t) || 0)}<br><small>Seus recordes: ${fmt(safeInt(best.bestTime) || 0)} · ${safeInt(best.bestMoves) || 0} jogadas</small>` + (tags ? '<br>' + tags : '<br><span class="newrec">Primeira vitória neste modo!</span>');
   renderRecords();
   $('#win').classList.add('on');
   celebrate();
@@ -1150,8 +1150,8 @@ let MPX = null, mpState = null;
 const MP_ERR = {
   timeout: 'A conexão demorou demais.', transport: 'A conexão caiu.', 'peer-left': 'O outro jogador saiu.',
   protocol: 'O outro aparelho mandou algo inesperado. Conexão encerrada.', crypto: 'Não foi possível conectar com segurança. Confiram se os dois estão com o app atualizado e tentem de novo.',
-  cheat: 'Partida anulada: o outro aparelho fez uma jogada inválida.', desync: 'Partida anulada: os dois celulares discordaram do jogo.',
-  version: 'O outro celular está com outra versão do app.', full: 'A sala já está cheia.', unsupported: 'Este aparelho não tem suporte a este modo.',
+  cheat: 'Partida anulada: o outro aparelho fez uma jogada inválida.',
+  version: 'O outro celular está com outra versão do app.', desync: 'A conexão ficou instável demais para o Speed (ou os apps estão em versões diferentes). Partida encerrada.', full: 'A sala já está cheia.', unsupported: 'Este aparelho não tem suporte a este modo.',
   'too-many': 'Tentativas demais. Comece de novo.', refused: 'Não deu para entrar nessa sala. Tente de novo.', expired: 'Esse convite venceu. Peça um novo.', stall: 'O outro parou de jogar. Partida encerrada.', closed: null, user: null,
 };
 const mpMsg = code => (code in MP_ERR ? MP_ERR[code] : 'A conexão foi encerrada.');
@@ -1279,6 +1279,13 @@ function mpOnEvent(e) {
 }
 function mpClosed(code) {
   MPX = null;
+  // partida já terminada: mantém a mesa e o resultado na tela; só a revanche deixa de existir
+  if (SPD && SPD.net && SPD.over) {
+    SPD.mp = null; SPD.closed = true;
+    $('#winNew').textContent = 'Revanche indisponível'; $('#winNew').disabled = true;
+    toast(code === 'peer-left' || code === 'user' ? 'O outro jogador saiu.' : 'A conexão foi encerrada.', 3000);
+    return;
+  }
   // antes da partida, erros de protocolo, cripto e versão têm a mesma frase: quem estiver no meio da conexão
   // consegue provocar qualquer um deles, então o texto não deve afirmar a causa
   if (!(SPD && SPD.net) && (code === 'protocol' || code === 'version')) code = 'crypto';
@@ -1386,7 +1393,7 @@ function spNetEvent(ev) {
       break;
     }
     case 'over': {
-      SPD.over = true; clearInterval(spTimer); spTimer = null; spEndDrags(); spRender(false);
+      SPD.over = true; SPD.unconfirmed = !!ev.unconfirmed; clearInterval(spTimer); spTimer = null; spEndDrags(); spRender(false);
       const me = SPD; setTimeout(() => { if (SPD === me && SPD.over) spShowEnd(); }, 650); break;
     }
     case 'again-asked': toast(`${SPD.opp} quer revanche.`, 2200); break;
@@ -1399,10 +1406,10 @@ function spNetShowEnd() {
   const s = SPD.m.s, w = s.over.winner, secs = Math.floor(SPD.m.clock / 1000);
   const l0 = SE.left(s, 0), l1 = SE.left(s, 1);
   $('#win h2').textContent = w === 0 ? 'Você venceu!' : w === 1 ? `${SPD.opp} foi mais rápido` : 'Empate';
-  const small = mpEl('small', { text: `Sobraram ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para ${SPD.opp}` });
+  const small = mpEl('small', { text: `Sobraram ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para ${SPD.opp}` + (SPD.unconfirmed ? ' · o outro aparelho parou de responder antes de confirmar o fim' : '') });
   $('#winStats').replaceChildren(document.createTextNode('Speed a dois · ' + fmt(secs)), document.createElement('br'), small);
   const again = SPD.ctl.wantAgain && SPD.ctl.wantAgain[SPD.ctl.me];
-  $('#winNew').textContent = again ? `Esperando ${SPD.opp}…` : 'Revanche'; $('#winNew').disabled = !!again;
+  $('#winNew').textContent = SPD.closed ? 'Revanche indisponível' : again ? `Esperando ${SPD.opp}…` : 'Revanche'; $('#winNew').disabled = !!again || !!SPD.closed;
   $('#win').classList.add('net', 'on');
 }
 
