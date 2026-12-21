@@ -58,3 +58,24 @@ Estão em "Limites conhecidos" em `multiplayer.md`: cartas visíveis para um app
 - **Vizinho por perto (Nearby):** quem está perto consegue atrapalhar a sala com tentativas repetidas, ou ficar parado na tela dos emojis até 1 minuto. O anfitrião vê os emojis e pode recusar. É o equivalente a interferir no rádio.
 - **Convite interceptado:** quem tem o texto do convite entra no lugar do amigo. A defesa é conferir os emojis com a pessoa por outro meio.
 - **Plugins nativos alcançáveis por um XSS** (troca do caminho do servidor, instalador de APK): nenhum XSS foi encontrado, e a CSP agora barra script inline. O atualizador do app baixar APK sem conferir hash é anterior ao multiplayer e fica como recomendação.
+
+## Rodada 3 (commit `411f399`, agentes novos, só nos vetores corrigidos)
+
+| Vetor | Resultado | Achados |
+| --- | --- | --- |
+| Criptografia | Nada quebrado: psk e contexto chegam à derivação com qualquer tipo de buffer; moeda sem viés nem correlação | Moeda ainda decidia quando nenhuma das duas jogadas valia sozinha (baixa); testar emojis e abortar no Nearby (baixa, ~1 em 800 mil por pareamento) |
+| Conexões extras | Nunca houve 2ª vaga, nem com 20 conexões simultâneas | Vizinho parado na confirmação segurava a vaga 60 s por vez; pausa trava o legítimo (inerente) |
+| Entrada malformada e DoS | ~70 mil quadros e eventos e 142 mil operações concorrentes no plugin Java sem erro, travamento ou vazamento | Travar na confirmação não disparava a pausa (baixa) |
+| Convite | **Candidato escondido atrás de `\n` solto passava pelo filtro do SDP** | O agente foi interrompido pelos filtros de segurança da Anthropic antes do relatório; a prova de conceito ficou e foi usada para corrigir. Uma revisão nova, só em Node, não achou outra brecha (cerca de 900 mil entradas) e apontou 4 ajustes baixos |
+
+### Correções
+
+- **SDP:** quebra de linha solta e linha fora do formato `x=` são recusadas; atributo que cite "candidate" fora do formato exato é descartado; a versão limpa é a que vai para o WebRTC; faixas não roteáveis e mDNS em maiúsculas saem. A prova de conceito do agente agora falha nas três variantes.
+- **Disputas:** jogadas simultâneas que não valem nem sozinhas caem juntas (a moeda não decide mais nada que mude o resultado).
+- **Nearby:** confirmação em 30 s; quem trava no pareamento ou na confirmação pesa 5 tentativas, e 2 travadas pausam a sala por 15 s (prova de conceito: recusas ao legítimo caíram de 112 para 12 em 10 ciclos); a ponte JS tem teto próprio de conexões.
+
+### Limites aceitos
+
+- Quem está perto consegue atrapalhar a sala Nearby (tentativas repetidas, 32 salas falsas na lista). Não há autenticação no nível do rádio; o equivalente é interferir no Bluetooth.
+- Quem revela por último no embaralhamento pode desistir depois de ver o baralho; a desistência aparece como saída.
+- O código do convite (com o segredo) fica na mensagem e na área de transferência até o convite vencer.
