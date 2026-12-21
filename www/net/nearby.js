@@ -61,7 +61,8 @@
         case 'found': {
           if (!onRooms) return;
           let name; try { name = nameOk(e.name); } catch (x) { return; }
-          if (!rooms.has(id) && rooms.size >= MAX_ROOMS) rooms.delete(rooms.keys().next().value);   // cheia: sai a mais antiga
+          // cheia: sai a mais antiga. Quem anuncia 32 salas falsas ainda consegue empurrar a real; é como interferir no rádio
+          if (!rooms.has(id) && rooms.size >= MAX_ROOMS) rooms.delete(rooms.keys().next().value);
           rooms.set(id, name); onRooms([...rooms].map(([i, n]) => ({ id: i, name: n })));
           return;
         }

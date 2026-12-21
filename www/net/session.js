@@ -17,14 +17,14 @@
     firstByteMs: 3000,       // anfitrião: quem conecta e fica mudo perde a vaga rápido
     handshakeMs: 10000,      // do link aberto até o canal cifrado
     helloMs: 5000,           // do canal cifrado até a apresentação ("hi") do outro
-    confirmMs: 60000,        // tempo para os dois tocarem em "Os emojis batem"
+    confirmMs: 30000,        // tempo para os dois tocarem em "Os emojis batem"
     pingMs: 1000,            // manda ping se ficou esse tempo sem mandar nada
     deadMs: 10000,           // sem receber nada por esse tempo = conexão perdida
     handshakeFrames: 6,      // quadros aceitos antes do canal cifrado (o protocolo usa 2 ou 3)
     rate: 30, burst: 45,     // mensagens por segundo por par, com folga para rajadas
     attempts: 10,            // pareamentos que falham dentro da janela...
     failWindowMs: 60000,     // ...de 1 minuto...
-    cooldownMs: 30000,       // ...fazem a sala ignorar conexões por 30 s (sem fechar: o jogador legítimo ainda entra depois)
+    cooldownMs: 15000,       // ...fazem a sala ignorar TODAS as conexões por 15 s (sem fechar; o legítimo também espera)
   });
 
   const SESSION_MSGS = {

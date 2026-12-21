@@ -116,9 +116,15 @@
           dropped[0].add(i); dropped[1].add(j); i++; j++;
           continue;
         }
+        if (!x && !u) {
+          // nenhuma vale nem sozinha: as duas caem juntas (avançar só um lado deixaria a ordem depender de sorte)
+          dropped[0].add(i); dropped[1].add(j); i++; j++;
+          continue;
+        }
+        // as duas valem nas duas ordens só quando não mexem na mesma coisa (resultado igual): a moeda só escolhe a vez
         if (ab && ba) w = coin(tieSeed, i, j);
         else if (ab) w = 0; else if (ba) w = 1;
-        else w = x ? 0 : u ? 1 : coin(tieSeed, i, j);     // no máximo uma vale: a que vale vai primeiro
+        else w = x ? 0 : 1;                                  // só uma vale: ela entra, a outra cai
       } else if (r0) w = 0; else if (r1) w = 1;
       else throw new NetError('cheat', 'bases incoerentes');
       const idx = w ? j : i, nx = apply(st, w, L[w][idx]);

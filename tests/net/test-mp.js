@@ -68,6 +68,16 @@ test('convite: só mDNS do WebRTC e IP público em srflx passam (regressão da v
   assert(many.split('\r\n').filter(l => l.startsWith('a=candidate:')).length === 6, 'no máximo 6 no total');
   H.throws(() => RTC.checkSdp(base + 'm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n'), 'protocol', 'duas seções');
 });
+test('convite: candidato escondido atrás de quebra de linha solta é recusado (regressão da rodada 3)', () => {
+  const base = fakeSdp(1);
+  for (const sneaky of ['a=x:1\na=candidate:1 1 udp 1 192.168.1.50 50000 typ host', 'a=x:1\ra=candidate:1 1 udp 1 127.0.0.1 50000 typ host',
+    'a=mid:0\n\na=candidate:1 1 udp 1 10.0.0.1 50000 typ host'])
+    H.throws(() => RTC.checkSdp(base + sneaky + '\r\n'), 'protocol', JSON.stringify(sneaky));
+  for (const odd of [' a=candidate:1 1 udp 1 192.168.1.50 50000 typ host', 'A=candidate:1 1 udp 1 192.168.1.50 50000 typ host'])
+    H.throws(() => RTC.checkSdp(base + odd + '\r\n'), 'protocol', 'linha fora do formato: ' + odd);
+  const out = RTC.checkSdp(base + 'a=x-candidate:1 1 udp 1 192.168.1.50 50000 typ host\r\na=Candidate:1 1 udp 1 192.168.1.50 50000 typ host\r\n');
+  assert(!/192\.168/.test(out), 'menção a candidato fora do formato exato é descartada');
+});
 test('convite: vencido ou com data no futuro é recusado por quem recebe', async () => {
   const mk = now => RTC.encodeCode({ kind: 'offer', id: C.randomBytes(16), psk: C.randomBytes(32), hR: C.randomBytes(32), sdp: fakeSdp(1), now });
   const t0 = Date.now();

@@ -239,7 +239,7 @@ test('sessão: pings mantêm a conexão viva por 2 minutos', async () => {
 });
 test('sessão: confirmação esquecida expira', async () => {
   const e = await connected();
-  await e.step(1000, 125);
+  await e.step(1000, 35);
   assert(e.hp.state === 'closed' && e.gp.state === 'closed');
 });
 test('sessão: pareamento que não termina expira', async () => {
@@ -254,7 +254,7 @@ test('sessão: inundação de mensagens derruba', async () => {
   await e.step(1, 10);
   assert(e.hp.state === 'closed');
 });
-test('sessão: 10 tentativas falhas em 1 min pausam a sala por 30 s, sem fechar', async () => {
+test('sessão: 10 tentativas falhas em 1 min pausam a sala por 15 s, sem fechar', async () => {
   const e = sessions(); let busy = 0; e.host.on('busy', () => busy++);
   for (let i = 0; i < 10; i++) {
     const [la] = linkPair(); la.send = () => {};
@@ -263,7 +263,7 @@ test('sessão: 10 tentativas falhas em 1 min pausam a sala por 30 s, sem fechar'
   }
   assert(!e.host.closed && busy === 1, 'sala continua aberta e avisa');
   const [x] = linkPair(); assert(e.host.attach(x, {}) === null, 'em pausa recusa');
-  await e.step(1000, 31);
+  await e.step(1000, 16);
   const [y] = linkPair(); y.send = () => {}; assert(e.host.attach(y, {}) !== null, 'depois da pausa aceita de novo');
 });
 test('sessão: tentativas espalhadas no tempo não pausam a sala', async () => {

@@ -92,7 +92,9 @@
   function sanitizeSdp(sdp) {
     const lines = sdp.split('\r\n'), out = []; let kept = 0, srflx = 0;
     for (const ln of lines) {
-      if (!ln.startsWith('a=candidate:')) { out.push(ln); continue; }
+      // toda linha é "x=valor" (ou a vazia do fim); qualquer menção a candidato fora do formato exato é descartada
+      if (ln !== '' && !/^[a-z]=/.test(ln)) fail('protocol', 'linha de SDP fora do formato');
+      if (!ln.startsWith('a=candidate:')) { if (!/candidate/i.test(ln)) out.push(ln); continue; }
       const f = ln.slice(12).split(' ');
       // a=candidate:<foundation> <component> <transport> <priority> <address> <port> typ <type> ...
       if (f.length < 8 || f[1] !== '1' || f[2].toLowerCase() !== 'udp' || f[6] !== 'typ') continue;
@@ -110,6 +112,8 @@
     if (typeof sdp !== 'string' || sdp.length < 20 || sdp.length > MAX_SDP) fail('protocol', 'SDP com tamanho inválido');
     if (!sdp.startsWith('v=0\r\n')) fail('protocol', 'SDP sem v=0');
     if (/[^\x20-\x7e\r\n]/.test(sdp)) fail('protocol', 'SDP com caractere inválido');
+    // só CRLF: um \n ou \r solto esconderia uma linha do filtro (o parser do WebRTC também quebra em \n)
+    if (/\r(?!\n)|(?<!\r)\n/.test(sdp)) fail('protocol', 'SDP com quebra de linha solta');
     if (!/\r\na=fingerprint:sha-256 [0-9A-F:]{95}\r\n/.test(sdp)) fail('protocol', 'SDP sem impressão digital');
     if (/\r\nm=(audio|video)/.test(sdp)) fail('protocol', 'SDP com mídia');
     if (!/\r\nm=application /.test(sdp)) fail('protocol', 'SDP sem canal de dados');

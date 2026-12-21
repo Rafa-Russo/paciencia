@@ -91,7 +91,7 @@ public class NearbyPlugin extends Plugin {
     private boolean advertising = false;
     /** endpoint -> "pending" | "connected" */
     private final Map<String, String> peers = new HashMap<>();
-    /** salas achadas, na ordem em que apareceram; cheia, a mais antiga sai (anúncios falsos não escondem a real) */
+    /** salas achadas, na ordem em que apareceram; cheia, a mais antiga sai (sem isso uma enxurrada inicial de falsas esconderia a real para sempre) */
     private final LinkedHashMap<String, String> found = new LinkedHashMap<>();
     /** muda a cada início/parada: resposta atrasada de uma tentativa velha não mexe na nova */
     private long gen = 0;
