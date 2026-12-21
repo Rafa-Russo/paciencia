@@ -1240,7 +1240,7 @@ function restore() {
 /* ---------- atualização do app (só no APK) ---------- */
 const UPD_REPO = 'Rafa-Russo/paciencia';
 const UPD_EVERY = 20 * 3600 * 1000;
-let upd = null;                                   // { version, url, size }
+let upd = null;                                   // { version, url, size, sha256 }
 const isNative = () => !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
 function cmpVer(a, b) {
   const pa = String(a).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0), pb = String(b).replace(/^v/, '').split('.').map(n => parseInt(n, 10) || 0);
@@ -1256,6 +1256,29 @@ function renderUpdate() {
     $('#updTitle').textContent = 'Nova versão ' + upd.version;
     $('#updSub').textContent = 'Você está na ' + window.APP_VERSION + (upd.size ? ' · download de ' + (upd.size / 1048576).toFixed(1) + ' MB' : '');
   }
+}
+/**
+ * Escolhe o APK da release só se tudo bate: tag vX.Y.Z, arquivo Paciencia-X.Y.Z.apk, link das releases DESTE repositório,
+ * tamanho plausível e um SHA-256 conhecido (o "digest" que o GitHub calcula no envio, ou a linha "SHA-256: ..." que o
+ * CI escreve nas notas). Sem hash, a atualização não é oferecida: o app não instala o que não consegue conferir.
+ */
+function pickRelease(j) {
+  if (!j || typeof j.tag_name !== 'string' || !/^v\d{1,4}\.\d{1,4}\.\d{1,4}$/.test(j.tag_name)) return null;
+  const version = j.tag_name.slice(1), name = `Paciencia-${version}.apk`;
+  const asset = (Array.isArray(j.assets) ? j.assets : []).find(x => x && x.name === name);
+  if (!asset) return null;
+  const url = String(asset.browser_download_url || '');
+  if (url !== `https://github.com/${UPD_REPO}/releases/download/v${version}/${name}`) return null;
+  if (!Number.isInteger(asset.size) || asset.size < 500000 || asset.size > 200 * 1048576) return null;
+  let sha = typeof asset.digest === 'string' && /^sha256:[0-9a-f]{64}$/i.test(asset.digest) ? asset.digest.slice(7).toLowerCase() : null;
+  const m = typeof j.body === 'string' && /SHA-256:\s*([0-9a-f]{64})\b/i.exec(j.body);
+  if (m) {
+    const fromBody = m[1].toLowerCase();
+    if (sha && sha !== fromBody) return null;          // as duas fontes discordam: não confia em nenhuma
+    sha = fromBody;
+  }
+  if (!sha) return null;
+  return { version, url, size: asset.size, sha256: sha };
 }
 /** Verificação silenciosa: no máximo 1 vez a cada 20 h, com limite de 8 s, sem avisar de erro. */
 async function checkUpdate(o = {}) {
@@ -1273,10 +1296,10 @@ async function checkUpdate(o = {}) {
     clearTimeout(to);
     if (!r.ok) { if (o.status) o.status.v = 'error'; return null; }
     const j = await r.json();
-    const asset = (j.assets || []).find(x => /\.apk$/i.test(x.name));
     const st = updState(); st.last = Date.now(); lsSet('pac2.upd', JSON.stringify(st));
-    if (!asset || cmpVer(j.tag_name, cur) <= 0) { upd = null; renderUpdate(); if (o.status) o.status.v = 'latest'; return null; }
-    upd = { version: String(j.tag_name).replace(/^v/, ''), url: asset.browser_download_url, size: asset.size };
+    const found = pickRelease(j);
+    if (!found || cmpVer(found.version, cur) <= 0) { upd = null; renderUpdate(); if (o.status) o.status.v = 'latest'; return null; }
+    upd = found;
     renderUpdate();
     return upd;
   } catch (e) { if (o.status) o.status.v = 'error'; return null; }
@@ -1299,10 +1322,16 @@ async function manualUpdate(o = {}) {
   msg.textContent = status.v === 'error' ? 'Não consegui consultar agora. Tente de novo mais tarde.' : 'Você já está na versão mais recente (' + cur + ').';
   return status.v || 'latest';
 }
+const UPD_ERR = {
+  HASH_MISMATCH: 'O arquivo baixado não bate com o da versão oficial. Foi descartado; tente de novo mais tarde.',
+  WRONG_SIGNER: 'A atualização não foi assinada pela mesma chave do app. Foi descartada.',
+  WRONG_PACKAGE: 'O arquivo baixado é de outro app. Foi descartado.',
+  NOT_NEWER: 'O arquivo baixado não é uma versão mais nova. Foi descartado.',
+};
 async function installUpdate() {
   if (!upd) return;
-  const P = window.Capacitor && window.Capacitor.Plugins, fs = P && P.Filesystem, op = P && P.FileOpener;
-  if (!fs || !op) { toast('Atualização automática só funciona no app instalado.'); return; }
+  const P = window.Capacitor && window.Capacitor.Plugins, fs = P && P.Filesystem, op = P && P.FileOpener, uv = P && P.UpdateVerifier;
+  if (!fs || !op || !uv) { toast('Atualização automática só funciona no app instalado.'); return; }
   const bar = $('#updBar'), fill = bar.firstElementChild, go = $('#updGo');
   go.disabled = true; bar.style.display = 'block'; fill.style.width = '0'; go.textContent = 'Baixando…';
   let lis = null;
@@ -1310,6 +1339,15 @@ async function installUpdate() {
     lis = await fs.addListener('progress', p => { if (p.contentLength) fill.style.width = Math.round(100 * p.bytes / p.contentLength) + '%'; });
     const res = await fs.downloadFile({ url: upd.url, path: 'update.apk', directory: 'CACHE', progress: true });
     fill.style.width = '100%';
+    // confere hash, pacote, versão e assinatura no lado nativo ANTES de abrir o instalador
+    go.textContent = 'Conferindo…';
+    try { await uv.verify({ path: res.path, sha256: upd.sha256 }); }
+    catch (e) {
+      try { await fs.deleteFile({ path: 'update.apk', directory: 'CACHE' }); } catch (x) { /* já não existe */ }
+      toast(UPD_ERR[e && e.code] || 'A atualização baixada não passou na conferência e foi descartada.', 5000);
+      go.textContent = 'Atualizar';
+      return;
+    }
     await op.open({ filePath: res.path, contentType: 'application/vnd.android.package-archive' });
     go.textContent = 'Abrindo o instalador…';
   } catch (e) {

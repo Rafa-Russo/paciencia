@@ -72,5 +72,7 @@ jobs:
           if gh release view "v$VER" >/dev/null 2>&1; then
             echo "Release v$VER já existe; só o artefato foi gerado."
           else
-            gh release create "v$VER" "Paciencia-$VER.apk" --title "Paciência $VER" --generate-notes --target "$GITHUB_SHA"
+            # o app confere este hash (e o digest que o GitHub calcula) antes de instalar a atualização
+            SHA=$(sha256sum "Paciencia-$VER.apk" | cut -d' ' -f1)
+            gh release create "v$VER" "Paciencia-$VER.apk" --title "Paciência $VER" --notes "SHA-256: $SHA" --generate-notes --target "$GITHUB_SHA"
           fi

@@ -141,7 +141,9 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
 // atualização do app
 {
   ok('versões: 1.10.0 > 1.9.0 e v1.2.0 = 1.2.0',P.cmpVer('1.10.0','1.9.0')===1&&P.cmpVer('v1.2.0','1.2.0')===0&&P.cmpVer('1.0.9','1.1.0')===-1);
-  const rel=(tag,apk=true)=>async()=>({ok:true,json:async()=>({tag_name:tag,assets:apk?[{name:'Paciencia-x.apk',browser_download_url:'https://example.com/a.apk',size:3000000}]:[]})});
+  const H64='ab'.repeat(32);
+  const asset=(tag,o={})=>Object.assign({name:'Paciencia-'+tag.slice(1)+'.apk',browser_download_url:'https://github.com/Rafa-Russo/paciencia/releases/download/'+tag+'/Paciencia-'+tag.slice(1)+'.apk',size:3000000,digest:'sha256:'+H64},o);
+  const rel=(tag,apk=true,o={},body)=>async()=>({ok:true,json:async()=>({tag_name:tag,body,assets:apk?[asset(tag,o)]:[]})});
   localStorage.removeItem('pac2.upd');
   let u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.3.0')});
   ok('update: detecta versão nova',u&&u.version==='1.3.0'&&document.querySelector('#cfg').classList.contains('dot')&&document.querySelector('#updCard').classList.contains('on'));
@@ -153,6 +155,21 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   ok('update: 404 (repo privado) é ignorado',u===null);
   u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.4.0',false)});
   ok('update: release sem APK é ignorada',u===null);
+  // conferência da origem e do hash
+  u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.4.0')});
+  ok('update: guarda o SHA-256 do digest do GitHub',u&&u.sha256===H64);
+  u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.4.0',true,{digest:undefined})});
+  ok('update: sem hash nenhum, não oferece',u===null);
+  u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.4.0',true,{digest:undefined},'Notas\nSHA-256: '+'cd'.repeat(32))});
+  ok('update: hash das notas da release vale quando não há digest',u&&u.sha256==='cd'.repeat(32));
+  u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.4.0',true,{},'SHA-256: '+'cd'.repeat(32))});
+  ok('update: digest e notas discordando, não oferece',u===null);
+  for(const [nome,o] of [['outro host',{browser_download_url:'https://evil.example/Paciencia-1.4.0.apk'}],['outro repo',{browser_download_url:'https://github.com/outro/paciencia/releases/download/v1.4.0/Paciencia-1.4.0.apk'}],
+    ['nome estranho',{name:'app.apk'}],['tamanho absurdo',{size:10}],['digest malformado',{digest:'sha256:xyz'}]]){
+    u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.4.0',true,o)});ok('update: recusa '+nome,u===null);
+  }
+  u=await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.4.0-rc1')});
+  ok('update: tag fora do padrão é ignorada',u===null);
   localStorage.setItem('pac2.upd',JSON.stringify({last:Date.now()}));
   let called=0;u=await P.checkUpdate({skipNativeCheck:true,current:'1.0.0',fetchImpl:async()=>{called++;return rel('v9.0.0')()}});
   ok('update: no máximo 1 verificação por 20 h',called===0&&u===null);
@@ -169,10 +186,17 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   ok('versão dev: botão avisa',(await P.manualUpdate({current:'dev'}))==='dev');
   // baixar e abrir o instalador (plugins simulados)
   await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.3.0')});
-  let opened=null,dl=null;
-  window.Capacitor={Plugins:{Filesystem:{addListener:async(n,cb)=>{cb({bytes:1,contentLength:2});return{remove(){}}},downloadFile:async a=>{dl=a;return{path:'/data/cache/update.apk'}}},FileOpener:{open:async a=>{opened=a}}}};
+  let opened=null,dl=null,ver=null,del=null,vres=null;
+  window.Capacitor={Plugins:{Filesystem:{addListener:async(n,cb)=>{cb({bytes:1,contentLength:2});return{remove(){}}},downloadFile:async a=>{dl=a;return{path:'/data/cache/update.apk'}},deleteFile:async a=>{del=a}},
+    FileOpener:{open:async a=>{opened=a}},UpdateVerifier:{verify:async a=>{ver=a;if(vres)throw vres;return{ok:true}}}}};
   document.querySelector('#updGo').click();await wait(100);
-  ok('update: baixa o APK e abre o instalador',dl&&dl.url==='https://example.com/a.apk'&&dl.directory==='CACHE'&&opened&&opened.contentType==='application/vnd.android.package-archive'&&opened.filePath==='/data/cache/update.apk',JSON.stringify([dl,opened]));
+  ok('update: baixa, confere no nativo e abre o instalador',dl&&dl.url==='https://github.com/Rafa-Russo/paciencia/releases/download/v1.3.0/Paciencia-1.3.0.apk'&&dl.directory==='CACHE'&&ver&&ver.sha256===H64&&ver.path==='/data/cache/update.apk'&&opened&&opened.contentType==='application/vnd.android.package-archive'&&opened.filePath==='/data/cache/update.apk',JSON.stringify([dl,ver,opened]));
+  for(const code of ['HASH_MISMATCH','WRONG_SIGNER','WRONG_PACKAGE','NOT_NEWER']){
+    opened=null;del=null;vres=Object.assign(new Error('x'),{code});
+    document.querySelector('#updGo').click();await wait(100);
+    ok('update: conferência falhou ('+code+') = não abre o instalador e apaga o arquivo',opened===null&&del&&del.path==='update.apk'&&/descartad/.test(document.querySelector('#toast').textContent));
+  }
+  vres=null;
   document.querySelector('#updLater').click();
   ok('update: "Depois" some com a bolinha',!document.querySelector('#cfg').classList.contains('dot'));
   delete window.Capacitor;localStorage.removeItem('pac2.upd');
