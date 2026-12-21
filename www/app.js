@@ -426,7 +426,22 @@ function updateUi() {
 }
 
 /* ---------- partida ---------- */
-function startTimer() { S.started = true; if (!timerId && !S.won) timerId = setInterval(() => { S.t++; $('#time').textContent = fmt(S.t); }, 1000); }
+function startTimer() { S.started = true; if (menuOpen() || document.hidden) return; if (!timerId && !S.won) timerId = setInterval(() => { S.t++; $('#time').textContent = fmt(S.t); }, 1000); }
+const menuOpen = () => !!document.querySelector('.ov.on:not(#win)');
+/** Relógio das paciências só corre com o jogo começado, sem menu aberto e com o app na frente. */
+function syncPause() {
+  if (!S) return;
+  if (menuOpen() || document.hidden || S.won) stopTimer();
+  else if (S.started) startTimer();
+}
+/** Fecha o que estiver por cima (confirmação, depois menus, depois o resultado). Devolve se fechou algo. */
+function closeTop() {
+  for (const id of ['modal', 'sheetDead', 'sheetCfg', 'sheetNew', 'win']) {
+    const el = $('#' + id);
+    if (el.classList.contains('on')) { el.classList.remove('on'); if (id === 'win') clearFx(); return true; }
+  }
+  return false;
+}
 function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
 function startVariant(id, opts = {}) {
   if (SPD) { stopSpeed(); $('#win h2').textContent = 'Você venceu!'; $('#winNew').textContent = 'Novo jogo'; }
@@ -989,6 +1004,7 @@ function startSpeed(seedIn, o = {}) {
     const box = $('#spIntro'); let n = 3;
     const tick = () => {
       if (!SPD || !box.isConnected) return;
+      if (spPaused()) { setTimeout(tick, 200); return; }   // menu aberto: a contagem espera
       if (n === 0) { box.remove(); spBegin(); return; }
       box.innerHTML = `<div class="count">${n}</div>`; n--;
       setTimeout(tick, 700);
@@ -1337,13 +1353,18 @@ function init() {
   // app no fundo: para os relógios (o tempo não conta e não gasta bateria) e grava a partida
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      stopTimer(); save();
+      save();
       if (SPD) { clearInterval(spTimer); spTimer = null; }
-    } else {
-      if (S && S.started && !S.won) startTimer();
-      if (SPD && SPD.started && !SPD.over) spRun();
-    }
+    } else if (SPD && SPD.started && !SPD.over) spRun();
+    syncPause();
   });
+  // menu aberto = jogo pausado (o Speed já checa isso a cada passo; aqui é o relógio das paciências)
+  const mo = new MutationObserver(syncPause);
+  document.querySelectorAll('.ov').forEach(o => mo.observe(o, { attributes: true, attributeFilter: ['class'] }));
+  // botão voltar do Android: fecha o menu aberto; sem menu, minimiza o app (não fecha o jogo)
+  const AppP = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
+  if (AppP && AppP.addListener) AppP.addListener('backButton', () => { if (!closeTop() && AppP.minimizeApp) AppP.minimizeApp(); });
+  addEventListener('keydown', e => { if (e.key === 'Escape') closeTop(); });
   addEventListener('pagehide', () => save());
   new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); }).observe(board);
   const seed = hashParams.get('seed') ? parseInt(hashParams.get('seed'), 10) : 0;
@@ -1354,7 +1375,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();

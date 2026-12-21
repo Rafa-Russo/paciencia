@@ -44,5 +44,6 @@ Baralhos ilustrados usam a imagem da Toranpu com um índice grande por cima.
 
 ## Android
 
-O Capacitor copia `www/` para dentro do app. Plugins usados: `@capacitor/filesystem` (baixar o APK) e `@capacitor-community/file-opener` (abrir o instalador).
+O Capacitor copia `www/` para dentro do app. Plugins usados: `@capacitor/filesystem` (baixar o APK), `@capacitor-community/file-opener` (abrir o instalador) e `@capacitor/app` (botão voltar: fecha o menu aberto e, sem menu, minimiza o app em vez de fechar).
+Qualquer menu aberto pausa o jogo: o relógio das paciências e a partida do Speed.
 O manifesto declara `REQUEST_INSTALL_PACKAGES` para a atualização.

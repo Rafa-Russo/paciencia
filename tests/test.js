@@ -330,6 +330,30 @@ P.showDead();
   P.startVariant('k1',{seed:3,noAnim:true});await wait(50);
   ok('speed -> paciência: volta ao normal',!document.querySelector('#board').classList.contains('speedmode')&&!!P.S&&document.querySelector('#movesLbl').textContent==='JOGADAS'&&document.querySelectorAll('#board .card').length===52&&document.querySelector('#win h2').textContent==='Você venceu!');
 }
+// ---- menus pausam e "voltar" fecha o menu ----
+{
+  P.startVariant('k1',{seed:3,noAnim:true});await wait(30);
+  const mv=P.GAMES.klondike.moves(P.S.table)[0];P.applyMove(mv);await wait(2200);
+  const t0=P.S.t;ok('relógio anda com o jogo aberto',t0>=1,t0);
+  document.querySelector('#cfg').click();await wait(3200);
+  ok('configurações abertas pausam o relógio',P.S.t===t0,P.S.t+' vs '+t0);
+  ok('voltar fecha o menu (e não o jogo)',P.closeTop()===true&&!document.querySelector('#sheetCfg').classList.contains('on')&&!!P.S);
+  await wait(2200);ok('fechar o menu retoma o relógio',P.S.t>t0);
+  document.querySelector('#new').click();document.querySelector('#modal').classList.add('on');
+  P.closeTop();ok('voltar fecha primeiro a confirmação, depois o menu',document.querySelector('#sheetNew').classList.contains('on')&&!document.querySelector('#modal').classList.contains('on'));
+  P.closeTop();ok('segundo voltar fecha o menu',!document.querySelector('#sheetNew').classList.contains('on'));
+  ok('sem menu, voltar não fecha nada (o app minimiza)',P.closeTop()===false);
+  document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));document.querySelector('#cfg').click();window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}));
+  ok('Esc fecha o menu no navegador',!document.querySelector('#sheetCfg').classList.contains('on'));
+  // Speed: contagem e jogo esperam o menu
+  P.startSpeed(4);await wait(30);document.querySelector('#spGo').click();document.querySelector('#cfg').click();await wait(3000);
+  ok('speed: contagem espera o menu fechar',!P.SPD.started);
+  P.closeTop();await wait(2600);ok('speed: começa depois de fechar o menu',P.SPD.started);
+  document.querySelector('#cfg').click();const c0=P.SPD.m.clock;await wait(1500);
+  ok('speed: configurações pausam a partida',P.SPD.m.clock===c0);
+  P.closeTop();await wait(500);ok('speed: retoma ao fechar',P.SPD.m.clock>c0);
+  P.startVariant('k1',{seed:3,noAnim:true});
+}
 // ---- dica embaixo, tema oled ----
 {
   const bottomY=document.querySelector('#bar').getBoundingClientRect().top;
