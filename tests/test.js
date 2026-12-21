@@ -354,6 +354,17 @@ P.showDead();
   P.closeTop();await wait(500);ok('speed: retoma ao fechar',P.SPD.m.clock>c0);
   P.startVariant('k1',{seed:3,noAnim:true});
 }
+// ---- nada da mesa aparece por cima dos menus ----
+{
+  P.startSpeed(4);await wait(30);document.querySelector('#new').click();await wait(30);
+  const b=document.querySelector('#spGo').getBoundingClientRect();const hit=document.elementFromPoint(b.left+b.width/2,b.top+b.height/2);
+  ok('menu aberto cobre a tela de início do Speed',!!hit.closest('#sheetNew'),hit.id||hit.className);
+  P.closeTop();
+  P.startVariant('k1',{seed:3,noAnim:true});await wait(30);P.showHint();const hc=document.querySelector('#board .card.hint');
+  document.querySelector('#cfg').click();await wait(30);
+  if(hc){const r=hc.getBoundingClientRect();const h2=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);ok('menu aberto cobre a carta da dica',!!h2.closest('.ov'),h2.className);}
+  P.closeTop();
+}
 // ---- dica embaixo, tema oled ----
 {
   const bottomY=document.querySelector('#bar').getBoundingClientRect().top;

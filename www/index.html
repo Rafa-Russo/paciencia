@@ -48,7 +48,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #hud .st small{display:block;font-size:12px;letter-spacing:.08em;color:var(--ink2)}
 #hud .st b{display:block;font-size:22px;font-weight:600;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hud .st:first-child b{font-size:16px;line-height:30px}
-#board{flex:1;position:relative;overflow:hidden;touch-action:none}
+#board{flex:1;position:relative;overflow:hidden;touch-action:none;isolation:isolate}
+/* isolation: o z-index das cartas, da dica e da tela de início do Speed fica preso dentro da mesa e nunca passa por cima dos menus */
 #bar{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;margin:6px 10px calc(env(safe-area-inset-bottom) + 12px);padding:8px 4px;background:var(--bar);border-radius:18px}
 .btn{font:inherit;font-size:15px;font-weight:600;color:var(--ink);background:var(--btn);border:0;border-radius:14px;height:52px;touch-action:manipulation;cursor:pointer}
 #bar button{font:inherit;font-size:14px;font-weight:600;color:var(--ink);background:none;border:0;display:flex;flex-direction:column;align-items:center;gap:4px;padding:4px 0;touch-action:manipulation;cursor:pointer}
