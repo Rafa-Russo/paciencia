@@ -67,11 +67,14 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 - **Ninguém decide a ordem sozinho.** Cada jogador mantém o próprio registro de jogadas. Cada jogada diz a carta, a pilha e quantas jogadas do outro já tinha visto (a "base"). Os dois juntam os registros com a mesma regra e chegam ao mesmo estado:
   - uma jogada que viu a jogada do outro fica depois dela;
   - duas jogadas que não se viram (simultâneas) e cabem em qualquer ordem são ordenadas por uma moeda tirada do sorteio conjunto; se só uma ordem deixa as duas valerem, vale essa;
-  - **se as duas brigam pela mesma pilha (cada uma só vale sozinha), as duas cartas voltam para a mão.** Assim ninguém ganha a pilha fingindo que jogou "ao mesmo tempo";
+  - se as duas brigam pela mesma pilha (cada uma só vale sozinha), a moeda decide quem fica e a outra carta volta para a mão;
+  - se nenhuma vale nem sozinha, as duas caem;
   - uma jogada que fica ilegal na ordem final é descartada nos dois lados, e a carta volta para a mão.
 - **Cada jogada recebida é conferida** contra o estado que quem jogou via naquele momento. Carta fora da mão ou pilha que não aceita encerram a partida como trapaça. Um hash desse estado vem junto para detectar divergência.
-- **Limites da base:** a base não pode passar do que já mandamos nem voltar (isso é trapaça comprovada), e não pode ignorar uma jogada nossa mandada há mais de 1 s (isso encerra como "conexão instável", porque rede lenta e trapaça se confundem).
-- **Largada:** jogada que chega mais de 1 s antes do fim da contagem de quem recebe encerra como "conexão instável".
+- **Limites da base:** a base não pode passar do que já mandamos nem voltar (trapaça comprovada). Também não pode ignorar uma jogada nossa mais velha que um limite que acompanha a rede medida (3 × a pior ida e volta recente + 0,5 s, entre 2 e 5 s). Se ignorar, a partida encerra como "conexão instável", porque rede lenta e trapaça se confundem.
+- **Largada:** o convidado confirma o "go" e o anfitrião mede a ida e volta. Jogada que chega antes do que a rede medida permite (com 0,4 s de folga) encerra como "conexão instável".
+- **Partida interrompida:** se a conexão cai no meio, a mesa fica congelada na tela, com o motivo e sem resultado.
+- **Sinal de app modificado:** no fim, se 8 ou mais cartas do jogador voltaram em disputas, a tela avisa que, se isso acontece sempre com o mesmo adversário, o app dele pode estar modificado. É um sinal, não uma acusação: entre jogadores normais isso é raro.
 - **Fim:** o fim nunca chega por mensagem. Cada lado deduz do estado, e só quando o outro já confirmou todas as suas jogadas; assim nada que ainda está a caminho muda o resultado.
 - **Prazos:** rodada (ou revanche aceita) que não larga em 20 s, jogada sem confirmação por 3 s e "pronto para virar" sem resposta do outro por 10 s encerram a partida. Os prazos rodam em todas as fases. Se a partida já tinha acabado na tela de quem espera a confirmação, o resultado aparece mesmo assim (o perdedor não consegue negar a vitória do outro), marcado como não confirmado.
 - Quando o outro sai depois do fim, o resultado continua na tela; só a revanche fica indisponível.
@@ -80,8 +83,8 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 ## Limites conhecidos
 
 - **Cartas não ficam em segredo.** Os dois aparelhos conhecem a semente do baralho, então um app modificado consegue saber a ordem das cartas. Ninguém consegue fazer jogada ilegal, mas esconder as cartas exigiria um protocolo bem mais complexo ("mental poker").
-- **Anular disputas.** Um app modificado pode fingir que não viu uma jogada de até 1 s atrás para transformar uma disputa em "simultânea". Com a regra atual isso só faz as duas cartas voltarem (ele também perde a jogada); na simulação do pentest, a taxa de vitória do trapaceiro ficou igual à de um honesto.
-- **Largada.** Um app modificado pode começar a jogar até 1 s antes do outro.
+- **O Speed a dois é justo entre amigos, não contra um app modificado.** Sem servidor, "joguei antes de ver a sua" não tem como ser verificado. Na simulação do pentest, um app que finge simultaneidade e disputa na moeda vence cerca de 84% das partidas. Um robô que só reage rápido, sem mentir nada, vence 99%. O app garante o que dá para garantir sem servidor: nenhuma jogada ilegal, nenhuma jogada em nome do outro, nenhum resultado forjado, os dois aparelhos sempre com o mesmo estado e partidas honestas sem falsas acusações.
+- **Largada.** Um app modificado pode começar a jogar alguns décimos de segundo antes do outro (no pentest: sem ganho mensurável e pego em parte das tentativas).
 - **Abandono seletivo.** Quem revela por último no embaralhamento vê o baralho antes do outro e pode sair antes de jogar. O app mostra a saída; não há placar global para punir.
 - **Robô.** Não há como impedir que um app modificado jogue sozinho.
 - **Convite.** O convite é um segredo de uso único. Quem receber o texto do convite antes do amigo consegue entrar no lugar dele. A proteção é a conferência dos emojis **com a pessoa, por outro meio** (de perto, ligação ou mensagem): na tela dela precisam aparecer os mesmos emojis. A tela de confirmação diz isso.

@@ -173,7 +173,7 @@ for (const [nome, me, other, dir] of SIDES) {
   test(`${nome} trapaceiro: fingir não ter visto jogada antiga do outro = encerrada`, until(async () => {
     const w = await started({ tap: (d, m) => { if (d === dir && (m.t === 'mp' || m.t === 'mr') && w.evil) m.b = 0; return [m]; } });
     const O = w[other], ms = O.legal(); if (!ms.length) return 'skip';
-    O.play(ms[0].slot, ms[0].pile); await w.pump(2000);       // jogada do outro já tem mais de 1,5 s
+    O.play(ms[0].slot, ms[0].pile); for (let k = 0; k < 6; k++) await w.pump(500);   // jogada do outro já passou do limite (piso de 2 s)
     const mm = w[me].legal(); if (!mm.length) return 'skip';
     w.evil = true; w[me].play(mm[0].slot, mm[0].pile); await w.pump(400);
     // já tinha confirmado a jogada: mentir sobre a base é trapaça comprovada; sem confirmação, base velha = 'desync'
@@ -195,7 +195,7 @@ for (const [nome, me, other, dir] of SIDES) {
     const w = await started(); w[me]._send({ t: 'ak', r: 1, b: 3 }); await w.pump(400);
     assert(closedBy(w, other, 'cheat'), JSON.stringify(w.closed));
   });
-  test(`${nome} trapaceiro: nunca confirma = tempo esgotado em 5 s`, until(async () => {
+  test(`${nome} trapaceiro: nunca confirma = tempo esgotado em 3 s`, until(async () => {
     const w = await started({ tap: (d, m) => (d === dir && m.t === 'ak') ? [] : [m] });
     const ms = w[other].legal(); if (!ms.length) return 'skip';
     w[other].play(ms[0].slot, ms[0].pile);
@@ -221,7 +221,7 @@ for (const [nome, me, other, dir] of SIDES) {
     await w.pump(10);
     assert(closedBy(w, other, 'desync') || closedBy(w, other, 'cheat'), JSON.stringify(w.closed));
   }));
-  test(`${nome} trapaceiro: nunca vira quando travado = encerra por abandono em 15 s`, async () => {
+  test(`${nome} trapaceiro: nunca vira quando travado = encerra por abandono em 10 s`, async () => {
     const w = await started();
     let stuck = null;
     for (let seed = 1; seed < 3000 && !stuck; seed++) {
@@ -236,7 +236,7 @@ for (const [nome, me, other, dir] of SIDES) {
     assert(closedBy(w, other, 'stall'), JSON.stringify(w.closed));
   });
 }
-test('disputa pela mesma pilha: as duas cartas voltam (ninguém ganha fingindo simultaneidade)', () => {
+test('disputa pela mesma pilha: a moeda decide quem fica e a outra volta (não há anular-e-jogar-de-novo)', () => {
   for (let seed = 1; seed < 3000; seed++) {
     const d0 = SE.deal(seed); const d = [...d0.hand[0], ...d0.hand[1], ...d0.draw[0], ...d0.draw[1], d0.center[0][0], d0.center[1][0]];
     const st = SN.initial(d); if (st.stuck) continue;
@@ -247,9 +247,13 @@ test('disputa pela mesma pilha: as duas cartas voltam (ninguém ganha fingindo s
       const A = { k: 'p', c: ca, p: x.pile, b: 0 }, B = { k: 'p', c: cb, p: y.pile, b: 0 };
       const ab = SN.apply(SN.apply(st, 0, A), 1, B), ba = SN.apply(SN.apply(st, 1, B), 0, A);
       if (ab || ba) continue;                                   // não é disputa de verdade
-      const r = SN.merge(st, [[A], [B]], 1, 1, 12345);
-      assert(r.dropped[0].has(0) && r.dropped[1].has(0), 'as duas descartadas');
-      assert(SN.hash(r.st) === SN.hash(st), 'estado igual ao de antes');
+      const seen = new Set();
+      for (let t = 0; t < 64; t++) {
+        const r = SN.merge(st, [[A], [B]], 1, 1, (t * 2654435761) >>> 0);
+        assert(r.dropped[0].size + r.dropped[1].size === 1, 'exatamente uma fica');
+        seen.add(r.dropped[0].size ? 'convidado' : 'anfitrião');
+      }
+      assert(seen.size === 2, 'a moeda dá a pilha às vezes para um, às vezes para o outro');
       return;
     }
   }

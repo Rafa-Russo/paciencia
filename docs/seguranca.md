@@ -79,3 +79,16 @@ Estão em "Limites conhecidos" em `multiplayer.md`: cartas visíveis para um app
 - Quem está perto consegue atrapalhar a sala Nearby (tentativas repetidas, 32 salas falsas na lista). Não há autenticação no nível do rádio; o equivalente é interferir no Bluetooth.
 - Quem revela por último no embaralhamento pode desistir depois de ver o baralho; a desistência aparece como saída.
 - O código do convite (com o segredo) fica na mensagem e na área de transferência até o convite vencer.
+
+## Rodada 3, oponente trapaceiro (relatório final)
+
+O agente mediu 19 estratégias nos dois papéis com bots de mesma velocidade, rodando as classes reais do protocolo.
+
+- **Achado alto:** a regra da rodada 2, que anulava as duas cartas numa disputa, era explorável. O trapaceiro fingia simultaneidade, anulava a jogada do honesto e jogava de novo na hora: 98% de vitórias.
+- **Correção:** a disputa voltou a ser decidida pela moeda, e quem perde só devolve a própria carta. Com a prova de conceito do agente contra o código novo, o roubo caiu para 82 a 87%, o mesmo patamar da melhor correção que ele mediu (moeda imprevisível, 84%). Entre honestos, as cartas devolvidas por partida caíram de cerca de 4,5 para cerca de 1,1.
+- **Largada:** a folga passou a usar a ida e volta medida no "go" (confirmado pelo convidado) mais 0,4 s. Largar antes deixou de dar vantagem e é pego em 20 a 41% das tentativas.
+- **Falsos positivos:** o limite de "base velha" acompanha a rede medida (3 × a pior ida e volta recente + 0,5 s, entre 2 e 5 s). Em 750 partidas honestas simuladas com redes ruins (picos, rota assimétrica, Bluetooth), só 1 foi encerrada. Antes eram 14% com picos e 94% com rota assimétrica.
+- **Desistência:** se a conexão cai no meio, a mesa fica na tela com "Partida interrompida", em vez de sumir.
+- **Sinal:** 8 ou mais cartas devolvidas numa partida geram um aviso no fim. No pentest, isso dá cerca de 2,5% de falso positivo e pega cerca de 75% dos trapaceiros agressivos.
+
+**Conclusão:** contra um app modificado, o limite é inerente a um jogo de reflexo sem servidor. Um robô honesto já vence 99%. O que o protocolo impede de fato resistiu em todas as rodadas: jogada ilegal, jogada em nome do outro, resultado forjado, estados diferentes nos dois aparelhos e escuta ou adulteração da conexão.

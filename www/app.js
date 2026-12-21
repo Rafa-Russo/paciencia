@@ -1291,7 +1291,18 @@ function mpClosed(code) {
   if (!(SPD && SPD.net) && (code === 'protocol' || code === 'version')) code = 'crypto';
   const msg = mpMsg(code);
   if (SPD && SPD.net) {
-    SPD.mp = null;            // já fechou: stopSpeed não precisa avisar ninguém
+    SPD.mp = null; SPD.closed = true;   // já fechou: stopSpeed não precisa avisar ninguém
+    if (SPD.started && SPD.m.s) {
+      // no meio da partida: a mesa fica congelada na tela, sem resultado, com o motivo
+      SPD.over = true; clearInterval(spTimer); spTimer = null; spEndDrags(); spRender(false);
+      const s = SPD.m.s, l0 = SE.left(s, 0), l1 = SE.left(s, 1);
+      $('#win h2').textContent = 'Partida interrompida';
+      $('#winStats').replaceChildren(document.createTextNode(msg || 'A conexão foi encerrada.'), document.createElement('br'),
+        mpEl('small', { text: `Faltavam ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para ${SPD.opp}. Sem resultado.` }));
+      $('#winNew').textContent = 'Revanche indisponível'; $('#winNew').disabled = true;
+      $('#win').classList.add('net', 'on');
+      return;
+    }
     $('#win').classList.remove('on');
     stopSpeed(); startSpeed();
     if (msg) toast(msg, 4500);
@@ -1378,7 +1389,7 @@ function spNetEvent(ev) {
   if (!SPD || !SPD.net) return;
   switch (ev.type) {
     case 'dealt':
-      SPD.over = false; SPD.started = false; SPD.m.clock = 0; spSel = null;
+      SPD.over = false; SPD.started = false; SPD.m.clock = 0; spSel = null; SPD.bounced = 0;
       $('#win').classList.remove('on', 'net'); $('#winNew').disabled = false;
       spRender(true); break;
     case 'countdown': spNetCountdown(ev.ms); break;
@@ -1387,6 +1398,7 @@ function spNetEvent(ev) {
       if (spSel !== null && !SE.legal(SPD.m.s, 0).some(x => x.slot === spSel)) spSel = null;
       spRender(false); break;
     case 'rejected': {
+      SPD.bounced = (SPD.bounced || 0) + 1;
       spRender(false);
       const el = spEls.get('c' + ev.req.c);       // a carta que voltou para a mão
       if (el) { el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
@@ -1406,7 +1418,9 @@ function spNetShowEnd() {
   const s = SPD.m.s, w = s.over.winner, secs = Math.floor(SPD.m.clock / 1000);
   const l0 = SE.left(s, 0), l1 = SE.left(s, 1);
   $('#win h2').textContent = w === 0 ? 'Você venceu!' : w === 1 ? `${SPD.opp} foi mais rápido` : 'Empate';
-  const small = mpEl('small', { text: `Sobraram ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para ${SPD.opp}` + (SPD.unconfirmed ? ' · o outro aparelho parou de responder antes de confirmar o fim' : '') });
+  // sinal, não prova: entre jogadores normais é raro passar de 8 cartas devolvidas numa partida
+  const many = (SPD.bounced || 0) >= 8 ? ` · ${SPD.bounced} cartas suas voltaram em disputas. Se isso acontece sempre com o mesmo jogador, o app dele pode estar modificado` : '';
+  const small = mpEl('small', { text: `Sobraram ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para ${SPD.opp}` + (SPD.unconfirmed ? ' · o outro aparelho parou de responder antes de confirmar o fim' : '') + many });
   $('#winStats').replaceChildren(document.createTextNode('Speed a dois · ' + fmt(secs)), document.createElement('br'), small);
   const again = SPD.ctl.wantAgain && SPD.ctl.wantAgain[SPD.ctl.me];
   $('#winNew').textContent = SPD.closed ? 'Revanche indisponível' : again ? `Esperando ${SPD.opp}…` : 'Revanche'; $('#winNew').disabled = !!again || !!SPD.closed;
