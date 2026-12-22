@@ -28,7 +28,11 @@ import java.util.regex.Pattern;
  *  2. o SHA-256 do arquivo é igual ao informado pela release do GitHub;
  *  3. o pacote é este mesmo app (com.russo.paciencia);
  *  4. a versão (versionCode) é maior que a instalada;
- *  5. o certificado de assinatura é o mesmo do app instalado.
+ *  5. o certificado de assinatura é o mesmo do app instalado (ou o app instalado está no histórico de rotação
+ *     de chave da atualização, que o próprio Android também aceita);
+ *  6. o versionName é o que a release anunciou.
+ * Abaixo do Android 7 (API 24) a atualização dentro do app fica desligada: lá só a assinatura v1 é conferida
+ * e há falhas conhecidas (Janus, CVE-2017-13156) que esta conferência não consegue pegar.
  *
  * O Android já recusa atualizar com assinatura diferente, mas um APK de OUTRO pacote seria instalado como um app
  * separado sem aviso nenhum. Conferir tudo aqui também dá uma mensagem clara em vez de um erro do instalador.
@@ -38,12 +42,24 @@ public class UpdateVerifierPlugin extends Plugin {
 
     private static final Pattern HEX64 = Pattern.compile("^[0-9a-f]{64}$");
     private static final long MAX_APK = 200L * 1024 * 1024;
+    private static final int MIN_SDK = 24;
+    private static final Pattern VERSION = Pattern.compile("^\\d{1,4}\\.\\d{1,4}\\.\\d{1,4}$");
+
+    /** Diz se este aparelho pode atualizar pelo app (consultado antes de baixar, para não gastar dados à toa). */
+    @PluginMethod
+    public void supported(PluginCall call) {
+        JSObject r = new JSObject();
+        r.put("ok", Build.VERSION.SDK_INT >= MIN_SDK);
+        call.resolve(r);
+    }
 
     @PluginMethod
     public void verify(PluginCall call) {
         String path = call.getString("path");
         String expected = call.getString("sha256");
-        if (path == null || expected == null) { call.reject("parâmetros faltando", "BAD_ARGS"); return; }
+        String version = call.getString("version");
+        if (Build.VERSION.SDK_INT < MIN_SDK) { call.reject("Android antigo demais para atualizar pelo app", "OLD_ANDROID"); return; }
+        if (path == null || expected == null || version == null || !VERSION.matcher(version).matches()) { call.reject("parâmetros faltando", "BAD_ARGS"); return; }
         expected = expected.toLowerCase(Locale.ROOT);
         if (!HEX64.matcher(expected).matches()) { call.reject("hash esperado inválido", "BAD_ARGS"); return; }
         if (path.startsWith("file://")) path = path.substring(7);
@@ -82,9 +98,8 @@ public class UpdateVerifierPlugin extends Plugin {
         }
         if (upd == null || cur == null) { call.reject("não deu para ler o pacote", "BAD_PACKAGE"); return; }
         if (!me.equals(upd.packageName)) { call.reject("o APK é de outro app", "WRONG_PACKAGE"); return; }
-        if (versionCode(upd) <= versionCode(cur)) { call.reject("a versão baixada não é mais nova", "NOT_NEWER"); return; }
-        Set<String> mine = certDigests(signatures(cur)), theirs = certDigests(signatures(upd));
-        if (mine.isEmpty() || theirs.isEmpty() || !mine.equals(theirs)) { call.reject("assinatura diferente da do app instalado", "WRONG_SIGNER"); return; }
+        if (versionCode(upd) <= versionCode(cur) || !version.equals(upd.versionName)) { call.reject("a versão baixada não é a anunciada", "NOT_NEWER"); return; }
+        if (!sameSigner(cur, upd)) { call.reject("assinatura diferente da do app instalado", "WRONG_SIGNER"); return; }
 
         JSObject r = new JSObject();
         r.put("ok", true);
@@ -110,7 +125,9 @@ public class UpdateVerifierPlugin extends Plugin {
 
     @SuppressWarnings("deprecation")
     private static PackageInfo archiveInfo(PackageManager pm, String path) {
-        int flags = Build.VERSION.SDK_INT >= 28 ? PackageManager.GET_SIGNING_CERTIFICATES : PackageManager.GET_SIGNATURES;
+        // No Android 9 e 10, getPackageArchiveInfo só lê os certificados quando GET_SIGNATURES está presente;
+        // só com GET_SIGNING_CERTIFICATES o signingInfo vem nulo e toda atualização seria recusada.
+        int flags = Build.VERSION.SDK_INT >= 28 ? (PackageManager.GET_SIGNING_CERTIFICATES | PackageManager.GET_SIGNATURES) : PackageManager.GET_SIGNATURES;
         return pm.getPackageArchiveInfo(path, flags);
     }
 
@@ -125,11 +142,27 @@ public class UpdateVerifierPlugin extends Plugin {
         return Build.VERSION.SDK_INT >= 28 ? p.getLongVersionCode() : p.versionCode;
     }
 
-    /** Assinantes ATUAIS do APK (sem o histórico de rotação de chave). Com mais de um, todos precisam bater. */
+    /**
+     * Mesmos assinantes atuais (com mais de um, o conjunto inteiro precisa bater) ou rotação de chave legítima:
+     * um único assinante instalado que aparece no histórico (lineage v3) da atualização.
+     */
+    private static boolean sameSigner(PackageInfo cur, PackageInfo upd) {
+        Set<String> mine = certDigests(signatures(cur)), theirs = certDigests(signatures(upd));
+        if (mine.isEmpty() || theirs.isEmpty()) return false;
+        if (mine.equals(theirs)) return true;
+        if (Build.VERSION.SDK_INT < 28 || mine.size() != 1 || upd.signingInfo == null) return false;
+        if (upd.signingInfo.hasMultipleSigners() || !upd.signingInfo.hasPastSigningCertificates()) return false;
+        Signature[] hist = upd.signingInfo.getSigningCertificateHistory();
+        if (hist == null || hist.length < 2) return false;
+        Set<String> past = certDigests(hist);
+        return past.containsAll(mine) && past.containsAll(theirs);
+    }
+
+    /** Assinantes ATUAIS do APK (sem o histórico de rotação de chave). */
     @SuppressWarnings("deprecation")
     private static Signature[] signatures(PackageInfo p) {
         if (Build.VERSION.SDK_INT >= 28) {
-            if (p.signingInfo == null) return new Signature[0];
+            if (p.signingInfo == null) return new Signature[0];   // sem informação de assinatura: recusa
             Signature[] s = p.signingInfo.getApkContentsSigners();
             return s == null ? new Signature[0] : s;
         }
