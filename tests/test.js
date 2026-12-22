@@ -186,17 +186,41 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   ok('versão dev: botão avisa',(await P.manualUpdate({current:'dev'}))==='dev');
   // baixar e abrir o instalador (plugins simulados)
   await P.checkUpdate({force:true,current:'1.0.0',fetchImpl:rel('v1.3.0')});
-  let opened=null,dl=null,ver=null,del=null,vres=null;
-  window.Capacitor={Plugins:{Filesystem:{addListener:async(n,cb)=>{cb({bytes:1,contentLength:2});return{remove(){}}},downloadFile:async a=>{dl=a;return{path:'/data/cache/update.apk'}},deleteFile:async a=>{del=a}},
-    FileOpener:{open:async a=>{opened=a}},UpdateVerifier:{verify:async a=>{ver=a;if(vres)throw vres;return{ok:true}}}}};
+  let opened=null,dl=null,ver=null,del=[],vres=null,sup=true,dlImpl=null,openErr=null,cacheFiles=['update.apk','update-12.apk','outro.txt'];
+  window.Capacitor={Plugins:{Filesystem:{addListener:async(n,cb)=>{cb({bytes:1,contentLength:2});return{remove(){}}},
+      downloadFile:async a=>{dl=a;if(dlImpl)return dlImpl(a);return{path:'/data/cache/'+a.path}},deleteFile:async a=>{del.push(a.path)},readdir:async()=>({files:cacheFiles.map(name=>({name}))})},
+    FileOpener:{open:async a=>{if(openErr)throw openErr;opened=a}},UpdateVerifier:{supported:async()=>({ok:sup}),verify:async a=>{ver=a;if(vres)throw vres;return{ok:true}}}}};
   document.querySelector('#updGo').click();await wait(100);
-  ok('update: baixa, confere no nativo e abre o instalador',dl&&dl.url==='https://github.com/Rafa-Russo/paciencia/releases/download/v1.3.0/Paciencia-1.3.0.apk'&&dl.directory==='CACHE'&&ver&&ver.sha256===H64&&ver.path==='/data/cache/update.apk'&&opened&&opened.contentType==='application/vnd.android.package-archive'&&opened.filePath==='/data/cache/update.apk',JSON.stringify([dl,ver,opened]));
+  ok('update: baixa, confere no nativo e abre o instalador',dl&&dl.url==='https://github.com/Rafa-Russo/paciencia/releases/download/v1.3.0/Paciencia-1.3.0.apk'&&dl.directory==='CACHE'&&/^update-\d+\.apk$/.test(dl.path)&&dl.connectTimeout>0&&dl.readTimeout>0&&ver&&ver.sha256===H64&&ver.version==='1.3.0'&&ver.path==='/data/cache/'+dl.path&&opened&&opened.contentType==='application/vnd.android.package-archive'&&opened.filePath==='/data/cache/'+dl.path,JSON.stringify([dl,ver,opened]));
+  ok('update: limpa APKs antigos do cache (e só eles)',del.includes('update.apk')&&del.includes('update-12.apk')&&!del.includes('outro.txt'),JSON.stringify(del));
+  cacheFiles=[];
   for(const code of ['HASH_MISMATCH','WRONG_SIGNER','WRONG_PACKAGE','NOT_NEWER']){
-    opened=null;del=null;vres=Object.assign(new Error('x'),{code});
+    opened=null;del=[];vres=Object.assign(new Error('x'),{code});
     document.querySelector('#updGo').click();await wait(100);
-    ok('update: conferência falhou ('+code+') = não abre o instalador e apaga o arquivo',opened===null&&del&&del.path==='update.apk'&&/descartad/.test(document.querySelector('#toast').textContent));
+    ok('update: conferência falhou ('+code+') = não abre o instalador e apaga o arquivo',opened===null&&del.length===1&&del[0]===dl.path&&/descartad/.test(document.querySelector('#toast').textContent));
   }
   vres=null;
+  // Android antigo: nem baixa
+  opened=null;dl=null;sup=false;
+  document.querySelector('#updGo').click();await wait(100);
+  ok('update: Android antigo não baixa nem abre nada',dl===null&&opened===null&&/GitHub/.test(document.querySelector('#toast').textContent));
+  sup=true;
+  // download falhou no meio: apaga o pedaço
+  del=[];dlImpl=async()=>{throw new Error('rede')};
+  document.querySelector('#updGo').click();await wait(100);
+  ok('update: download que falha apaga o arquivo parcial',opened===null&&del.length===1&&/^update-\d+\.apk$/.test(del[0])&&/baixar/.test(document.querySelector('#toast').textContent));
+  dlImpl=null;
+  // instalador não abriu: mensagem certa
+  openErr=new Error('x');
+  document.querySelector('#updGo').click();await wait(100);
+  ok('update: falha ao abrir o instalador diz isso (não "baixar")',/instalador/.test(document.querySelector('#toast').textContent));
+  openErr=null;
+  // duas instalações ao mesmo tempo: a segunda é ignorada
+  let release;dlImpl=a=>new Promise(r=>{release=()=>r({path:'/data/cache/'+a.path})});let n=0;const origDl=window.Capacitor.Plugins.Filesystem.downloadFile;
+  window.Capacitor.Plugins.Filesystem.downloadFile=async a=>{n++;return origDl(a)};
+  document.querySelector('#updGo').click();await wait(50);P.installUpdate();await wait(50);
+  ok('update: segunda instalação simultânea não começa outro download',n===1,String(n));
+  release();await wait(100);dlImpl=null;window.Capacitor.Plugins.Filesystem.downloadFile=origDl;
   document.querySelector('#updLater').click();
   ok('update: "Depois" some com a bolinha',!document.querySelector('#cfg').classList.contains('dot'));
   delete window.Capacitor;localStorage.removeItem('pac2.upd');

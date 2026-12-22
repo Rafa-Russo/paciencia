@@ -1292,10 +1292,13 @@ async function checkUpdate(o = {}) {
   try {
     const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
     const to = setTimeout(() => ctl && ctl.abort(), 8000);
-    const r = await f(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: ctl ? ctl.signal : undefined });
-    clearTimeout(to);
-    if (!r.ok) { if (o.status) o.status.v = 'error'; return null; }
-    const j = await r.json();
+    let r, j;
+    try {
+      // o limite de 8 s cobre também a leitura do corpo, não só os cabeçalhos
+      r = await f(`https://api.github.com/repos/${UPD_REPO}/releases/latest`, { headers: { Accept: 'application/vnd.github+json' }, signal: ctl ? ctl.signal : undefined });
+      if (!r.ok) { if (o.status) o.status.v = 'error'; return null; }
+      j = await Promise.race([r.json(), new Promise((_, no) => setTimeout(() => no(new Error('timeout')), 8000))]);
+    } finally { clearTimeout(to); }
     const st = updState(); st.last = Date.now(); lsSet('pac2.upd', JSON.stringify(st));
     const found = pickRelease(j);
     if (!found || cmpVer(found.version, cur) <= 0) { upd = null; renderUpdate(); if (o.status) o.status.v = 'latest'; return null; }
@@ -1326,35 +1329,59 @@ const UPD_ERR = {
   HASH_MISMATCH: 'O arquivo baixado não bate com o da versão oficial. Foi descartado; tente de novo mais tarde.',
   WRONG_SIGNER: 'A atualização não foi assinada pela mesma chave do app. Foi descartada.',
   WRONG_PACKAGE: 'O arquivo baixado é de outro app. Foi descartado.',
-  NOT_NEWER: 'O arquivo baixado não é uma versão mais nova. Foi descartado.',
+  NOT_NEWER: 'O arquivo baixado não é a versão anunciada. Foi descartado.',
 };
+const UPD_OLD_ANDROID = 'Neste Android a atualização pelo app está desligada por segurança. Baixe a versão nova na página do projeto no GitHub.';
+const UPD_FILE = /^update(-\d+)?\.apk$/;
+let updBusy = false;                                // uma instalação por vez: duas ao mesmo tempo misturariam arquivos
+/** Apaga APKs de tentativas anteriores (baixados pela metade, recusados ou já instalados). */
+async function updCleanup(fs) {
+  try {
+    const d = await fs.readdir({ path: '', directory: 'CACHE' });
+    for (const f of (d && d.files) || []) {
+      const n = typeof f === 'string' ? f : f && f.name;
+      if (typeof n === 'string' && UPD_FILE.test(n)) { try { await fs.deleteFile({ path: n, directory: 'CACHE' }); } catch (e) { /* já foi */ } }
+    }
+  } catch (e) { /* pasta vazia ou sem permissão: nada a limpar */ }
+}
 async function installUpdate() {
-  if (!upd) return;
+  if (!upd || updBusy) return;
   const P = window.Capacitor && window.Capacitor.Plugins, fs = P && P.Filesystem, op = P && P.FileOpener, uv = P && P.UpdateVerifier;
   if (!fs || !op || !uv) { toast('Atualização automática só funciona no app instalado.'); return; }
+  const u = Object.assign({}, upd);                 // fotografia: uma busca no meio não troca URL/hash desta instalação
   const bar = $('#updBar'), fill = bar.firstElementChild, go = $('#updGo');
-  go.disabled = true; bar.style.display = 'block'; fill.style.width = '0'; go.textContent = 'Baixando…';
-  let lis = null;
+  updBusy = true;
+  go.disabled = true; fill.style.width = '0';
+  let lis = null, file = null, phase = 'download';
   try {
+    const sup = await uv.supported().catch(() => null);
+    if (!sup || sup.ok !== true) { toast(UPD_OLD_ANDROID, 6000); return; }
+    await updCleanup(fs);
+    bar.style.display = 'block'; go.textContent = 'Baixando…';
     lis = await fs.addListener('progress', p => { if (p.contentLength) fill.style.width = Math.round(100 * p.bytes / p.contentLength) + '%'; });
-    const res = await fs.downloadFile({ url: upd.url, path: 'update.apk', directory: 'CACHE', progress: true });
+    file = 'update-' + Date.now() + '.apk';         // nome novo a cada tentativa
+    const res = await fs.downloadFile({ url: u.url, path: file, directory: 'CACHE', progress: true, connectTimeout: 15000, readTimeout: 30000 });
     fill.style.width = '100%';
     // confere hash, pacote, versão e assinatura no lado nativo ANTES de abrir o instalador
-    go.textContent = 'Conferindo…';
-    try { await uv.verify({ path: res.path, sha256: upd.sha256 }); }
+    phase = 'verify'; go.textContent = 'Conferindo…';
+    try { await uv.verify({ path: res.path, sha256: u.sha256, version: u.version }); }
     catch (e) {
-      try { await fs.deleteFile({ path: 'update.apk', directory: 'CACHE' }); } catch (x) { /* já não existe */ }
-      toast(UPD_ERR[e && e.code] || 'A atualização baixada não passou na conferência e foi descartada.', 5000);
+      try { await fs.deleteFile({ path: file, directory: 'CACHE' }); } catch (x) { /* já não existe */ }
+      const code = e && e.code;
+      toast(code === 'OLD_ANDROID' ? UPD_OLD_ANDROID : UPD_ERR[code] || 'A atualização baixada não passou na conferência e foi descartada.', 5000);
       go.textContent = 'Atualizar';
       return;
     }
+    phase = 'open';
     await op.open({ filePath: res.path, contentType: 'application/vnd.android.package-archive' });
     go.textContent = 'Abrindo o instalador…';
   } catch (e) {
-    toast('Não consegui baixar a atualização. Tente de novo mais tarde.', 4000);
+    if (phase === 'download' && file) { try { await fs.deleteFile({ path: file, directory: 'CACHE' }); } catch (x) { /* não chegou a existir */ } }
+    toast(phase === 'open' ? 'Não consegui abrir o instalador do Android. Tente de novo.' : 'Não consegui baixar a atualização. Tente de novo mais tarde.', 4000);
     go.textContent = 'Atualizar';
   } finally {
     if (lis && lis.remove) lis.remove();
+    updBusy = false;
     go.disabled = false; bar.style.display = 'none';
     setTimeout(() => { go.textContent = 'Atualizar'; }, 4000);
   }
@@ -1413,7 +1440,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, installUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();
