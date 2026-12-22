@@ -303,3 +303,22 @@ test('Nearby: app em segundo plano avisa e a sala fecha', async () => {
   P.emit({ type: 'stopped' }); assert(stopped === 1);
   await NB.stop();
 });
+
+test('Nearby: pede permissão e Bluetooth na hora, e diz o que faltou', async () => {
+  const mk = (st, over) => { const P = Object.assign(fakePlugin(), { status: async () => st, enableBluetooth: async () => { st.bluetooth = true; return { enabled: true }; } }, over || {}); NB._setPlugin(P); return NB.prepare(); };
+  const base = o => Object.assign({ playServices: true, permissions: true, bluetooth: true, location: true }, o);
+  assert(await mk(base()) === 'ok');
+  assert(await mk(base({ bluetooth: false })) === 'ok', 'ligou pelo pedido do sistema');
+  assert(await mk(base({ bluetooth: false }), { enableBluetooth: async () => ({ enabled: false }) }) === 'bt-off');
+  assert(await mk(base({ permissions: false }), { requestPerms: async () => ({ granted: false }) }) === 'denied');
+  assert(await mk(base({ location: false })) === 'loc-off');
+  assert(await mk(base({ playServices: false })) === 'no-play');
+});
+test('Nearby: o código do erro do Android chega à tela', async () => {
+  const e = env(), P = fakePlugin(); P.startHost = P.startDiscovery = async () => { throw Object.assign(new Error('x'), { code: 'NB_8034' }); };
+  NB._setPlugin(P);
+  for (const go of ['hostNearby', 'discoverNearby']) {
+    const A = mp(e, 'Ana', { nearby: NB }); await rejects(A[go](), 'transport');
+    assert(last(A, 'closed').detail === '8034', go);
+  }
+});

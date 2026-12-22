@@ -24,35 +24,58 @@ const clickText = (page, text) => page.evaluate(t => { const b = [...document.qu
     for (const [p, n] of [[A, 'A'], [B, 'B']]) {
       p.on('pageerror', e => ok('sem erro de JS em ' + n, false, e.message));
       await p.setViewport({ width: 390, height: 800 });
+      await p.evaluateOnNewDocument(() => { window.__shared = []; navigator.share = async o => { window.__shared.push(o.text); }; });
       await p.goto(URL); await sleep(400);
     }
     // nomes: B usa um nome com HTML para provar que nada vira marcação
     await A.evaluate(() => { __pac.prefs.mpName = 'Ana'; __pac.openMp(); });
     await B.evaluate(() => { __pac.prefs.mpName = '<img src=x onerror=alert(1)>Bia'; __pac.openMp(); });
-    ok('painel abre com as quatro opções', await A.evaluate(() => document.querySelectorAll('#mpBody .opt').length === 4));
+    await A.screenshot({ path: '/tmp/s-menu.png' });
+    ok('painel abre com três opções', await A.evaluate(() => document.querySelectorAll('#mpBody .opt').length === 3));
     ok('modo perto desativado fora do Android', await A.evaluate(() => document.querySelectorAll('#mpBody .opt[disabled]').length === 2));
 
-    await clickText(A, 'Criar convite');
-    const offer = await until(A, () => { const t = document.querySelector('#mpBody textarea[readonly]'); return t && t.value; }, 15000);
-    ok('convite gerado', !!offer && /^PAC1\./.test(offer), String(offer).slice(0, 30));
-    ok('convite cabe numa mensagem', offer && offer.length < 2500, offer && offer.length);
+    // o caminho do link: mensagem compartilhada -> página do convite -> endereço que o Android entrega ao app
+    const site = await ctxB.newPage(); site.on('pageerror', e => ok('página do convite sem erro', false, e.message));
+    const viaSite = async msg => {
+      const u = /https:\/\/\S+$/.exec(msg)[0];
+      await site.goto('about:blank');
+      await site.goto('file://' + path.join(__dirname, '..', '..', 'site', 'index.html') + u.slice(u.indexOf('#')));
+      const href = await site.evaluate(() => { const a = document.querySelector('#open'); return a.hidden ? '' : a.getAttribute('href'); });
+      const m = /^intent:(\/\/j\/[^#]+)#Intent;scheme=paciencia;package=com\.russo\.paciencia;end$/.exec(href);
+      return m ? 'paciencia:' + m[1] : null;
+    };
+    const open = (p, u) => p.evaluate(x => __pac.mpOpenLink(x), u);
 
-    await clickText(B, 'Tenho um convite');
-    await B.evaluate(t => { document.querySelector('#mpBody textarea').value = 'Bora jogar Speed? ...\n\n' + t; }, offer);
-    await clickText(B, 'Continuar');
-    const answer = await until(B, () => { const t = document.querySelector('#mpBody textarea[readonly]'); return t && t.value; }, 15000);
-    ok('resposta gerada', !!answer && /^PAC1\./.test(answer));
+    await clickText(A, 'Chamar pelo WhatsApp');
+    const inv = await until(A, () => window.__shared[0], 15000);
+    ok('um toque já abre o compartilhar com o link', !!inv && /^Bora jogar Speed\?[^\n]*\nhttps:\/\/rafa-russo\.github\.io\/paciencia\/#PAC1\.[\w-]+\.z$/.test(inv), String(inv).slice(0, 80));
+    ok(`convite cabe numa mensagem (${inv && inv.length})`, inv && inv.length < 1500);
+    const u1 = await viaSite(inv);
+    ok('página do convite monta o link do app', !!u1, u1);
 
-    // anfitrião cola primeiro um lixo (não deve matar o convite) e depois a resposta certa
-    await A.evaluate(() => { document.querySelectorAll('#mpBody textarea')[1].value = 'qualquer coisa'; });
+    await B.evaluate(() => __pac.closeMp());
+    for (const bad of ['paciencia://j/', 'paciencia://x/' + u1.slice(14), 'https://evil.example/' + u1.slice(14), u1 + '/<b>', 'paciencia://j/PAC1.' + 'A'.repeat(200)]) await open(B, bad);
+    ok('links malformados não abrem nada', await B.evaluate(() => !document.querySelector('#sheetMp').classList.contains('on') && !__pac.MPX));
+    await open(B, u1);
+    ok('link abre a pergunta e não conecta sozinho', await B.evaluate(() => __pac.mpState === 'ask' && !__pac.MPX));
+    await B.screenshot({ path: '/tmp/s-ask.png' });
+    await clickText(B, 'Entrar');
+    const ans = await until(B, () => window.__shared[0], 15000);
+    ok('entrar já abre o compartilhar com a resposta', !!ans && /^Entrei![^\n]*\nhttps:\/\/rafa-russo\.github\.io\/paciencia\/#PAC1\.[\w-]+\.z$/.test(ans), String(ans).slice(0, 80));
+    await A.screenshot({ path: '/tmp/s-invite.png' }); await B.screenshot({ path: '/tmp/s-answer.png' });
+    const u2 = await viaSite(ans);
+
+    // colar lixo à mão não mata o convite, e o link da resposta conecta sem colar nada
+    await clickText(A, 'o link não abriu');
+    await A.evaluate(() => { document.querySelector('#mpBody textarea').value = 'qualquer coisa'; });
     await clickText(A, 'Conectar'); await sleep(300);
     ok('resposta inválida não derruba o convite', await A.evaluate(() => __pac.MPX && __pac.MPX.phase === 'inviting'));
-    await A.evaluate(t => { document.querySelectorAll('#mpBody textarea')[1].value = t; }, answer);
-    await clickText(A, 'Conectar');
+    await open(A, u2);
 
     const sasA = await until(A, () => __pac.mpState === 'sas' && [...document.querySelectorAll('#mpBody .sas span')].map(s => s.textContent).join(''), 25000);
     const sasB = await until(B, () => __pac.mpState === 'sas' && [...document.querySelectorAll('#mpBody .sas span')].map(s => s.textContent).join(''), 5000);
     ok('WebRTC conectou e os dois veem emojis', !!sasA && !!sasB, `${sasA} / ${sasB}`);
+    await A.screenshot({ path: '/tmp/s-sas.png' });
     ok('emojis iguais nos dois', sasA === sasB);
     ok('nome hostil aparece como texto', await A.evaluate(() => !document.querySelector('#mpBody img') && document.querySelector('#mpBody').textContent.includes('<img')));
 
@@ -65,6 +88,9 @@ const clickText = (page, text) => page.evaluate(t => { const b = [...document.qu
     ok('painel fechado', await A.evaluate(() => !document.querySelector('#sheetMp').classList.contains('on')));
     const pz = await A.evaluate(async () => { if (__pac.SPD.ctl.phase !== 'play') return 'acabou'; document.querySelector('#sheetCfg').classList.add('on'); const c0 = __pac.SPD.m.clock; await new Promise(r => setTimeout(r, 400)); const c1 = __pac.SPD.m.clock; document.querySelector('#sheetCfg').classList.remove('on'); return c1 > c0 ? 'ok' : 'parou ' + c0 + ' ' + c1 + ' ' + __pac.SPD.ctl.phase; });
     ok('menu aberto não pausa a partida em rede (' + pz + ')', pz === 'ok', pz);
+
+    await open(B, u1);
+    ok('convite tocado durante a partida não derruba a partida', await B.evaluate(() => __pac.SPD && __pac.SPD.net && !document.querySelector('#sheetMp').classList.contains('on')));
 
     // joga alguns segundos pelos dois lados, pela mesma função que o toque usa
     for (let i = 0; i < 60; i++) {

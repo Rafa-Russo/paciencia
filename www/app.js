@@ -1179,8 +1179,29 @@ async function mpShare(text) {
   try { const P = mpPlug('Share'); if (P) await P.share({ text }); else if (navigator.share) await navigator.share({ text }); else await mpCopy(text); }
   catch (e) { /* compartilhamento cancelado */ }
 }
-const MP_INVITE_TXT = c => `Bora jogar Speed? No Paciência, toque em Novo jogo › Speed a dois › Tenho um convite e cole esta mensagem inteira:\n\n${c}`;
-const MP_ANSWER_TXT = c => `Resposta do convite do Speed. Cole no Paciência, em "Cole aqui a resposta":\n\n${c}`;
+/* Convite e resposta viajam como links. O código vai depois do #, que o navegador não manda para o site.
+   O ".z" no fim evita que o WhatsApp corte um código terminado em "-" ou "_". */
+const MP_SITE = 'https://rafa-russo.github.io/paciencia/';
+const mpUrl = c => `${MP_SITE}#${c}.z`;
+const MP_INVITE_TXT = c => `Bora jogar Speed? Toque no link para entrar:\n${mpUrl(c)}`;
+const MP_ANSWER_TXT = c => `Entrei! Toque no link para a gente começar:\n${mpUrl(c)}`;
+/** Link que abriu o app. Só o formato exato passa, e nada se conecta antes de a pessoa tocar em "Entrar". */
+async function mpOpenLink(url) {
+  const m = typeof url === 'string' && /^paciencia:\/\/j\/(PAC1\.[A-Za-z0-9_-]{20,6000})$/.exec(url);
+  if (!m) return;
+  let o;
+  try { o = await PacRTC.decodeCode(m[1]); }
+  catch (e) { toast(e.code === 'expired' ? MP_ERR.expired : e.code === 'version' ? MP_ERR.version : 'Esse link não é válido.', 3500); return; }
+  if (o.kind === 'answer') {
+    if (MPX && MPX.phase === 'inviting') mpAnswer(m[1]);
+    else if (!MPX) toast('Esse convite já fechou. Mande outro.', 3500);
+    return;
+  }
+  if ((SPD && SPD.net && !SPD.over) || (MPX && ['connecting', 'pairing', 'playing'].includes(MPX.phase))) { toast('Termine a partida atual antes de entrar em outra.', 3500); return; }
+  ['sheetNew', 'sheetCfg', 'sheetDead', 'modal'].forEach(id => $('#' + id).classList.remove('on'));
+  if (MPX) closeMp();
+  mpShow('ask', { code: m[1] }); $('#sheetMp').classList.add('on');
+}
 
 function openMp() {
   if (SPD && SPD.net) { toast('Você já está numa partida a dois.'); return; }
@@ -1202,48 +1223,48 @@ function mpShow(st, d = {}) {
   const b = $('#mpBody'), add = (...k) => k.forEach(x => x && b.append(x));
   b.replaceChildren();
   $('#mpCancel').textContent = st === 'menu' ? 'Fechar' : 'Cancelar';
-  if (st === 'menu') {
-    const name = mpEl('input', { type: 'text', maxlength: '20', placeholder: 'Jogador', autocomplete: 'off', enterkeyhint: 'done' });
+  const nameBox = () => {
+    const name = mpEl('input', { type: 'text', maxlength: '20', placeholder: 'Jogador', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Seu nome' });
     name.value = prefs.mpName || '';
     name.oninput = () => { prefs.mpName = name.value.slice(0, 20); savePrefs(); };
-    const near = PacNearby.available(), far = PacRTC.rtcAvailable();
-    add(mpEl('div', { cls: 'lbl', text: 'Seu nome', style: 'margin-top:0' }), name,
-      mpEl('div', { cls: 'lbl', text: 'Perto de você' }),
-      mpEl('div', { cls: 'opts' }, [
-        mpOpt('Criar sala', near ? 'O outro celular procura e entra' : 'Só no app instalado no Android', mpHostNearby, !near),
-        mpOpt('Procurar sala', near ? 'Achar uma sala aberta aqui perto' : 'Só no app instalado no Android', mpDiscover, !near)]),
-      mpEl('div', { cls: 'lbl', text: 'Longe' }),
-      mpEl('div', { cls: 'opts' }, [
-        mpOpt('Criar convite', 'Mande pelo WhatsApp e cole a resposta', mpCreateInvite, !far),
-        mpOpt('Tenho um convite', 'Cole o convite que você recebeu', () => mpShow('paste'), !far)]),
-      mpEl('div', { cls: 'note', text: 'A partida vai direto de um celular para o outro, cifrada, sem servidor. Nos dois celulares aparecem os mesmos emojis: confira antes de jogar.' }));
+    return [mpEl('div', { cls: 'lbl', text: 'Seu nome', style: 'margin-top:0' }), name];
+  };
+  const link = (text, on) => mpEl('button', { cls: 'lnk', text, on });
+  if (st === 'menu') {
+    const near = PacNearby.available(), far = PacRTC.rtcAvailable(), no = 'Só no app instalado no Android';
+    add(...nameBox(),
+      mpEl('div', { cls: 'opts', style: 'margin-top:14px' }, [
+        mpOpt('Chamar pelo WhatsApp', 'Mande um link, de qualquer lugar', mpCreateInvite, !far),
+        mpOpt('Criar sala aqui perto', near ? 'Os dois no mesmo lugar, sem internet' : no, mpHostNearby, !near),
+        mpOpt('Entrar numa sala perto', near ? 'Quando o outro já criou' : no, mpDiscover, !near)]),
+      link('Recebi um convite e o link não abriu', () => mpShow('paste')));
+  } else if (st === 'ask') {
+    add(mpEl('div', { cls: 'step', text: 'Te chamaram para uma partida' }), ...nameBox(),
+      mpEl('button', { cls: 'btn main', style: 'margin-top:14px', text: 'Entrar', on: () => mpJoin(d.code) }),
+      mpEl('div', { cls: 'note', text: 'Depois é só escolher a conversa e mandar a resposta. Só entre se você conhece quem mandou.' }));
   } else if (st === 'hosting') {
-    add(mpWait('Sala aberta. No outro celular: Speed a dois › Procurar sala.'),
-      mpEl('p', { text: `Quem estiver perto vê a sala com o nome “${PacNetSession.cleanName(prefs.mpName)}”.` }));
+    add(mpWait('Sala aberta. Esperando o outro…'),
+      mpEl('p', { text: `No outro celular: Speed a dois › Entrar numa sala perto › “${PacNetSession.cleanName(prefs.mpName)}”.` }));
   } else if (st === 'discovering') {
     add(mpWait('Procurando salas por perto…'), mpEl('div', { cls: 'opts', id: 'mpRooms' }));
     mpRooms(d.rooms || []);
   } else if (st === 'invite') {
-    const code = mpEl('textarea', { cls: 'code', readonly: '' }); code.value = d.code;
-    const ans = mpEl('textarea', { cls: 'code', placeholder: 'Cole aqui a resposta do outro jogador' });
-    add(mpEl('div', { cls: 'step', text: '1. Mande este convite' }), code,
-      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Compartilhar', on: () => mpShare(MP_INVITE_TXT(d.code)) }), mpEl('button', { cls: 'btn', text: 'Copiar', on: () => mpCopy(MP_INVITE_TXT(d.code)) })]),
-      mpEl('div', { cls: 'step', text: '2. Cole aqui a resposta' }), ans,
-      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Colar', on: () => mpPaste(ans) }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: 'Conectar', on: () => mpAnswer(ans.value) })]),
-      mpEl('div', { cls: 'note', text: 'O convite vale por 10 minutos e para uma pessoa só.' }));
-  } else if (st === 'paste') {
-    const ta = mpEl('textarea', { cls: 'code', placeholder: 'Cole aqui a mensagem do convite' });
-    add(mpEl('div', { cls: 'step', text: 'Cole o convite que você recebeu' }), ta,
-      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Colar', on: () => mpPaste(ta) }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: 'Continuar', on: () => mpJoin(ta.value) })]));
+    add(mpWait('Esperando a resposta…'),
+      mpEl('p', { text: 'O outro toca no seu link e te manda um de volta. Toque no link dele para começar. Vale por 10 minutos.' }),
+      mpEl('button', { cls: 'btn main', text: 'Mandar o convite de novo', on: () => mpShare(MP_INVITE_TXT(d.code)) }),
+      link('A resposta chegou e o link não abriu', () => mpShow('pasteAnswer', d)));
+  } else if (st === 'paste' || st === 'pasteAnswer') {
+    const ans = st === 'pasteAnswer', ta = mpEl('textarea', { cls: 'code', placeholder: 'Cole a mensagem aqui' });
+    add(mpEl('div', { cls: 'step', text: ans ? 'Cole a mensagem da resposta' : 'Cole a mensagem do convite' }), ta,
+      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Colar', on: () => mpPaste(ta) }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: ans ? 'Conectar' : 'Continuar', on: () => (ans ? mpAnswer(ta.value) : mpJoin(ta.value)) })]));
   } else if (st === 'answer') {
-    const code = mpEl('textarea', { cls: 'code', readonly: '' }); code.value = d.code;
-    add(mpEl('div', { cls: 'step', text: 'Mande esta resposta de volta' }), code,
-      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Compartilhar', on: () => mpShare(MP_ANSWER_TXT(d.code)) }), mpEl('button', { cls: 'btn', text: 'Copiar', on: () => mpCopy(MP_ANSWER_TXT(d.code)) })]),
-      mpWait('Esperando o outro colar a resposta…'));
+    add(mpWait('Esperando o outro tocar no seu link…'),
+      mpEl('p', { text: 'Mande a resposta para quem te chamou e volte para cá.' }),
+      mpEl('button', { cls: 'btn main', text: 'Mandar a resposta de novo', on: () => mpShare(MP_ANSWER_TXT(d.code)) }));
   } else if (st === 'sas') {
-    add(mpEl('div', { cls: 'step', text: 'Confira com a outra pessoa' }),
+    add(mpEl('div', { cls: 'step', text: 'Os emojis são iguais nos dois celulares?' }),
       mpEl('div', { cls: 'sas', 'aria-label': 'emojis de confirmação' }, d.emojis.map(x => mpEl('span', { text: x }))),
-      mpEl('p', { text: 'Na tela dela precisam aparecer estes mesmos emojis, na mesma ordem. Perguntem um ao outro (de perto, por ligação ou mensagem). Se ela não vê emojis ou vê outros, toque em São diferentes: outro aparelho entrou no lugar dela.' }),
+      mpEl('p', { text: 'Confira com a outra pessoa, de perto, por ligação ou mensagem. Se forem diferentes ou ela não vir nenhum, outro aparelho entrou no lugar dela.' }),
       mpEl('div', { cls: 'note', style: 'margin:0 0 10px', text: `Nome que o outro aparelho mandou: ${d.name}` }),
       mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'São diferentes', on: () => { if (MPX) MPX.refuse(); } }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: 'São iguais', on: () => { if (MPX) MPX.confirm(); } })]));
   } else if (st === 'waiting') {
@@ -1274,10 +1295,10 @@ function mpOnEvent(e) {
       m.onGame = ev => { if (ev.type === 'dealt' && m === MPX) { m.onGame = spNetEvent; startSpeedNet(m, e.ctl, e.name); spNetEvent(ev); } };
       break;
     }
-    case 'closed': mpClosed(e.code); break;
+    case 'closed': mpClosed(e.code, e.detail); break;
   }
 }
-function mpClosed(code) {
+function mpClosed(code, detail) {
   MPX = null;
   // partida já terminada: mantém a mesa e o resultado na tela; só a revanche deixa de existir
   if (SPD && SPD.net && SPD.over) {
@@ -1289,7 +1310,7 @@ function mpClosed(code) {
   // antes da partida, erros de protocolo, cripto e versão têm a mesma frase: quem estiver no meio da conexão
   // consegue provocar qualquer um deles, então o texto não deve afirmar a causa
   if (!(SPD && SPD.net) && (code === 'protocol' || code === 'version')) code = 'crypto';
-  const msg = mpMsg(code);
+  const msg = detail ? `Não deu para usar o modo perto (código ${detail}).` : mpMsg(code);
   if (SPD && SPD.net) {
     SPD.mp = null; SPD.closed = true;   // já fechou: stopSpeed não precisa avisar ninguém
     if (SPD.started && SPD.m.s) {
@@ -1309,14 +1330,15 @@ function mpClosed(code) {
     return;
   }
   if ($('#sheetMp').classList.contains('on')) mpShow('menu');
-  if (msg) toast(msg, 4000);
+  if (msg) toast(msg, detail ? 8000 : 4000);
 }
 async function mpNearbyReady() {
   let r;
   try { r = await PacNearby.prepare(); } catch (e) { r = 'error'; }
   if (r === 'ok') return true;
-  if (r === 'bt-off') confirmBox('Ligue o Bluetooth para achar o outro celular.', () => PacNearby.openBluetoothSettings(), 'Abrir ajustes');
-  else toast({ 'no-play': 'Este modo precisa do Google Play Services.', denied: 'Sem a permissão de dispositivos próximos não dá para achar o outro celular.', unsupported: 'Só funciona no app instalado.' }[r] || 'Não deu para usar o modo perto.', 3500);
+  if (r === 'denied') confirmBox('O Paciência precisa da permissão de dispositivos próximos para achar o outro celular. Em Ajustes, abra Permissões e permita.', () => PacNearby.openSettings('app'), 'Abrir ajustes');
+  else if (r === 'loc-off') confirmBox('Nesta versão do Android, a Localização precisa estar ligada para achar o outro celular.', () => PacNearby.openSettings('location'), 'Abrir ajustes');
+  else toast({ 'bt-off': 'Ligue o Bluetooth para jogar perto.', 'no-play': 'Este modo precisa do Google Play Services.', unsupported: 'Só funciona no app instalado.' }[r] || 'Não deu para usar o modo perto.', 3500);
   return false;
 }
 async function mpHostNearby() {
@@ -1331,18 +1353,18 @@ async function mpDiscover() {
 }
 async function mpConnect(id) {
   if (!MPX) return;
-  try { await MPX.connectNearby(id); } catch (e) { toast('Não deu para entrar nessa sala.'); if (MPX && MPX.phase === 'discovering') mpShow('discovering'); }
+  try { await MPX.connectNearby(id); } catch (e) { toast('Não deu para entrar nessa sala.' + (e.detail ? ` (código ${e.detail})` : ''), 6000); if (MPX && MPX.phase === 'discovering') mpShow('discovering'); }
 }
 async function mpCreateInvite() {
   const m = mpNew(); mpShow('wait', { text: 'Preparando o convite…' });
-  try { const code = await m.createInvite(); if (m === MPX && code) mpShow('invite', { code }); } catch (e) { /* idem */ }
+  try { const code = await m.createInvite(); if (m === MPX && code) { mpShow('invite', { code }); mpShare(MP_INVITE_TXT(code)); } } catch (e) { /* idem */ }
 }
 async function mpJoin(text) {
   // confere o texto antes de abrir conexão: erro de colagem não é erro de rede
   try { await PacRTC.decodeCode(text, 'offer'); }
   catch (e) { toast(e.code === 'version' ? MP_ERR.version : e.code === 'expired' ? MP_ERR.expired : /resposta/.test(e.message) ? 'Isso é uma resposta. Aqui vai o convite que você recebeu.' : 'Não achei um convite válido nesse texto.', 3500); return; }
   const m = mpNew(); mpShow('wait', { text: 'Lendo o convite…' });
-  try { const code = await m.joinInvite(text); if (m === MPX && code) mpShow('answer', { code }); } catch (e) { /* idem */ }
+  try { const code = await m.joinInvite(text); if (m === MPX && code) { mpShow('answer', { code }); mpShare(MP_ANSWER_TXT(code)); } } catch (e) { /* idem */ }
 }
 async function mpAnswer(text) {
   const m = MPX; if (!m) return;
@@ -1754,6 +1776,12 @@ function init() {
     if (SPD && SPD.net && !SPD.over) { confirmBox(`Sair da partida com ${SPD.opp}?`, () => { stopSpeed(); startSpeed(); }, 'Sair'); return; }
     if (AppP.minimizeApp) AppP.minimizeApp();
   });
+  // link de convite: app já aberto (evento) ou aberto pelo link (só na primeira carga da página)
+  if (AppP && AppP.addListener) {
+    AppP.addListener('appUrlOpen', e => { mpOpenLink(e && e.url); });
+    let seen = false; try { seen = !!sessionStorage.getItem('pac2.launch'); sessionStorage.setItem('pac2.launch', '1'); } catch (e) { /* sem armazenamento */ }
+    if (!seen && AppP.getLaunchUrl) AppP.getLaunchUrl().then(r => { if (r && r.url) mpOpenLink(r.url); }).catch(() => {});
+  }
   addEventListener('keydown', e => { if (e.key === 'Escape') closeTop(); });
   addEventListener('pagehide', () => save());
   new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); }).observe(board);
@@ -1765,7 +1793,7 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
+window.__pac = { mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
   get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, installUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;

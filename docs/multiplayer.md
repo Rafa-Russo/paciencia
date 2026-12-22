@@ -7,9 +7,11 @@ Dois celulares jogam Speed um contra o outro, direto de um para o outro, sem ser
 | Modo | Quando | Como funciona |
 | --- | --- | --- |
 | **Perto** | Os dois no mesmo lugar | Nearby Connections do Google: Bluetooth para achar a sala, Wi-Fi direto entre os aparelhos para jogar. Não precisa de internet nem de roteador. Só no app Android com Google Play Services. |
-| **Longe** | Cada um num lugar | WebRTC direto entre os celulares. O convite é copiado e colado (pelo WhatsApp, por exemplo): o anfitrião manda o convite, o outro cola e manda uma resposta, o anfitrião cola a resposta. |
+| **Longe** | Cada um num lugar | WebRTC direto entre os celulares. O anfitrião manda um link pelo WhatsApp, o outro toca, entra e manda um link de resposta, o anfitrião toca nele. Colar a mensagem à mão continua possível se o link não abrir. |
 
 No modo longe, servidores STUN públicos (Google e Cloudflare) só dizem a cada celular qual é o próprio endereço público. Eles não veem nem repassam nada da partida. Não existe relay (TURN): se a rede de um dos dois não permite conexão direta, o app avisa que não deu para conectar.
+
+O link abre `site/index.html`, uma página estática que só repassa o convite ao app (`paciencia://j/<código>`, com o pacote do Paciência fixado). O código vai depois do `#`, que o navegador não envia ao servidor. Um link recebido só abre a pergunta "Entrar": nada se conecta sem esse toque. A página precisa estar publicada no GitHub Pages em `https://rafa-russo.github.io/paciencia/`.
 
 Nos dois modos, as duas telas mostram 4 emojis. Se forem iguais e na mesma ordem, ninguém está no meio da conexão.
 
@@ -58,7 +60,7 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 - O plugin nativo também barra: no máximo `maxPeers` conexões, e para de anunciar quando a sala lota. O convidado só aceita a conexão que ele mesmo pediu.
 - Ping a cada 1 s sem tráfego. Sem receber nada por 10 s, a conexão é dada como perdida.
 - Até 30 mensagens por segundo (rajada de 45). 10 conexões que caem antes da partida em 1 minuto pausam a sala por 30 s (sem fechar).
-- Conexão muda perde a vaga em 3 s; quem pareia e não se apresenta, em 5 s.
+- Conexão muda perde a vaga em 8 s no modo perto (o Nearby pode atrasar a primeira mensagem ao trocar de Bluetooth para Wi-Fi) e em 3 s no longe; quem pareia e não se apresenta, em 5 s. A conferência dos emojis tem 1 min no perto e 3 min no longe.
 
 ## Speed em rede (sem árbitro)
 
@@ -89,7 +91,7 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 - **Robô.** Não há como impedir que um app modificado jogue sozinho.
 - **Convite.** O convite é um segredo de uso único. Quem receber o texto do convite antes do amigo consegue entrar no lugar dele. A proteção é a conferência dos emojis **com a pessoa, por outro meio** (de perto, ligação ou mensagem): na tela dela precisam aparecer os mesmos emojis. A tela de confirmação diz isso.
 - **Endereços de rede.** O convite leva endereços de rede do anfitrião (no máximo 8, filtrados) para quem recebe a mensagem; isso é inerente a uma conexão direta. Os servidores STUN públicos também veem o IP de quem conecta.
-- **Nearby.** Quem está perto consegue tentar conectar várias vezes. Depois de 10 falhas em 1 minuto a sala ignora conexões por 30 s, e conexões mudas perdem a vaga em 3 s (5 s depois do pareamento sem se apresentar). O nome do jogador é anunciado a quem está perto enquanto a sala está aberta.
+- **Nearby.** Quem está perto consegue tentar conectar várias vezes. Depois de 10 falhas em 1 minuto a sala ignora conexões por 30 s, e conexões mudas perdem a vaga em 8 s (5 s depois do pareamento sem se apresentar). O nome do jogador é anunciado a quem está perto enquanto a sala está aberta.
 
 ## Testes
 

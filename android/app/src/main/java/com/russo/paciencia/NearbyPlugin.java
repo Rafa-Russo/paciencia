@@ -1,11 +1,14 @@
 package com.russo.paciencia;
 
 import android.Manifest;
+import android.app.Activity;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.location.LocationManager;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -13,18 +16,22 @@ import android.os.SystemClock;
 import android.provider.Settings;
 import android.util.Base64;
 
+import androidx.activity.result.ActivityResult;
 import androidx.annotation.NonNull;
 import androidx.core.content.ContextCompat;
+import androidx.core.location.LocationManagerCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.getcapacitor.annotation.Permission;
 import com.getcapacitor.annotation.PermissionCallback;
 import com.google.android.gms.common.ConnectionResult;
 import com.google.android.gms.common.GoogleApiAvailability;
+import com.google.android.gms.common.api.ApiException;
 import com.google.android.gms.nearby.Nearby;
 import com.google.android.gms.nearby.connection.AdvertisingOptions;
 import com.google.android.gms.nearby.connection.ConnectionInfo;
@@ -75,7 +82,7 @@ public class NearbyPlugin extends Plugin {
     private static final int MAX_BYTES = 4096;
     private static final int MAX_NAME = 24;
     private static final int MAX_FOUND = 32;
-    private static final long PENDING_MS = 6000;       // conexão aceita que não completa nisso perde a vaga
+    private static final long PENDING_MS = 15000;      // conexão aceita que não completa nisso perde a vaga
     private static final int RATE_PER_SEC = 60;         // payloads por segundo de um aparelho antes de derrubar
     private static final Pattern B64URL = Pattern.compile("^[A-Za-z0-9_-]{1,5462}$");
     // controles, formatação, marcas combinantes (Zalgo) e caracteres "invisíveis" (preenchedores Hangul, braille vazio)
@@ -154,13 +161,26 @@ public class NearbyPlugin extends Plugin {
         return GoogleApiAvailability.getInstance().isGooglePlayServicesAvailable(getContext()) == ConnectionResult.SUCCESS;
     }
 
-    /** Diz à página o que falta: Play Services, permissão, Bluetooth. */
+    /** Até o Android 12L a busca por Bluetooth só acha aparelhos com a Localização do sistema ligada. */
+    private boolean locationOk() {
+        if (Build.VERSION.SDK_INT >= 33) return true;
+        LocationManager lm = (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
+        return lm != null && LocationManagerCompat.isLocationEnabled(lm);
+    }
+
+    /** Código numérico do Nearby/Play Services para mostrar na tela (ex.: 8034 = falta permissão). -1 = desconhecido. */
+    private static String codeOf(Exception e) {
+        return "NB_" + (e instanceof ApiException ? ((ApiException) e).getStatusCode() : -1);
+    }
+
+    /** Diz à página o que falta: Play Services, permissão, Bluetooth, Localização (só Android antigo). */
     @PluginMethod
     public void status(PluginCall call) {
         JSObject r = new JSObject();
         r.put("playServices", playServicesOk());
         r.put("permissions", hasAllPerms());
         r.put("bluetooth", bluetoothOn());
+        r.put("location", locationOk());
         call.resolve(r);
     }
 
@@ -182,11 +202,31 @@ public class NearbyPlugin extends Plugin {
         call.resolve(r);
     }
 
-    /** Abre as configurações de Bluetooth (o Nearby não liga mais os rádios sozinho). */
+    /** Pede para ligar o Bluetooth na própria tela do app (caixa do sistema). */
     @PluginMethod
-    public void openBluetoothSettings(PluginCall call) {
+    public void enableBluetooth(PluginCall call) {
         try {
-            Intent i = new Intent(Settings.ACTION_BLUETOOTH_SETTINGS);
+            startActivityForResult(call, new Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE), "bluetoothDone");
+        } catch (Exception e) {
+            call.reject("não deu para pedir o Bluetooth", "SETTINGS");
+        }
+    }
+
+    @ActivityCallback
+    private void bluetoothDone(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        JSObject r = new JSObject();
+        r.put("enabled", result.getResultCode() == Activity.RESULT_OK || bluetoothOn());
+        call.resolve(r);
+    }
+
+    /** Abre uma tela de ajustes: "app" (permissões do Paciência) ou "location". Nada além dessas duas. */
+    @PluginMethod
+    public void openSettings(PluginCall call) {
+        try {
+            Intent i = "location".equals(call.getString("screen"))
+                ? new Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                : new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getContext().getPackageName(), null));
             i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             getContext().startActivity(i);
             call.resolve();
@@ -228,7 +268,7 @@ public class NearbyPlugin extends Plugin {
                 if (stale) client.stopAdvertising();      // parado enquanto começava: não fica no ar
                 call.resolve();
             })
-            .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) mode = Mode.NONE; } call.reject("não deu para anunciar", "ADVERTISE_FAILED"); });
+            .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) mode = Mode.NONE; } call.reject("não deu para anunciar", codeOf(e)); });
     }
 
     /* ---------------- convidado ---------------- */
@@ -253,7 +293,7 @@ public class NearbyPlugin extends Plugin {
                 if (stale) client.stopDiscovery();
                 call.resolve();
             })
-            .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) mode = Mode.NONE; } call.reject("não deu para procurar", "DISCOVERY_FAILED"); });
+            .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) mode = Mode.NONE; } call.reject("não deu para procurar", codeOf(e)); });
     }
 
     @PluginMethod
@@ -270,7 +310,7 @@ public class NearbyPlugin extends Plugin {
         client.stopDiscovery();
         client.requestConnection(name, id, lifecycle)
             .addOnSuccessListener(v -> call.resolve())
-            .addOnFailureListener(e -> { synchronized (lock) { guestTarget = null; } call.reject("conexão recusada", "CONNECT_FAILED"); });
+            .addOnFailureListener(e -> { synchronized (lock) { guestTarget = null; } call.reject("conexão recusada", codeOf(e)); });
     }
 
     /* ---------------- dados ---------------- */

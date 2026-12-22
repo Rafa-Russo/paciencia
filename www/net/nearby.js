@@ -32,10 +32,18 @@
     let st = await P.status();
     if (!st.playServices) return 'no-play';
     if (!st.permissions) { const r = await P.requestPerms(); if (!r || !r.granted) return 'denied'; st = await P.status(); }
-    if (!st.bluetooth) return 'bt-off';
+    if (!st.bluetooth) { const r = await P.enableBluetooth(); if (!r || !r.enabled) return 'bt-off'; }
+    if (st.location === false) return 'loc-off';
     return 'ok';
   }
-  const openBluetoothSettings = () => { const P = getPlugin(); return P ? P.openBluetoothSettings() : Promise.resolve(); };
+  const openSettings = screen => { const P = getPlugin(); return P ? P.openSettings({ screen }) : Promise.resolve(); };
+  /** Erro do plugin -> NetError. O número do Nearby vai em `detail`, para a tela dizer o que houve. */
+  function pluginError(e) {
+    const x = new NetError('transport', 'Nearby');
+    const m = /^NB_(-?\d{1,6})$/.exec((e && e.code) || '');
+    x.detail = m ? m[1] : String((e && e.code) || 'plugin').replace(/[^A-Z_]/g, '').slice(0, 24);
+    return x;
+  }
 
   /** Operações no plugin em fila: um "parar" atrasado de uma tentativa velha não derruba a nova. */
   let opQueue = Promise.resolve();
@@ -111,7 +119,7 @@
       await listen();
       const r = makeRouter(o.onLink, null, null); r.onStopped = o.onStopped; r.maxLinks = o.maxPeers; current = r;
       try { await P.startHost({ name: o.name, maxPeers: o.maxPeers }); }
-      catch (e) { if (current === r) { current = null; handler = null; } throw new NetError('transport', (e && e.code) || 'ADVERTISE_FAILED'); }
+      catch (e) { if (current === r) { current = null; handler = null; } throw pluginError(e); }
       return { stop: () => stop(r) };
     });
   }
@@ -121,14 +129,14 @@
       await listen();
       const r = makeRouter(o.onLink, o.onRooms, o.onFailed); r.onStopped = o.onStopped; current = r;
       try { await P.startDiscovery({ name: o.name }); }
-      catch (e) { if (current === r) { current = null; handler = null; } throw new NetError('transport', (e && e.code) || 'DISCOVERY_FAILED'); }
+      catch (e) { if (current === r) { current = null; handler = null; } throw pluginError(e); }
       return {
         stop: () => stop(r),
         connect: async (id) => {
           idOk(id); if (!r.rooms.has(id)) throw new NetError('protocol', 'sala desconhecida');
           if (r.wanted) throw new NetError('protocol', 'já conectando');
           r.wanted = id;
-          try { await P.connect({ id }); } catch (e) { r.wanted = null; throw new NetError('transport', (e && e.code) || 'CONNECT_FAILED'); }
+          try { await P.connect({ id }); } catch (e) { r.wanted = null; throw pluginError(e); }
         },
       };
     });
@@ -144,6 +152,6 @@
     });
   }
 
-  root.PacNearby = Object.freeze({ available, prepare, openBluetoothSettings, host, discover, stop: () => stop(null), _setPlugin: p => { plugin = p; listening = null; handler = null; } });
+  root.PacNearby = Object.freeze({ available, prepare, openSettings, host, discover, stop: () => stop(null), _setPlugin: p => { plugin = p; listening = null; handler = null; } });
   if (typeof module !== 'undefined') module.exports = root.PacNearby;
 })(typeof window !== 'undefined' ? window : globalThis);

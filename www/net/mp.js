@@ -14,6 +14,13 @@
   const ANSWER_TRIES = 5;                // respostas erradas coladas antes de o convite morrer
   const LOBBY_MS = 10 * 60 * 1000;       // sala ou busca Nearby aberta sem ninguém por mais que isso fecha sozinha
 
+  /* Folga por transporte. Perto: a primeira mensagem pode atrasar enquanto o Nearby troca de Bluetooth para Wi-Fi.
+     Longe: quem respondeu ainda está no WhatsApp quando a conexão abre e precisa voltar para conferir os emojis. */
+  const SESSION_LIMITS = Object.freeze({
+    nearby: Object.freeze({ firstByteMs: 8000, handshakeMs: 15000, confirmMs: 60000 }),
+    rtc: Object.freeze({ confirmMs: 180000 }),
+  });
+
   class MP {
     /**
      * o.name: nome deste jogador; o.onEvent(e): avisos para a interface; o.game: descrição do jogo (Speed por padrão)
@@ -38,7 +45,7 @@
     _need(...ph) { if (!ph.includes(this.phase)) throw new NetError('protocol', 'ação fora de hora: ' + this.phase); }
 
     _newSession(role) {
-      const s = new SES.Session(Object.assign({ role, game: this.game, name: this.name }, this.timers));
+      const s = new SES.Session(Object.assign({ role, game: this.game, name: this.name, limits: SESSION_LIMITS[this.mode] }, this.timers));
       s.on('sas', p => {
         if (this.peer && this.peer !== p) return;
         this.peer = p; this._phase('pairing');
@@ -99,7 +106,7 @@
         if (this.phase === 'closed') { h.stop(); return; }
         this.stopTransport = () => h.stop();
         this._phase('hosting');
-      } catch (e) { this._close(e.code || 'transport'); throw e; }
+      } catch (e) { this._close(e.code || 'transport', e.detail); throw e; }
     }
     /** O plugin para de anunciar quando a sala lota; se quem entrou saiu antes de confirmar, anuncia de novo. */
     _reopenHost() {
@@ -122,7 +129,7 @@
         if (this.phase === 'closed') { this.disc.stop(); return; }
         this.stopTransport = () => this.disc.stop();
         this._phase('discovering');
-      } catch (e) { this._close(e.code || 'transport'); throw e; }
+      } catch (e) { this._close(e.code || 'transport', e.detail); throw e; }
     }
     async connectNearby(id) {
       this._need('discovering');
@@ -210,7 +217,7 @@
     }
     leave() { this._close('user'); }
 
-    _close(code) {
+    _close(code, detail) {
       if (this.phase === 'closed') return;
       this.phase = 'closed';
       if (this.ctl) this.ctl.stop();
@@ -222,7 +229,7 @@
       if (this.session && !this.session.closed) this.session.close(code);
       for (const f of this.cleanup.splice(0)) { try { f(); } catch (e) { /* já parado */ } }
       if (this.stopTransport) { const f = this.stopTransport; this.stopTransport = null; Promise.resolve().then(f).catch(() => {}); }
-      this._emit({ type: 'closed', code: code || 'closed' });
+      this._emit({ type: 'closed', code: code || 'closed', detail });
     }
   }
 

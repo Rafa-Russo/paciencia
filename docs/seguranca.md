@@ -23,7 +23,7 @@ Registro dos testes de invasão do multiplayer. Cada tipo de ataque foi testado 
 - **Convite:** carrega a data de criação e vence em 15 minutos; o toque duplo em "Conectar" é ignorado; a espera da conexão é cancelável.
 - **Sala Nearby:** falhas contam numa janela de 1 minuto e pausam a sala por 30 s em vez de fechá-la. Conexão muda perde a vaga em 3 s, quem não se apresenta em 5 s, e o plugin libera conexão pendente em 10 s. Pares fechados saem da memória. O plugin limita a 60 mensagens por segundo, para de anunciar quando o app vai para segundo plano sem partida, e uma página nova limpa salas antigas.
 - **Interface:** a tela dos emojis manda conferir com a pessoa por outro meio, e o nome recebido aparece só como detalhe. Erros antes da partida usam uma frase neutra.
-- **Android:** o pedido de localização do Android 12 inclui COARSE, e o manifesto deixou de usar `neverForLocation`, que pode esconder aparelhos da busca.
+- **Android:** o pedido de localização do Android 12 inclui COARSE, e o manifesto deixou de usar `neverForLocation` (revertido na 1.7.6: a lista oficial do Nearby usa a marca, e sem ela o Android 13+ exige uma permissão de localização que o app não pede).
 - **Preexistentes:** recordes do armazenamento local só entram na tela como números, e a página tem CSP. `'unsafe-inline'` em script é necessário porque, em WebViews antigos, o Capacitor injeta a ponte nativa como script inline.
 
 ## Limites aceitos
