@@ -1,6 +1,6 @@
 {
   "name": "paciencia",
-  "version": "1.7.5",
+  "version": "1.7.6",
   "license": "MIT",
   "private": true,
   "description": "Paciência (Klondike) sem anúncios, com 4 temas de carta",
@@ -8,8 +8,10 @@
     "@capacitor-community/file-opener": "^6.0.1",
     "@capacitor/android": "^6.1.2",
     "@capacitor/app": "^6.0.3",
+    "@capacitor/clipboard": "^6.0.3",
     "@capacitor/core": "^6.1.2",
     "@capacitor/filesystem": "^6.0.4",
+    "@capacitor/share": "^6.0.4",
     "@johnmorrisdotca/toranpu": "^2.18.0"
   },
   "devDependencies": {
@@ -20,6 +22,8 @@
     "build:vendor": "esbuild vendor-src/entry.js --bundle --format=iife --global-name=Toranpu --minify --outfile=www/vendor/toranpu.js",
     "test": "sh tests/run.sh",
     "test:perf": "sh tests/perf.sh",
-    "test:monkey": "sh tests/run.sh tests/monkey.js 600000"
+    "test:monkey": "sh tests/run.sh tests/monkey.js 600000",
+    "test:net": "node tests/net/test-net.js && node tests/net/test-speed-net.js '' 100 && node tests/net/test-mp.js && node tests/net/test-box.js",
+    "box:url": "node tools/set-box-url.js"
   }
 }

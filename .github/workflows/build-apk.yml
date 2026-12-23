@@ -2,7 +2,7 @@ name: Build APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'feat/**']   # branches de funcionalidade geram APK de teste (artefato), sem release
     tags: ['v*']
   workflow_dispatch:
 
@@ -42,6 +42,10 @@ jobs:
 
       # pacotes do npm não rodam scripts de instalação no job que tem a chave de assinatura
       - run: npm ci --ignore-scripts
+
+      - name: Testes do multiplayer (protocolo, criptografia, sessão)
+        run: npm run test:net
+
       - run: npx cap sync android
 
       - name: Chave de assinatura
@@ -71,7 +75,8 @@ jobs:
           name: Paciencia-${{ steps.ver.outputs.name }}
           path: Paciencia-*.apk
 
-      - name: Publicar release (só quando a versão do package.json é nova)
+      - name: Publicar release (só na main e quando a versão do package.json é nova)
+        if: github.ref == 'refs/heads/main'
         env:
           GH_TOKEN: ${{ github.token }}
           VER: ${{ steps.ver.outputs.name }}

@@ -436,9 +436,9 @@ function syncPause() {
 }
 /** Fecha o que estiver por cima (confirmação, depois menus, depois o resultado). Devolve se fechou algo. */
 function closeTop() {
-  for (const id of ['modal', 'sheetDead', 'sheetCfg', 'sheetNew', 'win']) {
+  for (const id of ['modal', 'sheetMp', 'sheetDead', 'sheetCfg', 'sheetNew', 'win']) {
     const el = $('#' + id);
-    if (el.classList.contains('on')) { el.classList.remove('on'); if (id === 'win') clearFx(); return true; }
+    if (el.classList.contains('on')) { if (id === 'sheetMp') { closeMp(); return true; } el.classList.remove('on'); if (id === 'win') clearFx(); return true; }
   }
   return false;
 }
@@ -739,10 +739,13 @@ function recordWin(variant, t, moves) {
   all[variant] = r; lsSet('pac2.stats', JSON.stringify(all));
   return out;
 }
+/** Número inteiro não negativo ou null: o que vem do armazenamento local não vira HTML. */
+const safeInt = v => (Number.isFinite(+v) && v !== null && v !== '' ? Math.max(0, Math.floor(+v)) : null);
 function renderRecords() {
   const all = loadStats();
   const rows = VARIANTS.map(v => {
-    const r = all[v.id];
+    const raw = all[v.id];
+    const r = raw && typeof raw === 'object' ? { bestTime: safeInt(raw.bestTime), bestMoves: safeInt(raw.bestMoves), wins: safeInt(raw.wins) || 0 } : null;
     return `<div class="rec"><span><b>${v.short}</b></span><span>${r && r.bestTime !== null ? fmt(r.bestTime) : '-'}</span><span>${r && r.bestMoves !== null ? r.bestMoves : '-'}</span><span>${r ? r.wins : 0}</span></div>`;
   });
   $('#recList').innerHTML = '<div class="rec h"><span>Jogo</span><span>Tempo</span><span>Jogadas</span><span>Vit.</span></div>' + rows.join('');
@@ -754,7 +757,7 @@ function showWin() {
   const rec = recordWin(S.variant, S.t, S.moves);
   const best = loadStats()[S.variant];
   const tags = (rec.first ? '' : (rec.time ? '<span class="newrec">Novo recorde de tempo!</span>' : '') + (rec.moves ? '<span class="newrec">Novo recorde de jogadas!</span>' : ''));
-  $('#winStats').innerHTML = `${S.moves} jogadas em ${fmt(S.t)}<br><small>Seus recordes: ${fmt(best.bestTime)} · ${best.bestMoves} jogadas</small>` + (tags ? '<br>' + tags : '<br><span class="newrec">Primeira vitória neste modo!</span>');
+  $('#winStats').innerHTML = `${safeInt(S.moves) || 0} jogadas em ${fmt(safeInt(S.t) || 0)}<br><small>Seus recordes: ${fmt(safeInt(best.bestTime) || 0)} · ${safeInt(best.bestMoves) || 0} jogadas</small>` + (tags ? '<br>' + tags : '<br><span class="newrec">Primeira vitória neste modo!</span>');
   renderRecords();
   $('#win').classList.add('on');
   celebrate();
@@ -879,9 +882,9 @@ function buildNewUi() {
     tr.appendChild(b);
   });
   const list = $('#newList'); list.innerHTML = '';
-  [...VARIANTS, SPEED_V].forEach(v => {
+  [...VARIANTS, SPEED_V, SPEED_MP_V].forEach(v => {
     const b = document.createElement('button'); b.className = 'opt'; b.dataset.id = v.id;
-    b.innerHTML = `${gameIcon(v)}<span style="flex:1;margin-left:14px"><b>${v.title}</b><small>${v.sub}</small></span>${(v.id === 'sp' ? !!SPD : S && S.variant === v.id) ? '<i>Atual</i>' : ''}`;
+    b.innerHTML = `${gameIcon(v)}<span style="flex:1;margin-left:14px"><b>${v.title}</b><small>${v.sub}</small></span>${(v.id === 'sp' ? !!SPD && !SPD.net : v.id === 'spmp' ? !!(SPD && SPD.net) : S && S.variant === v.id) ? '<i>Atual</i>' : ''}`;
     b.onclick = () => requestNew(v.id);
     list.appendChild(b);
   });
@@ -900,6 +903,11 @@ let SPD = null, spTimer = null, spLast = 0, spEls = new Map(), spSel = null, spG
 const spBoard = $('#speedBoard');
 const speedActive = () => !!SPD;
 function stopSpeed() {
+  if (SPD && SPD.net && SPD.mp) {   // partida em rede: avisa o outro e fecha a conexão
+    const m = SPD.mp; SPD.mp = null; if (MPX === m) MPX = null;
+    m.leave();
+  }
+  $('#win').classList.remove('net'); $('#winNew').disabled = false;
   clearInterval(spTimer); spTimer = null; SPD = null; spSel = null; spEndDrags();
   spEls.forEach(e => e.remove()); spEls.clear(); spBoard.innerHTML = '';
   board.classList.remove('speedmode');
@@ -934,7 +942,7 @@ function spPut(key, mk, x, y, z, from, cls) {
   return el;
 }
 function spRender(instant) {
-  if (!SPD) return;
+  if (!SPD || !SPD.m.s) return;
   const s = SPD.m.s; spLayout();
   const want = new Set();
   const card = (key, n, x, y, z, from, cls) => { want.add(key); const el = spPut(key, () => { const e = buildCardEl(n); return e; }, x, y, z, from, cls); };
@@ -959,7 +967,7 @@ function spRender(instant) {
     el.classList.toggle('ready', m.stuck && m.ready[who] && n > 0);
     const lk = 'l' + who; want.add(lk);
     const lb = spPut(lk, () => { const e = document.createElement('div'); e.className = 'pilelbl'; return e; }, q.x, q.y + spGeo.ch + 3, 4, null, null);
-    lb.textContent = mine ? 'SEU MONTE' : 'ROBÔ'; lb.style.width = spGeo.cw + 'px';
+    lb.textContent = mine ? 'SEU MONTE' : oppLabel(); lb.style.width = spGeo.cw + 'px';
   }
   // faixa de virada: aparece sempre que ninguém tem jogada (não some com Dica nem com toques errados)
   const m = SPD.m, fk = 'flip';
@@ -968,7 +976,11 @@ function spRender(instant) {
     const wait = m.ready[0] || !s.draw[0].length;
     const fb = spPut(fk, () => { const e = document.createElement('button'); e.id = 'spFlip'; return e; }, 0, spGeo.yMid - 52, 30, null, { waiting: wait });
     fb.style.width = spGeo.W + 'px';
-    fb.innerHTML = wait ? '<span>Esperando o robô virar…</span>' : '<span>Ninguém tem jogada · <b>Toque para virar</b></span>';
+    // nome do outro jogador vem de fora: só textContent
+    const sp = document.createElement('span');
+    if (wait) sp.textContent = `Esperando ${oppName()} virar…`;
+    else { sp.append('Ninguém tem jogada · '); const bb = document.createElement('b'); bb.textContent = 'Toque para virar'; sp.append(bb); }
+    fb.replaceChildren(sp);
   }
   spEls.forEach((el, key) => { if (!want.has(key)) { el.remove(); spEls.delete(key); } });
   if (instant) { spEls.forEach(el => { el.style.transition = 'none'; }); void spBoard.offsetWidth; spEls.forEach(el => { el.style.transition = ''; }); }
@@ -976,14 +988,20 @@ function spRender(instant) {
 }
 let spHud = '';
 function spUpdateHud() {
-  if (!SPD) return;
+  if (!SPD || !SPD.m.s) return;
   const s = SPD.m.s, t = fmt(Math.floor(SPD.m.clock / 1000)), r = SE.left(s, 0) + ' × ' + SE.left(s, 1);
   if (t + r === spHud) return;          // roda 25 vezes por segundo: só mexe no DOM quando muda
   spHud = t + r; $('#time').textContent = t; $('#moves').textContent = r;
 }
 function spLabels() {
-  spBoard.insertAdjacentHTML('beforeend', `<div class="splbl" style="top:6px">ROBÔ</div><div class="splbl" style="bottom:4px">VOCÊ</div>`);
+  const a = document.createElement('div'), b = document.createElement('div');
+  a.className = b.className = 'splbl'; a.style.top = '6px'; b.style.bottom = '4px';
+  a.textContent = SPD && SPD.net ? SPD.opp.toUpperCase() : 'ROBÔ'; b.textContent = 'VOCÊ';
+  spBoard.append(a, b);
 }
+/** "o robô" ou o nome do outro jogador (texto vindo de fora: usar só com textContent). */
+const oppName = () => (SPD && SPD.net ? SPD.opp : 'o robô');
+const oppLabel = () => (SPD && SPD.net ? [...SPD.opp.toUpperCase()].slice(0, 10).join('') : 'ROBÔ');
 function startSpeed(seedIn, o = {}) {
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch && cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
@@ -997,7 +1015,8 @@ function startSpeed(seedIn, o = {}) {
   spLabels(); spLayout(); spRender(false);
   SPD.started = false;
   if (o.skipIntro) { spBegin(); return; }
-  spBoard.insertAdjacentHTML('beforeend', `<div id="spIntro"><div><h3>Speed · ${SPEED_NAME[level]}</h3><p>Jogue uma carta um acima ou um abaixo do topo das pilhas do meio. Zere suas cartas antes do robô.</p><button class="btn" id="spGo">Começar</button></div></div>`);
+  spBoard.insertAdjacentHTML('beforeend', `<div id="spIntro"><div><h3>Speed · ${SPEED_NAME[level]}</h3><p>Jogue uma carta um acima ou um abaixo do topo das pilhas do meio. Zere suas cartas antes do robô.</p><button class="btn" id="spGo">Começar</button><button class="btn" id="spMp" style="margin-top:8px;background:var(--btn);color:var(--ink)">Jogar com alguém</button></div></div>`);
+  $('#spMp').onclick = () => openMp();
   $('#spGo').onclick = e => {
     if (e.currentTarget.disabled) return;
     e.currentTarget.disabled = true;
@@ -1020,7 +1039,7 @@ function spRun() {
   spLast = performance.now(); clearInterval(spTimer);
   spTimer = setInterval(() => { const now = performance.now(), dt = Math.min(120, now - spLast); spLast = now; spStep(dt); }, 40);
 }
-function spPaused() { return !!document.querySelector('.ov.on:not(#win)') || document.hidden; }
+function spPaused() { if (SPD && SPD.net) return document.hidden; return !!document.querySelector('.ov.on:not(#win)') || document.hidden; }
 function spStep(dt) {
   if (!SPD || SPD.over || !SPD.started || spPaused()) return;
   SPD.m.step(dt); spUpdateHud();
@@ -1033,6 +1052,7 @@ function spOnEvent(e) {
 }
 function spShowEnd() {
   if (!SPD) return;
+  if (SPD.net) return spNetShowEnd();
   const s = SPD.m.s, w = s.over.winner, secs = Math.floor(SPD.m.clock / 1000);
   const l0 = SE.left(s, 0), l1 = SE.left(s, 1);
   $('#win h2').textContent = w === 0 ? 'Você venceu!' : w === 1 ? 'O robô foi mais rápido' : 'Empate';
@@ -1059,8 +1079,8 @@ function speedHint() {
   if (!ms.length) {
     const m = SPD.m;
     if (m.stuck && !m.ready[0] && SPD.m.s.draw[0].length) toast('Ninguém tem jogada: toque no seu monte para virar.', 2600);
-    else if (m.stuck) toast('Esperando o robô virar.', 2000);
-    else toast('Nenhuma carta sua serve agora. Fique de olho: o robô vai mudar o meio.', 2600);
+    else if (m.stuck) toast(`Esperando ${oppName()} virar.`, 2000);
+    else toast(`Nenhuma carta sua serve agora. Fique de olho: ${oppName()} vai mudar o meio.`, 2600);
     return;
   }
   ms.forEach(m => { const el = [...spEls.values()].find(e => e.classList.contains('mine') && +e.dataset.slot === m.slot); if (el) el.classList.add('hint'); });
@@ -1123,6 +1143,324 @@ function spPointerEnd(e, cancel) {
 window.addEventListener('pointerup', e => spPointerEnd(e, false));
 window.addEventListener('pointercancel', e => spPointerEnd(e, true));
 
+/* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
+   Tudo que vem do outro aparelho (nome, emojis) entra na tela só por textContent. */
+const SPEED_MP_V = { id: 'spmp', game: 'speed', title: 'Speed a dois', sub: 'Contra alguém · perto ou pelo WhatsApp', short: 'Speed' };
+let MPX = null, mpState = null, mpInviteCode = '';
+const MP_ERR = {
+  timeout: 'A conexão demorou demais.', transport: 'A conexão caiu.', 'peer-left': 'O outro jogador saiu.',
+  protocol: 'O outro aparelho mandou algo inesperado. Conexão encerrada.', crypto: 'Não foi possível conectar com segurança. Confiram se os dois estão com o app atualizado e tentem de novo.',
+  cheat: 'Partida anulada: o outro aparelho fez uma jogada inválida.',
+  version: 'O outro celular está com outra versão do app.', desync: 'A conexão ficou instável demais para o Speed (ou os apps estão em versões diferentes). Partida encerrada.', full: 'A sala já está cheia.', unsupported: 'Este aparelho não tem suporte a este modo.',
+  'too-many': 'Tentativas demais. Comece de novo.', refused: 'Não deu para entrar nessa sala. Tente de novo.', expired: 'Esse convite venceu. Peça um novo.', stall: 'O outro parou de jogar. Partida encerrada.', closed: null, user: null,
+};
+const mpMsg = code => (code in MP_ERR ? MP_ERR[code] : 'A conexão foi encerrada.');
+function mpEl(tag, props, kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'text') e.textContent = v; else if (k === 'cls') e.className = v; else if (k === 'on') e.onclick = v;
+    else if (k === 'disabled') e.disabled = !!v; else e.setAttribute(k, v);
+  }
+  for (const c of kids || []) if (c) e.append(c);
+  return e;
+}
+const mpOpt = (title, sub, on, disabled) => mpEl('button', { cls: 'opt', on, disabled }, [mpEl('span', {}, [mpEl('b', { text: title }), mpEl('small', { text: sub })])]);
+const mpWait = text => mpEl('div', { cls: 'wait' }, [mpEl('i'), mpEl('span', { text })]);
+const mpPlug = n => window.Capacitor && Capacitor.Plugins && Capacitor.Plugins[n];
+async function mpCopy(text) {
+  try { const P = mpPlug('Clipboard'); if (P) await P.write({ string: text }); else await navigator.clipboard.writeText(text); toast('Copiado.'); }
+  catch (e) { toast('Não deu para copiar. Segure o texto e copie.'); }
+}
+async function mpPaste(ta) {
+  try { const P = mpPlug('Clipboard'); const v = P ? (await P.read()).value : await navigator.clipboard.readText(); if (typeof v === 'string') ta.value = v.slice(0, 9000); }
+  catch (e) { toast('Não deu para colar. Segure a caixa e cole.'); }
+}
+async function mpShare(text) {
+  try { const P = mpPlug('Share'); if (P) await P.share({ text }); else if (navigator.share) await navigator.share({ text }); else await mpCopy(text); }
+  catch (e) { /* compartilhamento cancelado */ }
+}
+/* Convite e resposta viajam como links. O código vai depois do #, que o navegador não manda para o site.
+   O ".z" no fim evita que o WhatsApp corte um código terminado em "-" ou "_". */
+const MP_SITE = 'https://rafa-russo.github.io/paciencia/';
+const mpUrl = c => `${MP_SITE}#${c}.z`;
+const MP_INVITE_TXT = c => `Bora jogar Speed? Toque no link para entrar:\n${mpUrl(c)}`;
+const MP_ANSWER_TXT = c => `Entrei! Toque no link para a gente começar:\n${mpUrl(c)}`;
+/** Link que abriu o app. Só o formato exato passa, e nada se conecta antes de a pessoa tocar em "Entrar". */
+async function mpOpenLink(url) {
+  const m = typeof url === 'string' && /^paciencia:\/\/j\/(PAC1\.[A-Za-z0-9_-]{20,6000})$/.exec(url);
+  if (!m) return;
+  let o;
+  try { o = await PacRTC.decodeCode(m[1]); }
+  catch (e) { toast(e.code === 'expired' ? MP_ERR.expired : e.code === 'version' ? MP_ERR.version : 'Esse link não é válido.', 3500); return; }
+  if (o.kind === 'answer') {
+    if (MPX && MPX.phase === 'inviting') mpAnswer(m[1]);
+    else if (!MPX) toast('Esse convite já fechou. Mande outro.', 3500);
+    return;
+  }
+  if ((SPD && SPD.net && !SPD.over) || (MPX && ['connecting', 'pairing', 'playing'].includes(MPX.phase))) { toast('Termine a partida atual antes de entrar em outra.', 3500); return; }
+  ['sheetNew', 'sheetCfg', 'sheetDead', 'modal'].forEach(id => $('#' + id).classList.remove('on'));
+  if (MPX) closeMp();
+  mpShow('ask', { code: m[1] }); $('#sheetMp').classList.add('on');
+}
+
+function openMp() {
+  if (SPD && SPD.net) { toast('Você já está numa partida a dois.'); return; }
+  $('#sheetNew').classList.remove('on');
+  mpShow('menu'); $('#sheetMp').classList.add('on');
+}
+function closeMp() {
+  if (MPX) { const m = MPX; MPX = null; m.leave(); }
+  mpState = null; $('#sheetMp').classList.remove('on');
+}
+function mpNew() {
+  if (MPX) { const o = MPX; MPX = null; o.leave(); }
+  const m = new PacMP.MP({ name: prefs.mpName || '', onEvent: e => { if (m === MPX) mpOnEvent(e); } });
+  MPX = m; return m;
+}
+/** Desenha uma tela do painel. Só textContent para o que vem de fora. */
+function mpShow(st, d = {}) {
+  mpState = st;
+  const b = $('#mpBody'), add = (...k) => k.forEach(x => x && b.append(x));
+  b.replaceChildren();
+  $('#mpCancel').textContent = st === 'menu' ? 'Fechar' : 'Cancelar';
+  const nameBox = () => {
+    const name = mpEl('input', { type: 'text', maxlength: '20', placeholder: 'Jogador', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Seu nome' });
+    name.value = prefs.mpName || '';
+    name.oninput = () => { prefs.mpName = name.value.slice(0, 20); savePrefs(); };
+    return [mpEl('div', { cls: 'lbl', text: 'Seu nome', style: 'margin-top:0' }), name];
+  };
+  const link = (text, on) => mpEl('button', { cls: 'lnk', text, on });
+  if (st === 'menu') {
+    const near = PacNearby.available(), far = PacRTC.rtcAvailable(), no = 'Só no app instalado no Android';
+    add(...nameBox(),
+      mpEl('div', { cls: 'opts', style: 'margin-top:14px' }, [
+        mpOpt('Chamar pelo WhatsApp', 'Mande um link, de qualquer lugar', mpCreateInvite, !far),
+        mpOpt('Criar sala aqui perto', near ? 'Os dois no mesmo lugar, sem internet' : no, mpHostNearby, !near),
+        mpOpt('Entrar numa sala perto', near ? 'Quando o outro já criou' : no, mpDiscover, !near)]),
+      link('Recebi um convite e o link não abriu', () => mpShow('paste')));
+  } else if (st === 'ask') {
+    add(mpEl('div', { cls: 'step', text: 'Te chamaram para uma partida' }), ...nameBox(),
+      mpEl('button', { cls: 'btn main', style: 'margin-top:14px', text: 'Entrar', on: () => mpJoin(d.code) }),
+      mpEl('div', { cls: 'note', text: (window.PAC_BOX_URL ? '' : 'Depois é só escolher a conversa e mandar a resposta. ') + 'Só entre se você conhece quem mandou.' }));
+  } else if (st === 'hosting') {
+    add(mpWait('Sala aberta. Esperando o outro…'),
+      mpEl('p', { text: `No outro celular: Speed a dois › Entrar numa sala perto › “${PacNetSession.cleanName(prefs.mpName)}”.` }));
+  } else if (st === 'discovering') {
+    add(mpWait('Procurando salas por perto…'), mpEl('div', { cls: 'opts', id: 'mpRooms' }));
+    mpRooms(d.rooms || []);
+  } else if (st === 'invite') {
+    const one = MPX && MPX.oneLink;
+    add(mpWait(one ? 'Esperando o outro entrar…' : 'Esperando a resposta…'),
+      mpEl('p', { text: one ? 'Quando o outro tocar no seu link, a conexão começa sozinha. Mande o convite e volte para cá. Vale por 10 minutos.'
+        : 'O outro toca no seu link e te manda um de volta. Toque no link dele para começar. Vale por 10 minutos.' }),
+      mpEl('button', { cls: 'btn main', text: 'Mandar o convite de novo', on: () => mpShare(MP_INVITE_TXT(d.code)) }),
+      link(one ? 'Recebi um link de resposta' : 'A resposta chegou e o link não abriu', () => mpShow('pasteAnswer', d)));
+  } else if (st === 'paste' || st === 'pasteAnswer') {
+    const ans = st === 'pasteAnswer', ta = mpEl('textarea', { cls: 'code', placeholder: 'Cole a mensagem aqui' });
+    add(mpEl('div', { cls: 'step', text: ans ? 'Cole a mensagem da resposta' : 'Cole a mensagem do convite' }), ta,
+      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Colar', on: () => mpPaste(ta) }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: ans ? 'Conectar' : 'Continuar', on: () => (ans ? mpAnswer(ta.value) : mpJoin(ta.value)) })]));
+  } else if (st === 'joined') {
+    add(mpWait('Conectando com quem te chamou…'),
+      mpEl('p', { text: 'A resposta já foi. Se demorar, peça para a pessoa abrir o Paciência na tela do convite.' }),
+      link('Não conectou? Mandar a resposta por link', () => { mpShow('answer', d); mpShare(MP_ANSWER_TXT(d.code)); }));
+  } else if (st === 'answer') {
+    add(mpWait('Esperando o outro tocar no seu link…'),
+      mpEl('p', { text: 'Mande a resposta para quem te chamou e volte para cá.' }),
+      mpEl('button', { cls: 'btn main', text: 'Mandar a resposta de novo', on: () => mpShare(MP_ANSWER_TXT(d.code)) }));
+  } else if (st === 'sas') {
+    add(mpEl('div', { cls: 'step', text: 'Os emojis são iguais nos dois celulares?' }),
+      mpEl('div', { cls: 'sas', 'aria-label': 'emojis de confirmação' }, d.emojis.map(x => mpEl('span', { text: x }))),
+      mpEl('p', { text: 'Confira com a outra pessoa, de perto, por ligação ou mensagem. Se forem diferentes ou ela não vir nenhum, outro aparelho entrou no lugar dela.' }),
+      mpEl('div', { cls: 'note', style: 'margin:0 0 10px', text: `Nome que o outro aparelho mandou: ${d.name}` }),
+      mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'São diferentes', on: () => { if (MPX) MPX.refuse(); } }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: 'São iguais', on: () => { if (MPX) MPX.confirm(); } })]));
+  } else if (st === 'waiting') {
+    add(mpWait(`Esperando ${d.name} confirmar…`));
+  } else {
+    add(mpWait(d.text || 'Conectando…'));
+  }
+}
+function mpRooms(rooms) {
+  const box = $('#mpRooms'); if (!box) return;
+  box.replaceChildren(...rooms.map(r => mpOpt(r.name, 'Tocar para entrar', () => mpConnect(r.id))));
+}
+function mpOnEvent(e) {
+  switch (e.type) {
+    case 'rooms': if (mpState === 'discovering') mpRooms(e.rooms); break;
+    case 'phase':
+      if (e.phase === 'connecting' && mpState !== 'connecting') mpShow('connecting');
+      else if (e.phase === 'hosting' && mpState !== 'hosting' && $('#sheetMp').classList.contains('on')) mpShow('hosting');
+      break;
+    case 'box-lost': if (mpState === 'invite') mpShow('invite', { code: mpInviteCode }); break;
+    case 'sas': mpShow('sas', e); break;
+    case 'waiting': mpShow('waiting', e); break;
+    case 'notice': toast('O outro celular saiu. A sala continua aberta.'); break;
+    case 'busy': toast(`Muitas tentativas de conexão. A sala volta a aceitar em ${Math.round(e.ms / 1000)} s.`, 3500); break;
+    case 'start': {
+      mpShow('wait', { text: 'Embaralhando…' });
+      const m = MPX;
+      // a mesa só aparece quando o baralho está pronto (os dois já revelaram a parte deles)
+      m.onGame = ev => { if (ev.type === 'dealt' && m === MPX) { m.onGame = spNetEvent; startSpeedNet(m, e.ctl, e.name); spNetEvent(ev); } };
+      break;
+    }
+    case 'closed': mpClosed(e.code, e.detail); break;
+  }
+}
+function mpClosed(code, detail) {
+  MPX = null;
+  // partida já terminada: mantém a mesa e o resultado na tela; só a revanche deixa de existir
+  if (SPD && SPD.net && SPD.over) {
+    SPD.mp = null; SPD.closed = true;
+    $('#winNew').textContent = 'Revanche indisponível'; $('#winNew').disabled = true;
+    toast(code === 'peer-left' || code === 'user' ? 'O outro jogador saiu.' : 'A conexão foi encerrada.', 3000);
+    return;
+  }
+  // antes da partida, erros de protocolo, cripto e versão têm a mesma frase: quem estiver no meio da conexão
+  // consegue provocar qualquer um deles, então o texto não deve afirmar a causa
+  if (!(SPD && SPD.net) && (code === 'protocol' || code === 'version')) code = 'crypto';
+  const msg = detail ? `Não deu para usar o modo perto (código ${detail}).` : mpMsg(code);
+  if (SPD && SPD.net) {
+    SPD.mp = null; SPD.closed = true;   // já fechou: stopSpeed não precisa avisar ninguém
+    if (SPD.started && SPD.m.s) {
+      // no meio da partida: a mesa fica congelada na tela, sem resultado, com o motivo
+      SPD.over = true; clearInterval(spTimer); spTimer = null; spEndDrags(); spRender(false);
+      const s = SPD.m.s, l0 = SE.left(s, 0), l1 = SE.left(s, 1);
+      $('#win h2').textContent = 'Partida interrompida';
+      $('#winStats').replaceChildren(document.createTextNode(msg || 'A conexão foi encerrada.'), document.createElement('br'),
+        mpEl('small', { text: `Faltavam ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para ${SPD.opp}. Sem resultado.` }));
+      $('#winNew').textContent = 'Revanche indisponível'; $('#winNew').disabled = true;
+      $('#win').classList.add('net', 'on');
+      return;
+    }
+    $('#win').classList.remove('on');
+    stopSpeed(); startSpeed();
+    if (msg) toast(msg, 4500);
+    return;
+  }
+  if ($('#sheetMp').classList.contains('on')) mpShow('menu');
+  if (msg) toast(msg, detail ? 8000 : 4000);
+}
+async function mpNearbyReady() {
+  let r;
+  try { r = await PacNearby.prepare(); } catch (e) { r = 'error'; }
+  if (r === 'ok') return true;
+  if (r === 'denied') confirmBox('O Paciência precisa da permissão de dispositivos próximos para achar o outro celular. Em Ajustes, abra Permissões e permita.', () => PacNearby.openSettings('app'), 'Abrir ajustes');
+  else if (r === 'loc-off') confirmBox('Nesta versão do Android, a Localização precisa estar ligada para achar o outro celular.', () => PacNearby.openSettings('location'), 'Abrir ajustes');
+  else toast({ 'bt-off': 'Ligue o Bluetooth para jogar perto.', 'no-play': 'Este modo precisa do Google Play Services.', unsupported: 'Só funciona no app instalado.' }[r] || 'Não deu para usar o modo perto.', 3500);
+  return false;
+}
+async function mpHostNearby() {
+  if (!(await mpNearbyReady())) return;
+  const m = mpNew(); mpShow('hosting');
+  try { await m.hostNearby(); } catch (e) { /* o evento 'closed' já avisou */ }
+}
+async function mpDiscover() {
+  if (!(await mpNearbyReady())) return;
+  const m = mpNew(); mpShow('discovering');
+  try { await m.discoverNearby(); } catch (e) { /* idem */ }
+}
+async function mpConnect(id) {
+  if (!MPX) return;
+  try { await MPX.connectNearby(id); } catch (e) { toast('Não deu para entrar nessa sala.' + (e.detail ? ` (código ${e.detail})` : ''), 6000); if (MPX && MPX.phase === 'discovering') mpShow('discovering'); }
+}
+async function mpCreateInvite() {
+  const m = mpNew(); mpShow('wait', { text: 'Preparando o convite…' });
+  try { const code = await m.createInvite(); if (m === MPX && code && m.phase === 'inviting') { mpInviteCode = code; mpShow('invite', { code }); mpShare(MP_INVITE_TXT(code)); } } catch (e) { /* idem */ }
+}
+async function mpJoin(text) {
+  // confere o texto antes de abrir conexão: erro de colagem não é erro de rede
+  try { await PacRTC.decodeCode(text, 'offer'); }
+  catch (e) { toast(e.code === 'version' ? MP_ERR.version : e.code === 'expired' ? MP_ERR.expired : /resposta/.test(e.message) ? 'Isso é uma resposta. Aqui vai o convite que você recebeu.' : 'Não achei um convite válido nesse texto.', 3500); return; }
+  const m = mpNew(); mpShow('wait', { text: 'Lendo o convite…' });
+  try {
+    const code = await m.joinInvite(text);
+    // a conexão pode ter aberto enquanto a caixa respondia: aí a tela já é outra
+    if (m !== MPX || !code || m.phase !== 'joining') return;
+    if (m.oneLink) mpShow('joined', { code }); else { mpShow('answer', { code }); mpShare(MP_ANSWER_TXT(code)); }
+  } catch (e) { /* idem */ }
+}
+async function mpAnswer(text) {
+  const m = MPX; if (!m) return;
+  try { await m.acceptAnswer(text); }
+  catch (e) { if (m === MPX && m.phase === 'inviting') toast(/outro convite/.test(e.message) ? 'Essa resposta é de outro convite.' : /convite, não/.test(e.message) ? 'Esse é o seu convite. Cole a resposta que o outro mandou.' : 'Não achei uma resposta válida nesse texto.', 3500); }
+}
+
+/** Adaptador: a mesa do Speed desenha a partida em rede como se fosse o Match do robô (eu sempre embaixo). */
+function spNetAdapter(ctl) {
+  return {
+    net: true, clock: 0,
+    get s() { const v = ctl.view(); return v ? v.s : null; },
+    get stuck() { const v = ctl.view(); return !!(v && v.stuck); },
+    get ready() { const v = ctl.view(); return v ? v.ready : [false, false]; },
+    human(slot, pile) { return ctl.play(slot, pile); },
+    humanFlip() { return ctl.ready(); },
+    step(dt) { if (ctl.phase === 'play') this.clock += dt; if (ctl.tick) ctl.tick(); },
+  };
+}
+function startSpeedNet(m, ctl, name) {
+  stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch();
+  $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on'); $('#sheetMp').classList.remove('on'); $('#sheetNew').classList.remove('on');
+  clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
+  board.classList.add('speedmode');
+  SPD = { net: true, mp: m, ctl, opp: name, level: 'net', seed: 0, over: false, started: false };
+  SPD.m = spNetAdapter(ctl);
+  $('#gname').textContent = 'Speed\u00a0· ' + name;
+  $('#movesLbl').textContent = 'RESTAM'; $('#undo').disabled = true; $('#finish').classList.remove('on');
+  spLabels(); spLayout();
+}
+function spNetCountdown(ms) {
+  const old = $('#spIntro'); if (old) old.remove();
+  const box = mpEl('div', { id: 'spIntro' }); spBoard.append(box);
+  let n = 3; const me = SPD, step = Math.max(150, Math.floor(ms / 3));
+  const tick = () => {
+    if (SPD !== me || !box.isConnected) return;
+    if (n === 0) { box.remove(); return; }
+    box.replaceChildren(mpEl('div', { cls: 'count', text: String(n) })); n--;
+    setTimeout(tick, step);
+  };
+  tick();
+}
+function spNetEvent(ev) {
+  if (!SPD || !SPD.net) return;
+  switch (ev.type) {
+    case 'dealt':
+      SPD.over = false; SPD.started = false; SPD.m.clock = 0; spSel = null; SPD.bounced = 0;
+      $('#win').classList.remove('on', 'net'); $('#winNew').disabled = false;
+      spRender(true); break;
+    case 'countdown': spNetCountdown(ev.ms); break;
+    case 'play': SPD.started = true; spRun(); spRender(false); break;
+    case 'state':
+      if (spSel !== null && !SE.legal(SPD.m.s, 0).some(x => x.slot === spSel)) spSel = null;
+      spRender(false); break;
+    case 'rejected': {
+      SPD.bounced = (SPD.bounced || 0) + 1;
+      spRender(false);
+      const el = spEls.get('c' + ev.req.c);       // a carta que voltou para a mão
+      if (el) { el.classList.remove('nope'); void el.offsetWidth; el.classList.add('nope'); }
+      break;
+    }
+    case 'over': {
+      SPD.over = true; SPD.unconfirmed = !!ev.unconfirmed; clearInterval(spTimer); spTimer = null; spEndDrags(); spRender(false);
+      const me = SPD; setTimeout(() => { if (SPD === me && SPD.over) spShowEnd(); }, 650); break;
+    }
+    case 'again-asked': toast(`${SPD.opp} quer revanche.`, 2200); break;
+    case 'round':
+      SPD.over = false; $('#win').classList.remove('on', 'net'); $('#winNew').disabled = false;
+      toast('Embaralhando…', 1500); break;
+  }
+}
+function spNetShowEnd() {
+  const s = SPD.m.s, w = s.over.winner, secs = Math.floor(SPD.m.clock / 1000);
+  const l0 = SE.left(s, 0), l1 = SE.left(s, 1);
+  $('#win h2').textContent = w === 0 ? 'Você venceu!' : w === 1 ? `${SPD.opp} foi mais rápido` : 'Empate';
+  // sinal, não prova: entre jogadores normais é raro passar de 8 cartas devolvidas numa partida
+  const many = (SPD.bounced || 0) >= 8 ? ` · ${SPD.bounced} cartas suas voltaram em disputas. Se isso acontece sempre com o mesmo jogador, o app dele pode estar modificado` : '';
+  const small = mpEl('small', { text: `Sobraram ${l0} carta${l0 === 1 ? '' : 's'} para você e ${l1} para ${SPD.opp}` + (SPD.unconfirmed ? ' · o outro aparelho parou de responder antes de confirmar o fim' : '') + many });
+  $('#winStats').replaceChildren(document.createTextNode('Speed a dois · ' + fmt(secs)), document.createElement('br'), small);
+  const again = SPD.ctl.wantAgain && SPD.ctl.wantAgain[SPD.ctl.me];
+  $('#winNew').textContent = SPD.closed ? 'Revanche indisponível' : again ? `Esperando ${SPD.opp}…` : 'Revanche'; $('#winNew').disabled = !!again || !!SPD.closed;
+  $('#win').classList.add('net', 'on');
+}
+
 /* ---------- jogos sorteados com solução garantida e faixa de dificuldade ----------
    Cada distribuição é testada com o solucionador da Toranpu: só entra se ele achou uma vitória.
    Dificuldade: Klondike = nº de jogadas da solução; FreeCell e Spider = esforço de busca
@@ -1167,6 +1505,7 @@ async function findDeal(v, want, maxMs, token) {
 let prepTimer = null, preparing = false;
 async function newGame(id) {
   if (id === 'sp') { startSpeed(); return; }
+  if (id === 'spmp') { if (SPD && SPD.net) { stopSpeed(); startSpeed(); } openMp(); return; }
   if (preparing) return;
   const v = variantOf(id), want = prefs.tier || 'any';
   if (SPD) SPD.started = false;   // o robô não continua jogando enquanto o próximo jogo é preparado
@@ -1203,6 +1542,8 @@ function prefetchSoon() {
 }
 function requestNew(id) {
   $('#sheetNew').classList.remove('on');
+  if (SPD && SPD.net && !SPD.over) { confirmBox(`Sair da partida com ${SPD.opp}?`, () => newGame(id), 'Sair'); return; }
+  if (id === 'spmp') { newGame(id); return; }
   if (SPD && !SPD.over && SPD.m.s.plays[0] + SPD.m.s.plays[1] > 0) confirmBox('Começar um novo jogo? A partida atual será perdida.', () => newGame(id), 'Novo jogo');
   else if (S && !S.won && !S.lost && S.moves > 0) confirmBox('Começar um novo jogo? O jogo atual será perdido.', () => newGame(id), 'Novo jogo');
   else newGame(id);
@@ -1405,7 +1746,12 @@ function init() {
   ['sheetNew', 'sheetCfg', 'sheetDead'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));
   $('#modalNo').onclick = () => $('#modal').classList.remove('on');
   $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
-  $('#winNew').onclick = () => { if (SPD) { $('#win').classList.remove('on'); $('#new').click(); } else newGame(S.variant); };
+  $('#winNew').onclick = () => {
+    if (SPD && SPD.net) { if (SPD.ctl.again()) { $('#winNew').textContent = `Esperando ${SPD.opp}…`; $('#winNew').disabled = true; } return; }
+    if (SPD) { $('#win').classList.remove('on'); $('#new').click(); } else newGame(S.variant);
+  };
+  $('#winLeave').onclick = () => { $('#win').classList.remove('on'); if (SPD && SPD.net) { stopSpeed(); startSpeed(); } };
+  $('#mpCancel').onclick = closeMp;
   $('#finish').onclick = runAuto;
   $('#updGo').onclick = installUpdate;
   $('#updCheck').onclick = () => manualUpdate();
@@ -1416,19 +1762,38 @@ function init() {
   $('#deadRestart').onclick = () => { $('#sheetDead').classList.remove('on'); startVariant(S.variant, { seed: S.seed }); };
   $('#deadNew').onclick = () => { $('#sheetDead').classList.remove('on'); buildNewUi(); $('#sheetNew').classList.add('on'); };
   // app no fundo: para os relógios (o tempo não conta e não gasta bateria) e grava a partida
+  let mpHiddenAt = 0;
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       save();
       if (SPD) { clearInterval(spTimer); spTimer = null; }
-    } else if (SPD && SPD.started && !SPD.over) spRun();
+      mpHiddenAt = Date.now();
+    } else {
+      if (SPD && SPD.started && !SPD.over) spRun();
+      // sala ou busca Nearby esquecida em segundo plano por mais de 2 min: fecha (o nome não fica anunciado)
+      if (MPX && Date.now() - mpHiddenAt > 120000 && ['hosting', 'discovering'].includes(MPX.phase)) closeMp();
+    }
     syncPause();
   });
+  // uma página nova não herda sala ou busca Nearby de uma página anterior (recarga do WebView)
+  if (window.PacNearby && PacNearby.available()) PacNearby.stop().catch(() => {});
   // menu aberto = jogo pausado (o Speed já checa isso a cada passo; aqui é o relógio das paciências)
   const mo = new MutationObserver(syncPause);
   document.querySelectorAll('.ov').forEach(o => mo.observe(o, { attributes: true, attributeFilter: ['class'] }));
   // botão voltar do Android: fecha o menu aberto; sem menu, minimiza o app (não fecha o jogo)
   const AppP = window.Capacitor && Capacitor.Plugins && Capacitor.Plugins.App;
-  if (AppP && AppP.addListener) AppP.addListener('backButton', () => { if (!closeTop() && AppP.minimizeApp) AppP.minimizeApp(); });
+  if (AppP && AppP.addListener) AppP.addListener('backButton', () => {
+    if (closeTop()) return;
+    // em rede, voltar não minimiza direto: sair do app derruba a partida
+    if (SPD && SPD.net && !SPD.over) { confirmBox(`Sair da partida com ${SPD.opp}?`, () => { stopSpeed(); startSpeed(); }, 'Sair'); return; }
+    if (AppP.minimizeApp) AppP.minimizeApp();
+  });
+  // link de convite: app já aberto (evento) ou aberto pelo link (só na primeira carga da página)
+  if (AppP && AppP.addListener) {
+    AppP.addListener('appUrlOpen', e => { mpOpenLink(e && e.url); });
+    let seen = false; try { seen = !!sessionStorage.getItem('pac2.launch'); sessionStorage.setItem('pac2.launch', '1'); } catch (e) { /* sem armazenamento */ }
+    if (!seen && AppP.getLaunchUrl) AppP.getLaunchUrl().then(r => { if (r && r.url) mpOpenLink(r.url); }).catch(() => {});
+  }
   addEventListener('keydown', e => { if (e.key === 'Escape') closeTop(); });
   addEventListener('pagehide', () => save());
   new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); }).observe(board);
@@ -1440,7 +1805,8 @@ function init() {
   if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
 }
 
-window.__pac = { get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, installUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
+window.__pac = { mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
+  get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, installUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
 if (hot && hot.ready) hot.ready(() => init()); else init();

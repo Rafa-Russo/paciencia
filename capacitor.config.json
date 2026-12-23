@@ -3,5 +3,8 @@
   "appName": "Paciência",
   "webDir": "www",
   "backgroundColor": "#0f1115",
-  "android": { "allowMixedContent": false }
+  "android": {
+    "allowMixedContent": false,
+    "minWebViewVersion": 100
+  }
 }
