@@ -1,0 +1,13 @@
+{
+  "name": "paciencia-caixa",
+  "private": true,
+  "license": "MIT",
+  "description": "Caixa de correio do convite do Speed a dois (Cloudflare Worker)",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.177.0"
+  }
+}

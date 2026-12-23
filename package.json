@@ -23,6 +23,7 @@
     "test": "sh tests/run.sh",
     "test:perf": "sh tests/perf.sh",
     "test:monkey": "sh tests/run.sh tests/monkey.js 600000",
-    "test:net": "node tests/net/test-net.js && node tests/net/test-speed-net.js '' 100 && node tests/net/test-mp.js"
+    "test:net": "node tests/net/test-net.js && node tests/net/test-speed-net.js '' 100 && node tests/net/test-mp.js && node tests/net/test-box.js",
+    "box:url": "node tools/set-box-url.js"
   }
 }

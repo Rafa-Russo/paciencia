@@ -1,0 +1,34 @@
+/* Testa o Worker de verdade. Uso: cd worker && npx wrangler dev   (em outro terminal) node tests/net/worker.js [endereço] */
+'use strict';
+const { webcrypto: w } = require('crypto');
+const base = (process.argv[2] || 'http://localhost:8787') + '/v1/box/', OR = 'https://localhost';
+const r64 = n => Buffer.from(w.getRandomValues(new Uint8Array(n))).toString('base64url');
+const sha = async s => Buffer.from(await w.subtle.digest('SHA-256', Buffer.from(s))).toString('base64url');
+let bad = 0; const ok = (n, c, x) => { if (!c) bad++; console.log((c ? 'PASS ' : 'FAIL ') + n + (c ? '' : ' ' + x)); };
+const f = (m, p, key, body, origin = OR) => fetch(base + p, { method: m, body, headers: { ...(origin ? { Origin: origin } : {}), ...(key ? { Authorization: 'Bearer ' + key } : {}) } });
+(async () => {
+  const id = r64(16), R = r64(32), W = r64(32), mk = JSON.stringify({ r: await sha(R), w: await sha(W) }), data = w.getRandomValues(new Uint8Array(900));
+  const st = async (n, p, want) => { const r = await p; ok(`${n} (${want})`, r.status === want, r.status); return r; };
+  await st('responder caixa que não existe', f('PUT', id + '/answer', W, data), 404);
+  const c = await st('criar', f('PUT', id, null, mk), 201); ok('CORS liberado para o app', c.headers.get('access-control-allow-origin') === OR);
+  await st('repetir a criação igual', f('PUT', id, null, mk), 201);
+  await st('criar por cima com outras chaves', f('PUT', id, null, JSON.stringify({ r: await sha('x'), w: await sha('y') })), 409);
+  await st('ler vazia', f('GET', id, R), 204);
+  await st('ler com a chave de resposta', f('GET', id, W), 404);
+  await st('ler sem chave', f('GET', id), 401);
+  await st('responder com a chave de leitura', f('PUT', id + '/answer', R, data), 404);
+  await st('resposta grande demais', f('PUT', id + '/answer', W, new Uint8Array(5001)), 413);
+  await st('responder', f('PUT', id + '/answer', W, data), 201);
+  await st('segunda resposta', f('PUT', id + '/answer', W, data), 409);
+  const g = await st('ler a resposta', f('GET', id, R), 200); ok('bytes iguais', Buffer.from(data).equals(Buffer.from(await g.arrayBuffer())));
+  await st('apagar com a chave errada', f('DELETE', id, W), 404);
+  await st('apagar', f('DELETE', id, R), 204);
+  await st('ler depois de apagar', f('GET', id, R), 404);
+  await st('origem de outro site', f('GET', id, R, undefined, 'https://evil.example'), 403);
+  await st('sem origem', f('GET', id, R, undefined, null), 403);
+  await st('criação inválida', f('PUT', r64(16), null, '{"r":1}'), 400);
+  await st('código de caixa inválido', f('GET', 'abc', R), 404);
+  let lim = 0; for (let i = 0; i < 25 && !lim; i++) if ((await f('PUT', r64(16), null, mk)).status === 429) lim = 1;
+  ok('limite por IP entra em ação', lim);
+  process.exit(bad ? 1 : 0);
+})();

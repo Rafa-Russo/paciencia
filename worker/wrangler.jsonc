@@ -1,0 +1,22 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "paciencia-caixa",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  // sem logs: nada de IP ou código de caixa guardado
+  "observability": { "enabled": false },
+  "durable_objects": { "bindings": [{ "name": "BOX", "class_name": "Box" }] },
+  // o plano grátis só aceita Durable Objects com SQLite
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }],
+  "vars": {
+    // app Android (Capacitor) e página no GitHub Pages
+    "ALLOWED_ORIGINS": "https://localhost,https://rafa-russo.github.io"
+  },
+  // por IP; operadoras de celular põem muita gente no mesmo IP, então a folga é proposital
+  "ratelimits": [
+    { "name": "WRITE_LIMIT", "namespace_id": "7301", "simple": { "limit": 20, "period": 60 } },
+    { "name": "READ_LIMIT", "namespace_id": "7302", "simple": { "limit": 120, "period": 60 } }
+  ]
+}

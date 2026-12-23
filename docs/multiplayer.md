@@ -11,6 +11,13 @@ Dois celulares jogam Speed um contra o outro, direto de um para o outro, sem ser
 
 No modo longe, servidores STUN públicos (Google e Cloudflare) só dizem a cada celular qual é o próprio endereço público. Eles não veem nem repassam nada da partida. Não existe relay (TURN): se a rede de um dos dois não permite conexão direta, o app avisa que não deu para conectar.
 
+**Um link só.** Com a caixa do convite ligada (`worker/`, endereço em `www/net/box-url.js`), o segundo link deixa de ser necessário: o app do convidado deixa a resposta cifrada na caixa e o do anfitrião busca. O segundo link continua como alternativa se a caixa falhar ou se um dos dois tiver um app antigo; o formato do convite é o mesmo.
+
+- Do `psk` do convite saem, por HKDF, o código da caixa, a chave de resposta e a chave AES-GCM que cifra a resposta. O `psk` nunca vai ao servidor.
+- A chave de leitura é sorteada pelo anfitrião e não vai no convite: quem tem o link consegue responder, mas não ler.
+- O Worker vê os IPs, os horários e um pacote cifrado. Não vê o convite, os nomes nem a partida.
+- A resposta da caixa passa pelos mesmos filtros de uma resposta colada, pelo pareamento e pelos emojis.
+
 O link abre `site/index.html`, uma página estática que só repassa o convite ao app (`paciencia://j/<código>`, com o pacote do Paciência fixado). O código vai depois do `#`, que o navegador não envia ao servidor. Um link recebido só abre a pergunta "Entrar": nada se conecta sem esse toque. A página precisa estar publicada no GitHub Pages em `https://rafa-russo.github.io/paciencia/`.
 
 Nos dois modos, as duas telas mostram 4 emojis. Se forem iguais e na mesma ordem, ninguém está no meio da conexão.
@@ -24,6 +31,9 @@ Nos dois modos, as duas telas mostram 4 emojis. Se forem iguais e na mesma ordem
 | `www/net/session.js` | Sessão genérica: vagas por jogo, confirmação por emojis, ping, limite de mensagens |
 | `www/net/speed-net.js` | Speed em rede: embaralhamento justo, quem decide o quê, validação |
 | `www/net/rtc.js` | Transporte WebRTC e formato do convite |
+| `www/net/box.js` | Caixa do convite: cifra, entrega e busca da resposta |
+| `www/net/box-url.js` | Endereço da caixa (vazio = desligada) |
+| `worker/` | Servidor da caixa (Cloudflare Worker) |
 | `www/net/nearby.js` | Ponte para o plugin nativo |
 | `www/net/mp.js` | Junta tudo; é o que a interface usa |
 | `android/.../NearbyPlugin.java` | Plugin nativo do Nearby (porteiro de conexões) |
@@ -90,6 +100,7 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 - **Abandono seletivo.** Quem revela por último no embaralhamento vê o baralho antes do outro e pode sair antes de jogar. O app mostra a saída; não há placar global para punir.
 - **Robô.** Não há como impedir que um app modificado jogue sozinho.
 - **Convite.** O convite é um segredo de uso único. Quem receber o texto do convite antes do amigo consegue entrar no lugar dele. A proteção é a conferência dos emojis **com a pessoa, por outro meio** (de perto, ligação ou mensagem): na tela dela precisam aparecer os mesmos emojis. A tela de confirmação diz isso.
+- **Caixa do convite.** Quem interceptar o convite pode ocupar a caixa com lixo; o app avisa e volta ao segundo link. Quem gastar a cota do Worker tem o mesmo efeito: só o atalho para.
 - **Endereços de rede.** O convite leva endereços de rede do anfitrião (no máximo 8, filtrados) para quem recebe a mensagem; isso é inerente a uma conexão direta. Os servidores STUN públicos também veem o IP de quem conecta.
 - **Nearby.** Quem está perto consegue tentar conectar várias vezes. Depois de 10 falhas em 1 minuto a sala ignora conexões por 30 s, e conexões mudas perdem a vaga em 8 s (5 s depois do pareamento sem se apresentar). O nome do jogador é anunciado a quem está perto enquanto a sala está aberta.
 
@@ -100,5 +111,7 @@ npm run test:net                       # protocolo, criptografia, sessão, convi
 npm i --no-save puppeteer-core
 node tests/net/browser-rtc.js          # dois "celulares" no Chrome com WebRTC real
 ```
+
+Os testes da caixa contra o Worker de verdade estão em `worker/README.md`.
 
 O CI roda `npm run test:net` antes de compilar o APK.

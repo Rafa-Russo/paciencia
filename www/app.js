@@ -1146,7 +1146,7 @@ window.addEventListener('pointercancel', e => spPointerEnd(e, true));
 /* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
    Tudo que vem do outro aparelho (nome, emojis) entra na tela só por textContent. */
 const SPEED_MP_V = { id: 'spmp', game: 'speed', title: 'Speed a dois', sub: 'Contra alguém · perto ou pelo WhatsApp', short: 'Speed' };
-let MPX = null, mpState = null;
+let MPX = null, mpState = null, mpInviteCode = '';
 const MP_ERR = {
   timeout: 'A conexão demorou demais.', transport: 'A conexão caiu.', 'peer-left': 'O outro jogador saiu.',
   protocol: 'O outro aparelho mandou algo inesperado. Conexão encerrada.', crypto: 'Não foi possível conectar com segurança. Confiram se os dois estão com o app atualizado e tentem de novo.',
@@ -1241,7 +1241,7 @@ function mpShow(st, d = {}) {
   } else if (st === 'ask') {
     add(mpEl('div', { cls: 'step', text: 'Te chamaram para uma partida' }), ...nameBox(),
       mpEl('button', { cls: 'btn main', style: 'margin-top:14px', text: 'Entrar', on: () => mpJoin(d.code) }),
-      mpEl('div', { cls: 'note', text: 'Depois é só escolher a conversa e mandar a resposta. Só entre se você conhece quem mandou.' }));
+      mpEl('div', { cls: 'note', text: (window.PAC_BOX_URL ? '' : 'Depois é só escolher a conversa e mandar a resposta. ') + 'Só entre se você conhece quem mandou.' }));
   } else if (st === 'hosting') {
     add(mpWait('Sala aberta. Esperando o outro…'),
       mpEl('p', { text: `No outro celular: Speed a dois › Entrar numa sala perto › “${PacNetSession.cleanName(prefs.mpName)}”.` }));
@@ -1249,14 +1249,20 @@ function mpShow(st, d = {}) {
     add(mpWait('Procurando salas por perto…'), mpEl('div', { cls: 'opts', id: 'mpRooms' }));
     mpRooms(d.rooms || []);
   } else if (st === 'invite') {
-    add(mpWait('Esperando a resposta…'),
-      mpEl('p', { text: 'O outro toca no seu link e te manda um de volta. Toque no link dele para começar. Vale por 10 minutos.' }),
+    const one = MPX && MPX.oneLink;
+    add(mpWait(one ? 'Esperando o outro entrar…' : 'Esperando a resposta…'),
+      mpEl('p', { text: one ? 'Quando o outro tocar no seu link, a conexão começa sozinha. Mande o convite e volte para cá. Vale por 10 minutos.'
+        : 'O outro toca no seu link e te manda um de volta. Toque no link dele para começar. Vale por 10 minutos.' }),
       mpEl('button', { cls: 'btn main', text: 'Mandar o convite de novo', on: () => mpShare(MP_INVITE_TXT(d.code)) }),
-      link('A resposta chegou e o link não abriu', () => mpShow('pasteAnswer', d)));
+      link(one ? 'Recebi um link de resposta' : 'A resposta chegou e o link não abriu', () => mpShow('pasteAnswer', d)));
   } else if (st === 'paste' || st === 'pasteAnswer') {
     const ans = st === 'pasteAnswer', ta = mpEl('textarea', { cls: 'code', placeholder: 'Cole a mensagem aqui' });
     add(mpEl('div', { cls: 'step', text: ans ? 'Cole a mensagem da resposta' : 'Cole a mensagem do convite' }), ta,
       mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Colar', on: () => mpPaste(ta) }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: ans ? 'Conectar' : 'Continuar', on: () => (ans ? mpAnswer(ta.value) : mpJoin(ta.value)) })]));
+  } else if (st === 'joined') {
+    add(mpWait('Conectando com quem te chamou…'),
+      mpEl('p', { text: 'A resposta já foi. Se demorar, peça para a pessoa abrir o Paciência na tela do convite.' }),
+      link('Não conectou? Mandar a resposta por link', () => { mpShow('answer', d); mpShare(MP_ANSWER_TXT(d.code)); }));
   } else if (st === 'answer') {
     add(mpWait('Esperando o outro tocar no seu link…'),
       mpEl('p', { text: 'Mande a resposta para quem te chamou e volte para cá.' }),
@@ -1284,6 +1290,7 @@ function mpOnEvent(e) {
       if (e.phase === 'connecting' && mpState !== 'connecting') mpShow('connecting');
       else if (e.phase === 'hosting' && mpState !== 'hosting' && $('#sheetMp').classList.contains('on')) mpShow('hosting');
       break;
+    case 'box-lost': if (mpState === 'invite') mpShow('invite', { code: mpInviteCode }); break;
     case 'sas': mpShow('sas', e); break;
     case 'waiting': mpShow('waiting', e); break;
     case 'notice': toast('O outro celular saiu. A sala continua aberta.'); break;
@@ -1357,14 +1364,19 @@ async function mpConnect(id) {
 }
 async function mpCreateInvite() {
   const m = mpNew(); mpShow('wait', { text: 'Preparando o convite…' });
-  try { const code = await m.createInvite(); if (m === MPX && code) { mpShow('invite', { code }); mpShare(MP_INVITE_TXT(code)); } } catch (e) { /* idem */ }
+  try { const code = await m.createInvite(); if (m === MPX && code && m.phase === 'inviting') { mpInviteCode = code; mpShow('invite', { code }); mpShare(MP_INVITE_TXT(code)); } } catch (e) { /* idem */ }
 }
 async function mpJoin(text) {
   // confere o texto antes de abrir conexão: erro de colagem não é erro de rede
   try { await PacRTC.decodeCode(text, 'offer'); }
   catch (e) { toast(e.code === 'version' ? MP_ERR.version : e.code === 'expired' ? MP_ERR.expired : /resposta/.test(e.message) ? 'Isso é uma resposta. Aqui vai o convite que você recebeu.' : 'Não achei um convite válido nesse texto.', 3500); return; }
   const m = mpNew(); mpShow('wait', { text: 'Lendo o convite…' });
-  try { const code = await m.joinInvite(text); if (m === MPX && code) { mpShow('answer', { code }); mpShare(MP_ANSWER_TXT(code)); } } catch (e) { /* idem */ }
+  try {
+    const code = await m.joinInvite(text);
+    // a conexão pode ter aberto enquanto a caixa respondia: aí a tela já é outra
+    if (m !== MPX || !code || m.phase !== 'joining') return;
+    if (m.oneLink) mpShow('joined', { code }); else { mpShow('answer', { code }); mpShare(MP_ANSWER_TXT(code)); }
+  } catch (e) { /* idem */ }
 }
 async function mpAnswer(text) {
   const m = MPX; if (!m) return;
