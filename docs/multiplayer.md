@@ -18,7 +18,7 @@ No modo longe, servidores STUN públicos (Google e Cloudflare) só dizem a cada 
 - O Worker vê os IPs, os horários e um pacote cifrado. Não vê o convite, os nomes nem a partida.
 - A resposta da caixa passa pelos mesmos filtros de uma resposta colada, pelo pareamento e pelos emojis.
 
-O link abre `site/index.html`, uma página estática que só repassa o convite ao app (`paciencia://j/<código>`, com o pacote do Paciência fixado). O código vai depois do `#`, que o navegador não envia ao servidor. Um link recebido só abre a pergunta "Entrar": nada se conecta sem esse toque. A página precisa estar publicada no GitHub Pages em `https://rafa-russo.github.io/paciencia/`.
+O link abre a versão web (`docs/web.md`), que repassa o convite ao app instalado ou deixa jogar no navegador (`paciencia://j/<código>`, com o pacote do Paciência fixado). O código vai depois do `#`, que o navegador não envia ao servidor. Um link recebido só abre a pergunta "Entrar": nada se conecta sem esse toque. O site é publicado no GitHub Pages em `https://rafa-russo.github.io/paciencia/`.
 
 Nos dois modos, as duas telas mostram 4 emojis. Se forem iguais e na mesma ordem, ninguém está no meio da conexão.
 

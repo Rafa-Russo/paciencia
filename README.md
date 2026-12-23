@@ -33,6 +33,8 @@ O Speed, com as regras e o robô, é código próprio (`www/speed.js`). O resto 
 
 ```
 www/            o jogo (index.html, app.js, speed.js, vendor/toranpu.js)
+web/            o que só a versão web usa (offline, instalação, links)
+worker/         caixa do convite do Speed a dois (Cloudflare Worker)
 android/        projeto Android gerado pelo Capacitor
 tests/          testes automáticos no Chrome headless
 vendor-src/     entrada para empacotar a Toranpu
@@ -49,6 +51,7 @@ Para os testes, use `npm install` e depois `npm test`.
 - [Arquitetura](docs/arquitetura.md): como o código é organizado e como o estado do jogo funciona
 - [Jogos, dica e dificuldade](docs/jogos-e-dificuldade.md): solucionador, busca de jogos sem saída e faixas de dificuldade
 - [Desenvolvimento](docs/desenvolvimento.md): testes, como atualizar a Toranpu e convenções
+- [Versão web](docs/web.md): site, uso offline e convites no navegador
 - [Lançamento](docs/lancamento.md): build do APK, assinatura e verificação de atualização
 
 ## Licença

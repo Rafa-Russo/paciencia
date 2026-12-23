@@ -212,6 +212,16 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #mpBody .opt[disabled]{opacity:.45;cursor:default}
 #mpBody .step{font-weight:700;margin:14px 0 6px}
 #mpBody .lnk{display:block;width:100%;margin-top:12px;padding:10px;border:0;background:none;color:var(--ink2);font:inherit;font-size:14px;text-decoration:underline;cursor:pointer}
+/* celular deitado (só acontece na web; o app trava em pé): placar e botões vão para os lados */
+@media (orientation:landscape) and (max-height:480px){
+  #app{flex-direction:row}
+  #hud{display:flex;flex-direction:column;justify-content:center;gap:18px;width:112px;padding:8px 6px 8px calc(env(safe-area-inset-left) + 6px);box-sizing:content-box}
+  #hud .st:first-child b{white-space:normal;line-height:20px}
+  #bar{display:flex;flex-direction:column;justify-content:space-around;width:84px;margin:8px calc(env(safe-area-inset-right) + 8px) 8px 6px}
+  #bar svg{width:32px;height:32px}
+  #bar button{font-size:12px}
+  #toast{bottom:14px!important}
+}
 #mpBody .note{font-size:12px;color:var(--ink2);margin-top:14px;line-height:1.4}
 #winLeave{display:none;width:100%;margin-top:8px}
 #win.net #winLeave{display:block}
