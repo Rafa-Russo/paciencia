@@ -5,7 +5,7 @@
 <!-- Política de conteúdo: só scripts do próprio app (nenhum inline) e rede só para checar atualização no GitHub.
      A ponte do Capacitor entra por addDocumentStartJavaScript, fora da CSP; WebViews antigos que precisariam de
      script inline são barrados por android.minWebViewVersion no capacitor.config.json. -->
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com https://paciencia-caixa.rafa-russo.workers.dev; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#0f1115">
 <title>Paciência</title>
