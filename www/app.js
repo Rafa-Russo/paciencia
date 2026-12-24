@@ -1146,7 +1146,7 @@ window.addEventListener('pointercancel', e => spPointerEnd(e, true));
 
 /* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
    Tudo que vem do outro aparelho (nome, emojis) entra na tela só por textContent. */
-const SPEED_MP_V = { id: 'spmp', game: 'speed', title: 'Speed a dois', sub: 'Contra alguém · perto ou pelo WhatsApp', short: 'Speed' };
+const SPEED_MP_V = { id: 'spmp', game: 'speed', title: 'Speed a dois', sub: window.PAC_WEB ? 'Contra alguém · por link' : 'Contra alguém · perto ou pelo WhatsApp', short: 'Speed' };
 let MPX = null, mpState = null, mpInviteCode = '';
 const MP_ERR = {
   timeout: 'A conexão demorou demais.', transport: 'A conexão caiu.', 'peer-left': 'O outro jogador saiu.',
