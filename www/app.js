@@ -311,8 +311,9 @@ function computeLayout() {
   const lay = G().layout, nc = lay.cols;
   const gap = Math.max(3, Math.round(W * (nc > 8 ? .011 : .016)));
   const pad = Math.max(4, Math.round(W * .014));
-  const cw = Math.max(20, Math.min(112, Math.floor((W - 2 * pad - (nc - 1) * gap) / nc)));
   const ratio = DECKS[prefs.deck].ratio;
+  // tela baixa (celular deitado, na web): a altura manda, para sobrar espaço para as colunas abaixo do topo
+  const cw = Math.max(20, Math.min(112, Math.floor((W - 2 * pad - (nc - 1) * gap) / nc), Math.floor((H - 30) / 3.4 / ratio)));
   const ch = Math.round(cw * ratio);
   const ox = Math.round((W - (nc * cw + (nc - 1) * gap)) / 2);
   L = { cw, ch, gap, W, H, ox, topY: 6, tabY: 6 + ch + Math.round(gap * 3) };
@@ -373,7 +374,7 @@ function place(view, deal) {
       let total = 0;
       for (let i = 0; i < arr.length - 1; i++) total += i < p.down ? D : U;
       const avail = L.H - sp.y - ch - 10;
-      const k = total > avail && total > 0 ? Math.max(.4, avail / total) : 1;
+      const k = total > avail && total > 0 ? Math.max(L.H < 420 ? .25 : .4, avail / total) : 1;
       const ci = G().colIndex(p.key);
       let y = sp.y;
       arr.forEach((inst, i) => {
@@ -917,7 +918,7 @@ function spLayout() {
   const W = board.clientWidth || 360, H = board.clientHeight || 600;
   const gap = Math.max(5, Math.round(W * .02)), pad = Math.max(6, Math.round(W * .02));
   const ratio = DECKS[prefs.deck].ratio;
-  const cw = Math.max(36, Math.min(92, Math.floor((W - 2 * pad - 4 * gap) / 5)));
+  const cw = Math.max(36, Math.min(92, Math.floor((W - 2 * pad - 4 * gap) / 5), Math.floor((H - 90) / 3 / ratio)));
   const ch = Math.round(cw * ratio), colX = c => Math.round(pad + (W - 2 * pad - (5 * cw + 4 * gap)) / 2 + c * (cw + gap));
   const yBot = 26, yYou = H - ch - 24, yMid = Math.round((yBot + ch + yYou) / 2 - ch / 2) + 4;
   spGeo = { W, H, cw, ch, colX, yBot, yYou, yMid, ratio };
@@ -1177,11 +1178,11 @@ async function mpPaste(ta) {
 }
 async function mpShare(text) {
   try { const P = mpPlug('Share'); if (P) await P.share({ text }); else if (navigator.share) await navigator.share({ text }); else await mpCopy(text); }
-  catch (e) { /* compartilhamento cancelado */ }
+  catch (e) { /* compartilhamento cancelado, ou o navegador exige um toque: o botão da tela continua lá */ }
 }
 /* Convite e resposta viajam como links. O código vai depois do #, que o navegador não manda para o site.
    O ".z" no fim evita que o WhatsApp corte um código terminado em "-" ou "_". */
-const MP_SITE = 'https://rafa-russo.github.io/paciencia/';
+const MP_SITE = window.PAC_SITE || 'https://rafa-russo.github.io/paciencia/';   // PAC_*: só na versão web (web/web.js)
 const mpUrl = c => `${MP_SITE}#${c}.z`;
 const MP_INVITE_TXT = c => `Bora jogar Speed? Toque no link para entrar:\n${mpUrl(c)}`;
 const MP_ANSWER_TXT = c => `Entrei! Toque no link para a gente começar:\n${mpUrl(c)}`;
@@ -1235,12 +1236,14 @@ function mpShow(st, d = {}) {
     add(...nameBox(),
       mpEl('div', { cls: 'opts', style: 'margin-top:14px' }, [
         mpOpt('Chamar pelo WhatsApp', 'Mande um link, de qualquer lugar', mpCreateInvite, !far),
-        mpOpt('Criar sala aqui perto', near ? 'Os dois no mesmo lugar, sem internet' : no, mpHostNearby, !near),
-        mpOpt('Entrar numa sala perto', near ? 'Quando o outro já criou' : no, mpDiscover, !near)]),
+        window.PAC_WEB ? null : mpOpt('Criar sala aqui perto', near ? 'Os dois no mesmo lugar, sem internet' : no, mpHostNearby, !near),
+        window.PAC_WEB ? null : mpOpt('Entrar numa sala perto', near ? 'Quando o outro já criou' : no, mpDiscover, !near)]),
       link('Recebi um convite e o link não abriu', () => mpShow('paste')));
   } else if (st === 'ask') {
+    const app = window.PAC_APP_LINK && window.PAC_APP_LINK(d.code);      // navegador no Android: o app pode estar instalado
     add(mpEl('div', { cls: 'step', text: 'Te chamaram para uma partida' }), ...nameBox(),
-      mpEl('button', { cls: 'btn main', style: 'margin-top:14px', text: 'Entrar', on: () => mpJoin(d.code) }),
+      app && mpEl('button', { cls: 'btn main', style: 'margin-top:14px', text: 'Abrir no app', on: () => { location.href = app; } }),
+      mpEl('button', { cls: app ? 'btn' : 'btn main', style: app ? 'width:100%;margin-top:8px' : 'margin-top:14px', text: app ? 'Jogar aqui no navegador' : 'Entrar', on: () => mpJoin(d.code) }),
       mpEl('div', { cls: 'note', text: (window.PAC_BOX_URL ? '' : 'Depois é só escolher a conversa e mandar a resposta. ') + 'Só entre se você conhece quem mandou.' }));
   } else if (st === 'hosting') {
     add(mpWait('Sala aberta. Esperando o outro…'),
@@ -1253,12 +1256,18 @@ function mpShow(st, d = {}) {
     add(mpWait(one ? 'Esperando o outro entrar…' : 'Esperando a resposta…'),
       mpEl('p', { text: one ? 'Quando o outro tocar no seu link, a conexão começa sozinha. Mande o convite e volte para cá. Vale por 10 minutos.'
         : 'O outro toca no seu link e te manda um de volta. Toque no link dele para começar. Vale por 10 minutos.' }),
-      mpEl('button', { cls: 'btn main', text: 'Mandar o convite de novo', on: () => mpShare(MP_INVITE_TXT(d.code)) }),
+      mpEl('button', { cls: 'btn main', text: window.PAC_WEB ? 'Mandar o convite' : 'Mandar o convite de novo', on: () => mpShare(MP_INVITE_TXT(d.code)) }),
+      window.PAC_WEB && navigator.share && link('Copiar o convite', () => mpCopy(MP_INVITE_TXT(d.code))),
       link(one ? 'Recebi um link de resposta' : 'A resposta chegou e o link não abriu', () => mpShow('pasteAnswer', d)));
   } else if (st === 'paste' || st === 'pasteAnswer') {
     const ans = st === 'pasteAnswer', ta = mpEl('textarea', { cls: 'code', placeholder: 'Cole a mensagem aqui' });
     add(mpEl('div', { cls: 'step', text: ans ? 'Cole a mensagem da resposta' : 'Cole a mensagem do convite' }), ta,
       mpEl('div', { cls: 'row' }, [mpEl('button', { cls: 'btn', text: 'Colar', on: () => mpPaste(ta) }), mpEl('button', { cls: 'btn main', style: 'margin-top:0', text: ans ? 'Conectar' : 'Continuar', on: () => (ans ? mpAnswer(ta.value) : mpJoin(ta.value)) })]));
+  } else if (st === 'elsewhere') {           // versão web: a resposta abriu numa aba, a conexão espera em outra
+    const app = !d.got && window.PAC_APP_LINK && window.PAC_APP_LINK(d.code);
+    add(mpEl('div', { cls: 'step', text: d.got ? 'Pronto! Volte para a outra aba.' : 'Volte para onde você criou o convite.' }),
+      mpEl('p', { text: d.got ? 'A partida começa na aba em que você criou o convite. Pode fechar esta.' : 'A conexão continua lá. Se não começar, cole nela a mensagem que você recebeu.' }),
+      app && mpEl('button', { cls: 'btn main', text: 'Criei no app', on: () => { location.href = app; } }));
   } else if (st === 'joined') {
     add(mpWait('Conectando com quem te chamou…'),
       mpEl('p', { text: 'A resposta já foi. Se demorar, peça para a pessoa abrir o Paciência na tela do convite.' }),

@@ -34,16 +34,8 @@ const clickText = (page, text) => page.evaluate(t => { const b = [...document.qu
     ok('painel abre com três opções', await A.evaluate(() => document.querySelectorAll('#mpBody .opt').length === 3));
     ok('modo perto desativado fora do Android', await A.evaluate(() => document.querySelectorAll('#mpBody .opt[disabled]').length === 2));
 
-    // o caminho do link: mensagem compartilhada -> página do convite -> endereço que o Android entrega ao app
-    const site = await ctxB.newPage(); site.on('pageerror', e => ok('página do convite sem erro', false, e.message));
-    const viaSite = async msg => {
-      const u = /https:\/\/\S+$/.exec(msg)[0];
-      await site.goto('about:blank');
-      await site.goto('file://' + path.join(__dirname, '..', '..', 'site', 'index.html') + u.slice(u.indexOf('#')));
-      const href = await site.evaluate(() => { const a = document.querySelector('#open'); return a.hidden ? '' : a.getAttribute('href'); });
-      const m = /^intent:(\/\/j\/[^#]+)#Intent;scheme=paciencia;package=com\.russo\.paciencia;end$/.exec(href);
-      return m ? 'paciencia:' + m[1] : null;
-    };
+    // o endereço que o Android entrega ao app (a página que faz essa ponte é testada em tests/web.js)
+    const viaSite = async msg => { const m = /#(PAC1\.[\w-]+)\.z$/.exec(msg); return m ? 'paciencia://j/' + m[1] : null; };
     const open = (p, u) => p.evaluate(x => __pac.mpOpenLink(x), u);
 
     await clickText(A, 'Chamar pelo WhatsApp');
@@ -51,7 +43,7 @@ const clickText = (page, text) => page.evaluate(t => { const b = [...document.qu
     ok('um toque já abre o compartilhar com o link', !!inv && /^Bora jogar Speed\?[^\n]*\nhttps:\/\/rafa-russo\.github\.io\/paciencia\/#PAC1\.[\w-]+\.z$/.test(inv), String(inv).slice(0, 80));
     ok(`convite cabe numa mensagem (${inv && inv.length})`, inv && inv.length < 1500);
     const u1 = await viaSite(inv);
-    ok('página do convite monta o link do app', !!u1, u1);
+    ok('mensagem traz o código do convite', !!u1, u1);
 
     await B.evaluate(() => __pac.closeMp());
     for (const bad of ['paciencia://j/', 'paciencia://x/' + u1.slice(14), 'https://evil.example/' + u1.slice(14), u1 + '/<b>', 'paciencia://j/PAC1.' + 'A'.repeat(200)]) await open(B, bad);
