@@ -208,12 +208,12 @@ const GAMES = {
   },
 };
 const VARIANTS = [
-  { id: 'k1', game: 'klondike', opts: { draw: 1 }, title: 'Klondike', sub: 'Compra de 1 carta · mais fácil', short: 'Klondike · 1 carta' },
-  { id: 'k3', game: 'klondike', opts: { draw: 3 }, title: 'Klondike', sub: 'Compra de 3 cartas · o clássico', short: 'Klondike · 3 cartas' },
-  { id: 'fc', game: 'freecell', opts: {}, title: 'FreeCell', sub: 'Tudo à vista · 4 espaços livres', short: 'FreeCell' },
-  { id: 's1', game: 'spider', opts: { suits: 1 }, title: 'Spider', sub: '1 naipe · fácil', short: 'Spider · 1 naipe' },
-  { id: 's2', game: 'spider', opts: { suits: 2 }, title: 'Spider', sub: '2 naipes · médio', short: 'Spider · 2 naipes' },
-  { id: 's4', game: 'spider', opts: { suits: 4 }, title: 'Spider', sub: '4 naipes · difícil', short: 'Spider · 4 naipes' },
+  { id: 'k1', game: 'klondike', opts: { draw: 1 }, short: 'Klondike · 1 carta' },
+  { id: 'k3', game: 'klondike', opts: { draw: 3 }, short: 'Klondike · 3 cartas' },
+  { id: 'fc', game: 'freecell', opts: {}, short: 'FreeCell' },
+  { id: 's1', game: 'spider', opts: { suits: 1 }, short: 'Spider · 1 naipe' },
+  { id: 's2', game: 'spider', opts: { suits: 2 }, short: 'Spider · 2 naipes' },
+  { id: 's4', game: 'spider', opts: { suits: 4 }, short: 'Spider · 4 naipes' },
 ];
 const variantOf = id => VARIANTS.find(v => v.id === id) || VARIANTS[1];
 
@@ -820,8 +820,8 @@ function buildConfigUi() {
   THEMES.forEach(t => {
     const b = document.createElement('button'); b.className = 'tbtn'; b.dataset.id = t.id;
     const prev = document.createElement('div'); prev.className = 'prev'; prev.dataset.theme = t.id;
-    prev.style.setProperty('--cw', '40px'); prev.style.setProperty('--ratio', '1.4');
-    [12, 24, 9].forEach((n, i) => { const el = buildCardEl(n, 'indice'); el.style.left = (10 + i * 48) + 'px'; prev.appendChild(el); });
+    prev.style.setProperty('--cw', '32px'); prev.style.setProperty('--ratio', '1.4');
+    [12, 24, 32, 39].forEach(n => prev.appendChild(buildCardEl(n, 'indice')));   // um naipe de cada: mostra as quatro cores
     b.appendChild(prev); b.appendChild(document.createTextNode(t.name));
     b.onclick = () => { prefs.theme = t.id; applyPrefs(false); };
     tl.appendChild(b);
@@ -847,33 +847,33 @@ function buildConfigUi() {
   });
   $('#chipSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.chip = b.dataset.v === '1'; applyPrefs(false); };
 }
-/* ---------- ícones do menu "Novo jogo" ---------- */
-function gameIcon(v) {
-  const RED = '#ff7b72', BLK = '#f2ead8', SC = { S: BLK, C: BLK, H: RED, D: RED };
-  const rect = (x, y, w, h, fill, stroke, r, extra = '') => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${fill}" stroke="${stroke}" stroke-width="1" ${extra}/>`;
-  const su = (s, x, y, w, fill) => `<use href="#s${s}" x="${x}" y="${y}" width="${w}" height="${w}" fill="${fill}"/>`;
-  const txt = (x, y, size, fill, t) => `<text x="${x}" y="${y}" font-size="${size}" font-weight="800" fill="${fill}" font-family="system-ui,sans-serif">${t}</text>`;
-  const face = (x, y, rank, s, rot = 0, w = 22, h = 31) => `<g transform="rotate(${rot} ${x + w / 2} ${y + h})">${rect(x, y, w, h, '#252932', '#4a4f5c', 3)}${txt(x + 3, y + 13, 12, SC[s], rank)}${su(s, x + w / 2 - 6, y + h - 17, 12, SC[s])}</g>`;
-  let g = '<rect width="64" height="64" rx="14" fill="#14161b"/>';
-  if (v.game === 'klondike') {
-    g += rect(5, 18, 22, 31, '#3a4150', '#5a6172', 3);
-    g += v.opts.draw === 1 ? face(33, 18, 'A', 'H') : face(28, 20, 'A', 'S', -10) + face(33, 18, '7', 'H', 0) + face(38, 16, 'K', 'D', 10);
-  } else if (v.game === 'speed') {
-    g += face(6, 30, '7', 'S') + face(36, 30, '8', 'H') + face(21, 6, '6', 'D');
-    g += `<path d="M30 20 L38 20 M35 17 L38 20 L35 23" stroke="${BLK}" stroke-width="2" fill="none" stroke-linecap="round"/>`;
-  } else if (v.game === 'freecell') {
-    for (let i = 0; i < 4; i++) g += rect(5 + i * 14.5, 10, 12, 17, 'none', '#5a6172', 2.5, 'stroke-dasharray="2 2"');
-    g += rect(5, 10, 12, 17, '#252932', '#4a4f5c', 2.5) + su('S', 6.5, 14, 9, BLK);
-    ['K', 'Q', 'J', '10'].forEach((r, i) => { g += rect(6 + i * 14.2, 33, 11, 21, '#252932', '#4a4f5c', 2.5) + txt(7.3 + i * 14.2, 45, r === '10' ? 8 : 9, [BLK, RED, BLK, RED][i], r); });
-  } else {
-    const ss = { 1: ['S'], 2: ['S', 'H'], 4: ['S', 'H', 'D', 'C'] }[v.opts.suits];
-    ['K', 'Q', 'J', '10'].forEach((r, i) => {
-      const s = ss[i % ss.length];
-      g += rect(8 + i * 3, 6 + i * 12.5, 48, 14, '#252932', '#4a4f5c', 3) + txt(11 + i * 3, 17 + i * 12.5, 10.5, SC[s], r) + su(s, { K: 22, Q: 23, J: 24, 10: 27 }[r], 7.5 + i * 12.5, 9, SC[s]);
-    });
-  }
-  return `<svg viewBox="0 0 64 64" width="56" height="56" style="flex:none;display:block;border-radius:14px">${g}</svg>`;
+/* ---------- menu "Novo jogo": uma linha por jogo, com os modos em botões ---------- */
+/* A figura é uma mesa em miniatura com cartas de verdade (buildCardEl): segue o tema, o baralho e o verso escolhidos.
+   Cada carta: [número (0-51: ♠ 0, ♥ 13, ♦ 26, ♣ 39; null = virada), x, y, largura, giro]. A figura tem 108 x 116. */
+const FAMILIES = [
+  { game: 'klondike', name: 'Klondike', sub: 'O clássico', modes: [['k1', '1 carta'], ['k3', '3 cartas']], lead: 'k3',
+    cards: [[13, 4, 14, 32], [null, 38, 14, 32], [6, 38, 30, 32], [null, 72, 14, 32], [null, 72, 30, 32], [37, 72, 46, 32]] },
+  { game: 'freecell', name: 'FreeCell', sub: 'Tudo à vista, 4 espaços livres', modes: [['fc', 'Jogar']], lead: 'fc',
+    slots: [[31, 11, 21], [56, 11, 21], [81, 11, 21]],
+    cards: [[0, 6, 11, 21], [12, 6, 47, 30], [24, 6, 66, 30], [35, 39, 47, 30], [47, 39, 66, 30], [21, 72, 47, 30], [7, 72, 66, 30]] },
+  { game: 'spider', name: 'Spider', sub: 'Sequências do rei ao ás', modes: [['s1', '1 naipe'], ['s2', '2 naipes'], ['s4', '4 naipes']], lead: 's1',
+    cards: [[12, 8, 10, 46], [11, 8, 37, 46], [10, 8, 64, 46]],
+    draw: '<path d="M82 0V46" stroke-width="1.5"/><path d="M78 56C70 52 68 46 69 39M78 59C69 57 64 53 62 47M78 63C69 63 65 67 63 74M79 66C73 69 71 75 72 82M86 56C94 52 96 46 95 39M86 59C95 57 100 53 102 47M86 63C95 63 99 67 101 74M85 66C91 69 93 75 92 82" stroke-width="2.4"/><circle cx="82" cy="53" r="5.5" class="fill"/><ellipse cx="82" cy="66" rx="8.5" ry="10.5" class="fill"/>' },
+  { game: 'speed', name: 'Speed', sub: 'Tempo real', modes: [['sp', 'Robô'], ['spmp', 'A dois']], lead: 'sp',
+    cards: [[4, 9, 8, 38], [34, 61, 8, 38], [18, 30, 55, 38, -14]],
+    draw: '<path d="M79 81L98 93M75 93L90 103M81 69L102 82" stroke-width="3"/>' },
+];
+function gameArt(f) {
+  const a = document.createElement('button');
+  a.className = 'mini' + (prefs.chip ? '' : ' nochip'); a.tabIndex = -1; a.setAttribute('aria-hidden', 'true');
+  a.style.setProperty('--ratio', DECKS[prefs.deck].ratio);
+  if (f.draw) a.innerHTML = `<svg viewBox="0 0 108 116">${f.draw}</svg>`;
+  const put = (el, x, y, w, rot) => { el.style.cssText = `left:${x}px;top:${y}px;--cw:${w}px${rot ? `;transform:rotate(${rot}deg)` : ''}`; a.appendChild(el); };
+  (f.slots || []).forEach(([x, y, w]) => { const e = document.createElement('div'); e.className = 'slot'; put(e, x, y, w); });
+  f.cards.forEach(([n, x, y, w, rot]) => { const e = buildCardEl(n === null ? 0 : n); if (n === null) e.classList.add('down'); put(e, x, y, w, rot); });
+  return a;
 }
+const currentMode = () => (SPD ? (SPD.net ? 'spmp' : 'sp') : S ? S.variant : null);
 
 function buildNewUi() {
   const tr = $('#tierRow'); tr.innerHTML = '';
@@ -883,11 +883,21 @@ function buildNewUi() {
     tr.appendChild(b);
   });
   const list = $('#newList'); list.innerHTML = '';
-  [...VARIANTS, SPEED_V, SPEED_MP_V].forEach(v => {
-    const b = document.createElement('button'); b.className = 'opt'; b.dataset.id = v.id;
-    b.innerHTML = `${gameIcon(v)}<span style="flex:1;margin-left:14px"><b>${v.title}</b><small>${v.sub}</small></span>${(v.id === 'sp' ? !!SPD && !SPD.net : v.id === 'spmp' ? !!(SPD && SPD.net) : S && S.variant === v.id) ? '<i>Atual</i>' : ''}`;
-    b.onclick = () => requestNew(v.id);
-    list.appendChild(b);
+  const now = currentMode();
+  FAMILIES.forEach(f => {
+    const row = document.createElement('div'); row.className = 'game'; row.dataset.game = f.game;
+    const here = f.modes.some(([id]) => id === now);
+    const art = gameArt(f);
+    art.onclick = () => requestNew(here ? now : f.modes.some(([id]) => id === prefs.variant) ? prefs.variant : f.lead);   // tocar na figura: o último modo jogado
+    const info = document.createElement('div'); info.className = 'info';
+    info.innerHTML = `<b>${f.name}${here ? '<i>Atual</i>' : ''}</b><small>${f.sub}</small><div class="modes"></div>`;
+    f.modes.forEach(([id, label]) => {
+      const b = document.createElement('button'); b.className = 'play' + (id === now ? ' sel' : ''); b.dataset.id = id; b.textContent = label;
+      b.setAttribute('aria-label', label === 'Jogar' ? `Jogar ${f.name}` : `${f.name}, ${label}`);
+      b.onclick = () => requestNew(id);
+      info.lastChild.appendChild(b);
+    });
+    row.append(art, info); list.appendChild(row);
   });
 }
 let modalYes = null;
@@ -897,7 +907,7 @@ function confirmBox(text, yes, label) {
 }
 /* ---------- Speed: jogo em tempo real contra o robô (regras em speed.js) ---------- */
 const SE = window.SpeedEngine;
-const SPEED_V = { id: 'sp', game: 'speed', title: 'Speed', sub: 'Contra o robô · tempo real', short: 'Speed' };
+const SPEED_V = { id: 'sp', game: 'speed', short: 'Speed' };
 const SPEED_LEVEL = { any: 'normal', easy: 'facil', mid: 'normal', hard: 'dificil' };
 const SPEED_NAME = { facil: 'Fácil', normal: 'Normal', dificil: 'Difícil' };
 let SPD = null, spTimer = null, spLast = 0, spEls = new Map(), spSel = null, spGeo = null, spHintT = null;
@@ -1146,7 +1156,7 @@ window.addEventListener('pointercancel', e => spPointerEnd(e, true));
 
 /* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
    Tudo que vem do outro aparelho (nome, emojis) entra na tela só por textContent. */
-const SPEED_MP_V = { id: 'spmp', game: 'speed', title: 'Speed a dois', sub: window.PAC_WEB ? 'Contra alguém · por link' : 'Contra alguém · perto ou pelo WhatsApp', short: 'Speed' };
+const SPEED_MP_V = { id: 'spmp', game: 'speed', short: 'Speed' };
 let MPX = null, mpState = null, mpInviteCode = '';
 const MP_ERR = {
   timeout: 'A conexão demorou demais.', transport: 'A conexão caiu.', 'peer-left': 'O outro jogador saiu.',

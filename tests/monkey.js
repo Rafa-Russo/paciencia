@@ -102,7 +102,7 @@ for(const id of ['k1','k3','fc','s1','s2','s4']){
     else if(r<.84){const s=document.querySelector('#board .slot[data-kind=stock]')||document.querySelector('#board .card.down');if(s)tapEl(s)}
     else if(r<.87&&document.querySelector('#finish.on'))tapEl(document.querySelector('#finish'));
     else if(r<.89){const st=P.S;P.S.fin=P.GAMES[st.game].finishing(st.table)||null;if(P.S.fin&&P.S.fin.length){P.runAuto();P.startVariant(pick(['k1','fc','s1']),{seed:5,noAnim:true});}}
-    else if(r<.91){tapEl(document.querySelector('#new'));await wait(5);const o=pick([...document.querySelectorAll('#newList .opt')]);if(o.dataset.id==='sp'){document.querySelector('#sheetNew').classList.remove('on');continue}tapEl(o);await wait(5);const y=document.querySelector('#modal.on #modalYes');if(y&&R()<.6)tapEl(y);else document.querySelector('#modal').classList.remove('on');await wait(400)}
+    else if(r<.91){tapEl(document.querySelector('#new'));await wait(5);const o=pick([...document.querySelectorAll('#newList .play')]);if(o.dataset.id==='sp'){document.querySelector('#sheetNew').classList.remove('on');continue}tapEl(o);await wait(5);const y=document.querySelector('#modal.on #modalYes');if(y&&R()<.6)tapEl(y);else document.querySelector('#modal').classList.remove('on');await wait(400)}
     else if(r<.93){const d=document.querySelector('#sheetDead.on');if(d)tapEl(pick([...d.querySelectorAll('button')]));}
     else if(r<.95){document.querySelectorAll('.ov.on').forEach(o=>{if(o.id!=='win')o.dispatchEvent(new MouseEvent('click',{bubbles:true}))})}
     if(document.querySelector('#win.on')){tapEl(document.querySelector('#winNew'));await wait(300)}

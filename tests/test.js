@@ -306,7 +306,7 @@ P.showDead();
   P.showDead();
   ok('perdeu: flag de derrota',P.S.lost===true);
   document.querySelector('#deadNew').click();await wait(20);
-  document.querySelector('#newList .opt').click();await wait(400);
+  document.querySelector('#newList .play').click();await wait(400);
   ok('perdeu: novo jogo sem caixa de confirmação',!document.querySelector('#modal').classList.contains('on'));
 }
 // ---- quatro cores nos temas escuros ----
@@ -332,7 +332,9 @@ P.showDead();
   ok('speed: jogada ilegal é recusada, legal é aceita',(lg.length?!!E.play(d,0,lg[0].slot,lg[0].pile):true)&&(E.near(d.hand[0][0],E.top(d,0))?true:ill===null));
   // interface
   document.querySelector('#new').click();await wait(30);
-  ok('speed: aparece na lista de jogos',[...document.querySelectorAll('#newList .opt')].some(b=>b.dataset.id==='sp'));
+  ok('menu: todos os modos, um botão cada',[...document.querySelectorAll('#newList .play')].map(b=>b.dataset.id).join()===[...P.VARIANTS.map(v=>v.id),'sp','spmp'].join());
+  ok('menu: figura de cada jogo com cartas do baralho em uso',[...document.querySelectorAll('#newList .mini')].length===4&&[...document.querySelectorAll('#newList .mini')].every(m=>m.querySelectorAll('.card').length>=3));
+  ok('speed: aparece na lista de jogos',[...document.querySelectorAll('#newList .play')].some(b=>b.dataset.id==='sp'));
   document.querySelector('#sheetNew').classList.remove('on');
   P.prefs.tier='any';P.startSpeed(5);await wait(100);
   ok('speed: mostra o prompt de início e não começa sozinho',!!document.querySelector('#spIntro #spGo')&&!P.SPD.started);
