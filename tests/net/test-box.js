@@ -72,33 +72,36 @@ test('caixa fora do ar ao criar: o convite sai igual e usa o segundo link', asyn
   const offer = await A.createInvite(); assert(!A.oneLink && A.phase === 'inviting');
   e.S.down = false;
   const ans = await B.joinInvite(offer); assert(!B.oneLink && B.phase === 'joining');
-  await A.acceptAnswer(ans); await e.step(10, 20); assert(A.phase === 'pairing' && B.phase === 'pairing');
+  await A.acceptAnswer(ans); await e.step(10, 60); assert(A.phase === 'pairing' && B.phase === 'pairing');
 });
 test('caixa: queda de rede no meio não perde a resposta', async () => {
   const e = env(), A = e.mp('Ana'), B = e.mp('Bia');
   await B.joinInvite(await A.createInvite());
   e.S.down = true; await e.step(2000, 5); assert(A.phase === 'inviting');
-  e.S.down = false; await e.step(1000, 8); assert(A.phase === 'pairing', A.phase);
+  e.S.down = false;
+  // a busca volta em segundos; o pareamento anda em passos curtos (senão o relógio simulado vence os prazos antes das mensagens)
+  for (let i = 0; i < 60 && A.phase !== 'pairing' && A.phase !== 'closed'; i++) { if (A.phase === 'inviting') await e.step(1000, 1); await e.step(10, 60); }
+  assert(A.phase === 'pairing', A.phase);
 });
 test('caixa sumiu: avisa e o segundo link ainda conecta', async () => {
   const e = env(), A = e.mp('Ana'), B = e.mp('Bia');
   const offer = await A.createInvite(); e.S.boxes.clear(); await e.step(2000, 2);
   assert(A.has('box-lost') && !A.oneLink && A.phase === 'inviting');
   const ans = await B.joinInvite(offer); assert(!B.oneLink);
-  await A.acceptAnswer(ans); await e.step(10, 20); assert(A.phase === 'pairing');
+  await A.acceptAnswer(ans); await e.step(10, 60); assert(A.phase === 'pairing');
 });
 test('caixa com lixo: não derruba o convite', async () => {
   const e = env(), A = e.mp('Ana'), B = e.mp('Bia');
   const offer = await A.createInvite(); [...e.S.boxes.values()][0].answer = C.randomBytes(300);
   const ans = await B.joinInvite(offer); assert(!B.oneLink, 'caixa ocupada: convidado usa o segundo link');
   await e.step(2000, 2); assert(A.has('box-lost') && A.phase === 'inviting');
-  await A.acceptAnswer(ans); await e.step(10, 20); assert(A.phase === 'pairing');
+  await A.acceptAnswer(ans); await e.step(10, 60); assert(A.phase === 'pairing');
 });
 test('versões misturadas: um lado sem caixa continua com dois links', async () => {
   for (const [a, b] of [[true, false], [false, true]]) {
     const e = env(), A = e.mp('Ana', a), B = e.mp('Bia', b);
     const ans = await B.joinInvite(await A.createInvite()); assert(!B.oneLink);
-    await A.acceptAnswer(ans); await e.step(10, 20); assert(A.phase === 'pairing' && B.phase === 'pairing');
+    await A.acceptAnswer(ans); await e.step(10, 60); assert(A.phase === 'pairing' && B.phase === 'pairing');
     assert(e.S.boxes.size === 0);
   }
 });

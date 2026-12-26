@@ -153,6 +153,33 @@ test('convite de ponta a ponta: pareia, confirma emojis e joga uma partida intei
   B.leave(); await e.step(100, 10);
   assert(A.phase === 'closed' && last(A, 'closed').code === 'peer-left', A.phase + ' ' + (last(A, 'closed') || {}).code);
 });
+/** Liga A (convida) e B (entra) até os emojis. */
+async function meet(A, B, e) { const o = await A.createInvite(), a = await B.joinInvite(o); await A.acceptAnswer(a); await e.step(10, 20); }
+test('21 a dois: quem entra não escolhe o jogo, descobre pelo anfitrião, e a partida anda', async () => {
+  const e = env(), rtc = fakeRtc(), A = mp(e, 'Ana', { rtc, game: '21' }), B = mp(e, 'Bia', { rtc });
+  await meet(A, B, e);
+  assert(last(A, 'sas').game === '21' && last(B, 'sas').game === '21' && last(A, 'sas').name === 'Bia'); assert(last(A, 'sas').emojis.join() === last(B, 'sas').emojis.join());
+  A.confirm(); B.confirm(); await e.step(10, 10);
+  const h = last(A, 'start').ctl, g = last(B, 'start').ctl; assert(last(B, 'start').game === '21');
+  const go = async f => { for (let i = 0; i < 400 && !f(); i++) await e.step(100); return f(); };
+  for (let k = 1; k <= 2; k++) {
+    assert(await go(() => h.phase === 'bet' && g.phase === 'bet'), h.phase + g.phase); h.bet(100); g.bet(20);
+    assert(await go(() => { for (const p of [h, g]) if (p.can().stand) p.act('stand'); return h.phase === 'done' && g.phase === 'done'; }), h.phase + g.phase);
+    assert(JSON.stringify(h.seats) === JSON.stringify(g.seats) && h.hand === k);
+  }
+  B.leave(); await e.step(100, 10); assert(last(A, 'closed').code === 'peer-left');
+});
+test('versões: app antigo (só Speed) joga Speed com o novo nos dois sentidos, e não entra no 21', async () => {
+  const old = m => { const f = m._newSession.bind(m); m._newSession = r => { const s = f(r); s.games = [s.game]; return s; }; return m; };
+  for (const [ga, gb, oldA, oldB, good] of [['speed', 'speed', true, false, true], ['speed', 'speed', false, true, true], ['21', 'speed', false, true, false]]) {
+    const e = env(), rtc = fakeRtc(), A = mp(e, 'Ana', { rtc, game: ga }), B = mp(e, 'Bia', { rtc, game: gb });
+    if (oldA) old(A); if (oldB) old(B); await meet(A, B, e);
+    if (good) assert(A.phase === 'pairing' && B.phase === 'pairing' && last(B, 'sas').game === 'speed', A.phase + B.phase);
+    else assert(A.phase === 'closed' && B.phase === 'closed', A.phase + B.phase);
+    A.leave(); B.leave(); await e.step(10, 5);
+  }
+});
+test('jogo desconhecido vira Speed só para quem cria, nunca chega à rede', () => { const e = env(), m = mp(e, 'Ana', { game: '__proto__' }); assert(m.game.id === 'speed'); });
 test('convite: resposta de outro convite é recusada e 5 erros matam o convite', async () => {
   const e = env(), rtc = fakeRtc();
   const A = mp(e, 'Ana', { rtc }), X = mp(e, 'X', { rtc }), B = mp(e, 'Bia', { rtc });

@@ -64,7 +64,7 @@
   document.addEventListener('visibilitychange', () => { mark(); if (document.visibilityState === 'visible') collect(); });
 
   // fechar ou recarregar a aba derruba a partida em rede
-  addEventListener('beforeunload', e => { const S = pac() && pac().SPD; if (S && S.net && !S.over) { e.preventDefault(); e.returnValue = ''; } });
+  addEventListener('beforeunload', e => { if (pac() && pac().inNet()) { e.preventDefault(); e.returnValue = ''; } });
 
   /* ---------- instalar ---------- */
   let prompt = null;

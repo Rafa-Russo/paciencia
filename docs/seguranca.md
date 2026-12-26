@@ -92,3 +92,8 @@ O agente mediu 19 estratégias nos dois papéis com bots de mesma velocidade, ro
 - **Sinal:** 8 ou mais cartas devolvidas numa partida geram um aviso no fim. No pentest, isso dá cerca de 2,5% de falso positivo e pega cerca de 75% dos trapaceiros agressivos.
 
 **Conclusão:** contra um app modificado, o limite é inerente a um jogo de reflexo sem servidor. Um robô honesto já vence 99%. O que o protocolo impede de fato resistiu em todas as rodadas: jogada ilegal, jogada em nome do outro, resultado forjado, estados diferentes nos dois aparelhos e escuta ou adulteração da conexão.
+
+## 21 a dois
+
+O 21 usa o mesmo pareamento, canal e sessão das rodadas acima, com um protocolo de jogo novo (`www/net/21-net.js`). Ele **não** passou por uma rodada de invasão com agentes independentes. O que existe são testes automáticos das trapaças previstas (`tests/net/test-21-net.js`): elo inventado, repetido ou adiantado, compromisso copiado, jogada ilegal ou fora de ordem, aposta inválida, trocar a aposta depois das cartas, abrir a banca antes da hora, mesa adulterada e segurar a partida.
+A sessão mudou em um ponto: o convidado que aceita mais de um jogo espera a apresentação do anfitrião antes de mandar a dele.

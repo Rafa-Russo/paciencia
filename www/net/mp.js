@@ -9,7 +9,10 @@
   const SES = root.PacNetSession || (typeof require !== 'undefined' ? require('./session.js') : null);
   const SN = root.PacSpeedNet || (typeof require !== 'undefined' ? require('./speed-net.js') : null);
   const BOX = root.PacBox || (typeof require !== 'undefined' ? require('./box.js') : null);
+  const N21 = root.Pac21Net || (typeof require !== 'undefined' ? require('./21-net.js') : null);
   const { NetError } = C;
+  /** Jogos em rede, pelo id que viaja na apresentação. Jogo novo entra aqui. */
+  const GAMES = Object.freeze({ speed: SN, 21: N21 });
 
   const INVITE_MS = 10 * 60 * 1000;      // convite vale 10 minutos
   const ANSWER_TRIES = 5;                // respostas erradas coladas antes de o convite morrer
@@ -24,7 +27,7 @@
 
   class MP {
     /**
-     * o.name: nome deste jogador; o.onEvent(e): avisos para a interface; o.game: descrição do jogo (Speed por padrão)
+     * o.name: nome deste jogador; o.onEvent(e): avisos para a interface; o.game: id do jogo de quem cria a sala ou o convite (Speed por padrão); quem entra segue o do anfitrião
      * o.box: caixa de correio do convite (padrão: a do endereço em box-url.js)
      * o.rtc / o.nearby: transportes (injetáveis nos testes); o.timers: { setTimeout, clearTimeout, ... }
      */
@@ -32,7 +35,7 @@
       this.name = SES.cleanName(o.name);
       this.onEvent = o.onEvent || (() => {});
       this.onGame = () => {};
-      this.game = o.game || SN.GAME;
+      this.game = (Object.keys(GAMES).includes(o.game) ? GAMES[o.game] : SN).GAME;
       this.rtc = o.rtc || root.PacRTC; this.nearby = o.nearby || root.PacNearby;
       this.timers = o.timers || {};
       this.box = o.box || BOX.create({ url: root.PAC_BOX_URL || '', timers: this.timers });
@@ -49,11 +52,11 @@
     _need(...ph) { if (!ph.includes(this.phase)) throw new NetError('protocol', 'ação fora de hora: ' + this.phase); }
 
     _newSession(role) {
-      const s = new SES.Session(Object.assign({ role, game: this.game, name: this.name, limits: SESSION_LIMITS[this.mode] }, this.timers));
+      const s = new SES.Session(Object.assign({ role, game: this.game, games: Object.values(GAMES).map(g => g.GAME), name: this.name, limits: SESSION_LIMITS[this.mode] }, this.timers));
       s.on('sas', p => {
         if (this.peer && this.peer !== p) return;
         this.peer = p; this._phase('pairing');
-        this._emit({ type: 'sas', emojis: p.sas.slice(), name: p.name });
+        this._emit({ type: 'sas', emojis: p.sas.slice(), name: p.name, game: s.game.id });
       });
       s.on('ready', p => this._ready(p));
       s.on('message', (p, m) => { if (p === this.peer && this.ctl) this.ctl.receive(m); });
@@ -81,14 +84,15 @@
       if (this.inviteT) { this.clearT(this.inviteT); this.inviteT = null; }
       if (this.lobbyT) { this.clearT(this.lobbyT); this.lobbyT = null; }
       const peerApi = { send: o => p.send(o), close: code => p.close(code) };
-      const Ctl = this.session.role === 'host' ? SN.Host : SN.Guest;
+      this.game = this.session.game;
+      const G = GAMES[this.game.id], Ctl = this.session.role === 'host' ? G.Host : G.Guest;
       this.ctl = new Ctl(peerApi, Object.assign({ onEvent: e => this.onGame(e) }, this.timers));
       this._phase('playing');
       // prazos do jogo valem em todas as fases (embaralhamento, revanche), não só com a mesa rodando
       const si = this.timers.setInterval || ((f, ms) => setInterval(f, ms));
       this.tickT = si(() => { if (this.ctl) this.ctl.tick(); }, 500);
-      this._emit({ type: 'start', role: this.session.role, name: p.name, ctl: this.ctl });
-      if (this.session.role === 'host') this.ctl.start();
+      this._emit({ type: 'start', role: this.session.role, name: p.name, ctl: this.ctl, game: this.game.id });
+      if (this.session.role === 'host' || G.bothStart) this.ctl.start();
     }
 
     /* ---------- perto (Nearby) ---------- */
@@ -253,6 +257,6 @@
     }
   }
 
-  root.PacMP = Object.freeze({ MP, INVITE_MS });
+  root.PacMP = Object.freeze({ MP, INVITE_MS, GAMES });
   if (typeof module !== 'undefined') module.exports = root.PacMP;
 })(typeof window !== 'undefined' ? window : globalThis);

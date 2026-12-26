@@ -8,6 +8,7 @@ Klondike, FreeCell, Spider, Speed e 21, com temas, baralhos ilustrados, dica, re
 ## O que tem
 
 - **Cinco jogos:** Klondike (1 ou 3 cartas), FreeCell, Spider (1, 2 ou 4 naipes), Speed, um jogo de reflexo em tempo real contra o robô, e 21, com fichas de brincadeira.
+- **A dois:** Speed e 21 com outra pessoa, por perto ou por link, sem servidor no meio.
 - **Cartas legíveis:** índice grande no canto e no centro, pensado para telas pequenas.
 - **Cinco temas:** Flat, Clássico, Escuro coral, Escuro dourado e OLED (preto puro, para economizar bateria).
 - **Baralhos:** Índice grande, Inglês clássico e Realista, com escolha de verso.

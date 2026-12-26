@@ -59,13 +59,17 @@
     }
     for (const x of s.hands) if (total(s, x.cards).t >= 21) x.done = true;      // 21 ou estouro encerra a mão
     while (s.cur < s.hands.length && s.hands[s.cur].done) s.cur++;
-    if (s.cur >= s.hands.length) settle(s);
+    if (s.cur >= s.hands.length) { if (s.net21) { s.cur = -1; s.phase = 'wait'; } else settle(s); }
     return true;
   }
   /** A banca joga (só se sobrou mão viva) e paga. */
   function settle(s) {
     const split = s.hands.length > 1, dBJ = natural(s, s.dealer), pBJ = !split && natural(s, s.hands[0].cards);
     if (!dBJ && !pBJ && s.hands.some(h => total(s, h.cards).t <= 21)) while (total(s, s.dealer).t < 17) s.dealer.push(draw(s));
+    pay(s);
+  }
+  function pay(s) {
+    const split = s.hands.length > 1, dBJ = natural(s, s.dealer), pBJ = !split && natural(s, s.hands[0].cards);
     const d = total(s, s.dealer).t;
     let staked = 0;
     for (const h of s.hands) {
@@ -77,11 +81,36 @@
       h.pay = h.res === 'bj' ? h.bet * 5 / 2 : h.res === 'win' ? h.bet * 2 : h.res === 'push' ? h.bet : 0;
       s.paid += h.pay;
     }
+    // em rede a 2ª carta da banca só sai no fim: se der blackjack, volta tudo que passou da aposta inicial
+    if (s.net21 && dBJ && staked > s.bet) { s.back = staked - s.bet; s.paid += s.back; }
     s.bank += s.paid; s.net = s.paid - staked; s.cur = -1; s.phase = 'done';
     if (s.net > 0) s.streak++; else if (s.net < 0) s.streak = 0;
   }
   const broke = s => s.phase !== 'play' && s.bank < MIN;
   function refill(s) { if (broke(s)) { s.bank = START; s.bet = 50; s.streak = 0; s.phase = 'bet'; s.hands = []; s.dealer = []; s.paid = 0; } }
+
+  /* ---------- mesa em rede (net/21-net.js): as cartas chegam uma a uma e a banca só compra quando os dois terminam ---------- */
+  const NEED = { hit: 1, stand: 0, double: 1, split: 2 };                                 // cartas que cada jogada pede
+  const seat = bank => ({ v: 1, net21: true, bank, bet: 50, phase: 'bet', shoe: [], pos: 0, dealer: [], hands: [], cur: 0, streak: 0, paid: 0, net: 0, back: 0 });
+  /** Abre a mão com a aposta, as duas cartas do jogador e a carta aberta da banca. */
+  function open(s, bet, cards, up) {
+    s.shoe = [cards[0], cards[1], up]; s.pos = 3; s.bank -= bet; s.bet = bet; s.paid = 0; s.back = 0; s.net = 0; s.cur = 0; s.phase = 'play'; s.dealer = [2];
+    s.hands = [{ cards: [0, 1], bet, doubled: false, done: false, res: null, pay: 0 }];
+    if (natural(s, s.hands[0].cards)) { s.hands[0].done = true; s.cur = -1; s.phase = 'wait'; }
+  }
+  /** Jogada com as cartas já sorteadas. */
+  function actWith(s, what, cards) {
+    if (!can(s)[what] || cards.length !== NEED[what]) return false;
+    s.shoe.push(...cards); return act(s, what);
+  }
+  /** A banca precisa de mais uma carta? Vale para todos os lugares da mesa ao mesmo tempo. */
+  function dealerMore(seats) {
+    const s = seats[0];
+    if (s.dealer.length < 2) return true;
+    if (natural(s, s.dealer) || total(s, s.dealer).t >= 17) return false;
+    return seats.some(x => !(x.hands.length === 1 && natural(x, x.hands[0].cards)) && x.hands.some(h => total(x, h.cards).t <= 21));
+  }
+  function dealerCard(seats, c) { for (const s of seats) { s.shoe.push(c); s.dealer.push(s.pos++); } }
 
   /** Melhor jogada pela estratégia básica (biblioteca blackjack-strategy), já sem o que as fichas não cobrem. */
   function advice(s, best) {
@@ -105,6 +134,6 @@
     return Number.isInteger(s.net) && s.hands.every(h => ['bust', 'bj', 'win', 'push', 'lose'].includes(h.res));
   }
 
-  const api = { create, deal, can, act, total, value, natural, advice, valid, broke, refill, clampBet, START, MIN, RULES, CUT, SIZE };
+  const api = { seat, open, actWith, dealerMore, dealerCard, pay, NEED, create, deal, can, act, total, value, natural, advice, valid, broke, refill, clampBet, START, MIN, RULES, CUT, SIZE };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.TwentyOne = api;
 })(typeof window !== 'undefined' ? window : globalThis);

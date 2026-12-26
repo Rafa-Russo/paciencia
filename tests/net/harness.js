@@ -8,6 +8,8 @@ const C = require(W('net/core.js'));
 const SEC = require(W('net/secure.js'));
 const SES = require(W('net/session.js'));
 const SN = require(W('net/speed-net.js'));
+const B21 = require(W('21.js'));
+const N21 = require(W('net/21-net.js'));
 
 /** Relógio simulado com setTimeout/setInterval. */
 function Clock() {
@@ -83,4 +85,4 @@ function throws(fn, code, msg) {
   throw new Error((msg || '') + ' esperava erro');
 }
 
-module.exports = { SE, C, SEC, SES, SN, Clock, flush, linkPair, test, run, assert, rejects, throws };
+module.exports = { SE, B21, N21, C, SEC, SES, SN, Clock, flush, linkPair, test, run, assert, rejects, throws };

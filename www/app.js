@@ -445,7 +445,7 @@ function closeTop() {
 }
 function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
 function startVariant(id, opts = {}) {
-  stop21();
+  stop21(); stop21Net();
   if (SPD) { stopSpeed(); $('#win h2').textContent = 'Você venceu!'; $('#winNew').textContent = 'Novo jogo'; }
   prefs.speed = false; busy = false; drag = null;
   const v = variantOf(id);
@@ -818,6 +818,7 @@ function applyPrefs(rebuild) {
   savePrefs();
   if (rebuild && S) { rebuildElements(); render({ instant: true }); }
   if (rebuild && TO) { clear21(); render21(true); }
+  if (rebuild && TN) { clear21(); render21Net(true); }
   if (rebuild && SPD) { spEls.forEach((el, k) => { if (k[0] === 'c') { el.remove(); spEls.delete(k); } }); spEndDrags(); spRender(true); }
 }
 function buildConfigUi() {
@@ -865,9 +866,9 @@ const FAMILIES = [
   { game: 'freecell', name: 'FreeCell', sub: 'Tudo à vista, 4 espaços livres', modes: [['fc', 'Jogar']], lead: 'fc' },
   { game: 'spider', name: 'Spider', sub: 'Sequências do rei ao ás', modes: [['s1', '1 naipe'], ['s2', '2 naipes'], ['s4', '4 naipes']], lead: 's1' },
   { game: 'speed', name: 'Speed', sub: 'Tempo real', modes: [['sp', 'Robô'], ['spmp', 'A dois']], lead: 'sp' },
-  { game: '21', name: '21', sub: 'Blackjack contra a banca', modes: [['bj', 'Jogar']], lead: 'bj' },
+  { game: '21', name: '21', sub: 'Blackjack contra a banca', modes: [['bj', 'Sozinho'], ['bjmp', 'A dois']], lead: 'bj' },
 ];
-const currentMode = () => (TO ? 'bj' : SPD ? (SPD.net ? 'spmp' : 'sp') : S ? S.variant : null);
+const currentMode = () => (TN ? 'bjmp' : TO ? 'bj' : SPD ? (SPD.net ? 'spmp' : 'sp') : S ? S.variant : null);
 
 function buildNewUi() {
   const tr = $('#tierRow'); tr.innerHTML = '';
@@ -1010,7 +1011,7 @@ function spLabels() {
 const oppName = () => (SPD && SPD.net ? SPD.opp : 'o robô');
 const oppLabel = () => (SPD && SPD.net ? [...SPD.opp.toUpperCase()].slice(0, 10).join('') : 'ROBÔ');
 function startSpeed(seedIn, o = {}) {
-  stop21();
+  stop21(); stop21Net();
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch && cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
@@ -1153,7 +1154,7 @@ window.addEventListener('pointercancel', e => spPointerEnd(e, true));
 
 /* ---------- 21: mesa e fichas (regras em 21.js, melhor jogada na biblioteca blackjack-strategy) ----------
    Nada roda enquanto o jogo espera a sua vez: as cartas andam por transição de CSS e só há um timer curto, no fim da mão. */
-const T21 = window.TwentyOne, V21 = { id: 'bj', game: '21', short: '21' };
+const T21 = window.TwentyOne;
 const CHIPS = [10, 50, 100, 500], STEP21 = 200;
 const ACTS21 = [['hit', 'Pedir'], ['stand', 'Parar'], ['double', 'Dobrar'], ['split', 'Dividir']];
 const SAY21 = { hit: 'peça carta', stand: 'pare', double: 'dobre', split: 'divida' };
@@ -1173,6 +1174,7 @@ function stop21() {
 }
 function start21() {
   if (TO) return;
+  stop21Net();
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch(); genToken++;
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = false; prefs.bj = true; savePrefs();
@@ -1256,16 +1258,18 @@ function panel21(g) {
   // placar: o saldo só muda depois que a banca mostra as cartas
   $('#time').textContent = money(s.bank - (wait ? s.paid : 0));
   $('#moves').textContent = money(s.phase === 'bet' ? TO.bet : s.hands.reduce((a, h) => a + h.bet, 0));
-  const btn = (text, on, cls = '', off = false) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = text; b.onclick = on; b.disabled = off; return b; };
+  const btn = btn21;
   let kids;
   if (T21.broke(s) && !wait) kids = [btn('Recomeçar com 1.000', () => { T21.refill(s); clear21(); TO.bet = s.bet; TO.shown = false; save21(); render21(true); }, 'main full')];
   else if (s.phase === 'bet') {
-    kids = CHIPS.map(c => { const b = btn(money(c), () => { TO.bet = T21.clampBet(s, TO.bet + c); panel21(g); }, 'chip c' + c, TO.bet + c > s.bank); b.setAttribute('aria-label', `Somar ${c} à aposta`); return b; });
+    kids = chips21(s, TO.bet, b => { TO.bet = b; panel21(g); });
     kids.push(btn('Limpar', () => { TO.bet = 0; panel21(g); }, 'half', !TO.bet), btn('Distribuir', () => deal21(TO.bet), 'main half', TO.bet < T21.MIN));
   } else if (over) kids = [btn('Mudar aposta', bet21, 'half'), btn(`Repetir ${money(T21.clampBet(s, s.bet))}`, () => deal21(T21.clampBet(s, s.bet)), 'main half')];
   else { const c = T21.can(s); kids = ACTS21.map(([k, name]) => { const b = btn(name, () => act21(k), k === 'hit' ? 'main' : '', wait || !c[k]); b.dataset.act = k; return b; }); }
   ui.ctl.replaceChildren(...kids);
 }
+const btn21 = (text, on, cls = '', off = false) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = text; b.onclick = on; b.disabled = off; return b; };
+const chips21 = (s, bet, set) => CHIPS.map(c => { const b = btn21(money(c), () => set(T21.clampBet(s, bet + c)), 'chip c' + c, bet + c > s.bank); b.setAttribute('aria-label', `Somar ${c} à aposta`); return b; });
 function deal21(bet) {
   if (!TO || TO.wait || !T21.deal(TO.s, bet, rnd)) return;
   clear21(); TO.shown = false; TO.dealt = true; end21(); save21(); render21(false);
@@ -1283,26 +1287,27 @@ function end21() {
   lsSet('pac2.stats', JSON.stringify(all));
 }
 function hint21() {
-  const s = TO.s; if (TO.wait) return;
+  const s = TN ? TN.ctl.mine : TO.s, ui = (TN || TO).ui; if ((TN || TO).wait || (TN && TN.ctl.pending)) return;
   const a = T21.advice(s, Estrategia21.best);
-  if (!a) { toast(T21.broke(s) ? 'Toque em Recomeçar para ganhar fichas novas.' : s.phase === 'bet' ? 'Some fichas e toque em Distribuir.' : 'A dica vale durante a mão.'); return; }
+  if (!a) { toast(T21.broke(s) ? 'Toque em Recomeçar para ganhar fichas novas.' : s.phase === 'bet' ? 'Some fichas e confirme a aposta.' : 'A dica vale durante a mão.'); return; }
   const h = s.hands[s.cur], t = T21.total(s, h.cards), up = T21.value(s, s.dealer[0]), v = T21.value(s, h.cards[0]);
   const mine = a === 'split' ? `par de ${v === 1 ? 'ases' : v}` : t.t + (t.soft ? ' com ás' : '');
-  TO.ui.msg.textContent = `Com ${mine} contra ${up === 1 ? 'ás' : up}, ${SAY21[a]}`;      // no meio da mesa: um aviso por cima taparia os botões
-  TO.ui.msg.className = 'msg tip';
-  const b = TO.ui.ctl.querySelector(`[data-act=${a}]`); if (b) b.classList.add('hint');
+  ui.msg.textContent = `Com ${mine} contra ${up === 1 ? 'ás' : up}, ${SAY21[a]}`;      // no meio da mesa: um aviso por cima taparia os botões
+  ui.msg.className = 'msg tip';
+  const b = ui.ctl.querySelector(`[data-act=${a}]`); if (b) b.classList.add('hint');
 }
 
 /* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
    Tudo que vem do outro aparelho (nome, emojis) entra na tela só por textContent. */
-const SPEED_MP_V = { id: 'spmp', game: 'speed', short: 'Speed' };
-let MPX = null, mpState = null, mpInviteCode = '';
+let MPX = null, mpState = null, mpInviteCode = '', mpGame = 'speed';
+const MP_NAMES = { speed: 'Speed', 21: '21' };
 const MP_ERR = {
   timeout: 'A conexão demorou demais.', transport: 'A conexão caiu.', 'peer-left': 'O outro jogador saiu.',
   protocol: 'O outro aparelho mandou algo inesperado. Conexão encerrada.', crypto: 'Não foi possível conectar com segurança. Confiram se os dois estão com o app atualizado e tentem de novo.',
   cheat: 'Partida anulada: o outro aparelho fez uma jogada inválida.',
-  version: 'O outro celular está com outra versão do app.', desync: 'A conexão ficou instável demais para o Speed (ou os apps estão em versões diferentes). Partida encerrada.', full: 'A sala já está cheia.', unsupported: 'Este aparelho não tem suporte a este modo.',
-  'too-many': 'Tentativas demais. Comece de novo.', refused: 'Não deu para entrar nessa sala. Tente de novo.', expired: 'Esse convite venceu. Peça um novo.', stall: 'O outro parou de jogar. Partida encerrada.', closed: null, user: null,
+  version: 'O outro celular está com outra versão do app.', desync: 'A conexão ficou instável demais (ou os apps estão em versões diferentes). Partida encerrada.', full: 'A sala já está cheia.', unsupported: 'Este aparelho não tem suporte a este modo.',
+  'too-many': 'Tentativas demais. Comece de novo.', refused: 'Não deu para entrar nessa sala. Tente de novo.', expired: 'Esse convite venceu. Peça um novo.', stall: 'O outro parou de jogar. Partida encerrada.',
+  idle: 'Você ficou duas mãos sem jogar. Partida encerrada.', away: 'O outro ficou duas mãos sem jogar. Partida encerrada.', closed: null, user: null,
 };
 const mpMsg = code => (code in MP_ERR ? MP_ERR[code] : 'A conexão foi encerrada.');
 function mpEl(tag, props, kids) {
@@ -1333,7 +1338,7 @@ async function mpShare(text) {
    O ".z" no fim evita que o WhatsApp corte um código terminado em "-" ou "_". */
 const MP_SITE = window.PAC_SITE || 'https://rafa-russo.github.io/paciencia/';   // PAC_*: só na versão web (web/web.js)
 const mpUrl = c => `${MP_SITE}#${c}.z`;
-const MP_INVITE_TXT = c => `Bora jogar Speed? Toque no link para entrar:\n${mpUrl(c)}`;
+const MP_INVITE_TXT = c => `Bora jogar ${MP_NAMES[mpGame]}? Toque no link para entrar:\n${mpUrl(c)}`;
 const MP_ANSWER_TXT = c => `Entrei! Toque no link para a gente começar:\n${mpUrl(c)}`;
 /** Link que abriu o app. Só o formato exato passa, e nada se conecta antes de a pessoa tocar em "Entrar". */
 async function mpOpenLink(url) {
@@ -1347,14 +1352,15 @@ async function mpOpenLink(url) {
     else if (!MPX) toast('Esse convite já fechou. Mande outro.', 3500);
     return;
   }
-  if ((SPD && SPD.net && !SPD.over) || (MPX && ['connecting', 'pairing', 'playing'].includes(MPX.phase))) { toast('Termine a partida atual antes de entrar em outra.', 3500); return; }
+  if (inNet() || (MPX && ['connecting', 'pairing', 'playing'].includes(MPX.phase))) { toast('Termine a partida atual antes de entrar em outra.', 3500); return; }
   ['sheetNew', 'sheetCfg', 'sheetDead', 'modal'].forEach(id => $('#' + id).classList.remove('on'));
   if (MPX) closeMp();
-  mpShow('ask', { code: m[1] }); $('#sheetMp').classList.add('on');
+  $('#mpTitle').textContent = 'Jogar a dois'; mpShow('ask', { code: m[1] }); $('#sheetMp').classList.add('on');
 }
 
-function openMp() {
-  if (SPD && SPD.net) { toast('Você já está numa partida a dois.'); return; }
+function openMp(game) {
+  if (TN || (SPD && SPD.net)) { toast('Você já está numa partida a dois.'); return; }
+  mpGame = game in MP_NAMES ? game : 'speed'; $('#mpTitle').textContent = MP_NAMES[mpGame] + ' a dois';
   $('#sheetNew').classList.remove('on');
   mpShow('menu'); $('#sheetMp').classList.add('on');
 }
@@ -1364,7 +1370,7 @@ function closeMp() {
 }
 function mpNew() {
   if (MPX) { const o = MPX; MPX = null; o.leave(); }
-  const m = new PacMP.MP({ name: prefs.mpName || '', onEvent: e => { if (m === MPX) mpOnEvent(e); } });
+  const m = new PacMP.MP({ game: mpGame, name: prefs.mpName || '', onEvent: e => { if (m === MPX) mpOnEvent(e); } });
   MPX = m; return m;
 }
 /** Desenha uma tela do painel. Só textContent para o que vem de fora. */
@@ -1387,6 +1393,7 @@ function mpShow(st, d = {}) {
         mpOpt('Chamar pelo WhatsApp', 'Mande um link, de qualquer lugar', mpCreateInvite, !far),
         window.PAC_WEB ? null : mpOpt('Criar sala aqui perto', near ? 'Os dois no mesmo lugar, sem internet' : no, mpHostNearby, !near),
         window.PAC_WEB ? null : mpOpt('Entrar numa sala perto', near ? 'Quando o outro já criou' : no, mpDiscover, !near)]),
+      mpGame === '21' && mpEl('div', { cls: 'note', text: 'Os dois contra a mesma banca, em 10 mãos, com 15 segundos por jogada. Ganha quem terminar com mais fichas.' }),
       link('Recebi um convite e o link não abriu', () => mpShow('paste')));
   } else if (st === 'ask') {
     const app = window.PAC_APP_LINK && window.PAC_APP_LINK(d.code);      // navegador no Android: o app pode estar instalado
@@ -1396,7 +1403,7 @@ function mpShow(st, d = {}) {
       mpEl('div', { cls: 'note', text: (window.PAC_BOX_URL ? '' : 'Depois é só escolher a conversa e mandar a resposta. ') + 'Só entre se você conhece quem mandou.' }));
   } else if (st === 'hosting') {
     add(mpWait('Sala aberta. Esperando o outro…'),
-      mpEl('p', { text: `No outro celular: Speed a dois › Entrar numa sala perto › “${PacNetSession.cleanName(prefs.mpName)}”.` }));
+      mpEl('p', { text: `No outro celular: ${MP_NAMES[mpGame]} a dois › Entrar numa sala perto › “${PacNetSession.cleanName(prefs.mpName)}”.` }));
   } else if (st === 'discovering') {
     add(mpWait('Procurando salas por perto…'), mpEl('div', { cls: 'opts', id: 'mpRooms' }));
     mpRooms(d.rooms || []);
@@ -1449,13 +1456,14 @@ function mpOnEvent(e) {
       else if (e.phase === 'hosting' && mpState !== 'hosting' && $('#sheetMp').classList.contains('on')) mpShow('hosting');
       break;
     case 'box-lost': if (mpState === 'invite') mpShow('invite', { code: mpInviteCode }); break;
-    case 'sas': mpShow('sas', e); break;
+    case 'sas': if (e.game in MP_NAMES) { mpGame = e.game; $('#mpTitle').textContent = MP_NAMES[mpGame] + ' a dois'; } mpShow('sas', e); break;
     case 'waiting': mpShow('waiting', e); break;
     case 'notice': toast('O outro celular saiu. A sala continua aberta.'); break;
     case 'busy': toast(`Muitas tentativas de conexão. A sala volta a aceitar em ${Math.round(e.ms / 1000)} s.`, 3500); break;
     case 'start': {
       mpShow('wait', { text: 'Embaralhando…' });
       const m = MPX;
+      if (e.game === '21') { m.onGame = ev => { if (ev.type === 'bet' && m === MPX) { m.onGame = net21Event; start21Net(m, e.ctl, e.name); net21Event(ev); } }; break; }
       // a mesa só aparece quando o baralho está pronto (os dois já revelaram a parte deles)
       m.onGame = ev => { if (ev.type === 'dealt' && m === MPX) { m.onGame = spNetEvent; startSpeedNet(m, e.ctl, e.name); spNetEvent(ev); } };
       break;
@@ -1465,6 +1473,7 @@ function mpOnEvent(e) {
 }
 function mpClosed(code, detail) {
   MPX = null;
+  if (TN && !TN.closed) { closed21Net(code); return; }
   // partida já terminada: mantém a mesa e o resultado na tela; só a revanche deixa de existir
   if (SPD && SPD.net && SPD.over) {
     SPD.mp = null; SPD.closed = true;
@@ -1555,7 +1564,7 @@ function spNetAdapter(ctl) {
   };
 }
 function startSpeedNet(m, ctl, name) {
-  stop21();
+  stop21(); stop21Net();
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on'); $('#sheetMp').classList.remove('on'); $('#sheetNew').classList.remove('on');
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
@@ -1620,6 +1629,154 @@ function spNetShowEnd() {
   $('#win').classList.add('net', 'on');
 }
 
+/* ---------- 21 a dois: os dois contra a mesma banca, com tempo (protocolo em net/21-net.js) ----------
+   Reaproveita a mesa do 21: mesmas cartas, botões e avisos. O parceiro aparece menor, em cima. */
+let TN = null;                     // { mp, ctl, opp, bet, over, closed, wait, shown }
+/** Há uma partida a dois em andamento, de qualquer jogo? */
+const inNet = () => !!((SPD && SPD.net && !SPD.over) || (TN && !TN.over));
+const netOpp = () => (TN ? TN.opp : SPD.opp);
+function stop21Net() {
+  if (!TN) return;
+  const m = TN.mp; if (m) { TN.mp = null; if (MPX === m) MPX = null; m.leave(); }
+  clearTimeout(toTimer); TN = null; clear21(); toBoard.replaceChildren(); toBoard.classList.remove('net', 'tight');
+  board.classList.remove('bjmode'); $('#win').classList.remove('net', 'on'); $('#winNew').disabled = false; prefs.bj = false;
+  $('#timeLbl').textContent = 'TEMPO'; $('#movesLbl').textContent = 'JOGADAS';
+}
+/** Sai da partida a dois e volta para o mesmo jogo, sozinho. */
+function leaveNet() { if (TN) { stop21Net(); start21(); } else { stopSpeed(); startSpeed(); } }
+function start21Net(m, ctl, name) {
+  stop21(); stop21Net(); stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch(); genToken++;
+  ['win', 'sheetDead', 'sheetMp', 'sheetNew'].forEach(id => $('#' + id).classList.remove('on'));
+  clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = false; prefs.bj = true; savePrefs();
+  TN = { mp: m, ctl, opp: name, bet: 0, over: false, closed: false, wait: false, shown: false };
+  board.classList.add('bjmode'); toBoard.classList.add('net');
+  $('#timeLbl').textContent = 'VOCÊ'; $('#movesLbl').textContent = [...name.toUpperCase()].slice(0, 10).join('');
+  $('#undo').disabled = true; $('#finish').classList.remove('on');
+  const mk = cls => { const e = document.createElement('div'); e.className = cls; toBoard.append(e); return e; };
+  TN.ui = { spots: [mk('slot'), mk('slot')], them: mk('tot'), theirBar: mk('tbar'), dealer: mk('tot'), hands: [mk('tot'), mk('tot')], msg: mk('msg'), myBar: mk('tbar mine'), ctl: mk('ctl') };
+  TN.ui.msg.setAttribute('role', 'status');
+}
+function layout21Net(n, betting) {
+  const W = board.clientWidth || 360, H = board.clientHeight || 600, ratio = DECKS[prefs.deck].ratio;
+  const wide = W > H * 1.3, tight = !wide && H < 440, oneRow = wide || (tight && !betting), ctl = oneRow ? 60 : 124;
+  const pw = wide || tight ? 26 : 38, ph = Math.round(pw * ratio), top = 30 + ph;
+  const cw = Math.max(32, Math.min(108, Math.floor(W * .26), Math.floor((H - ctl - 22 - top - 88) / 2 / ratio))), ch = Math.round(cw * ratio);
+  const free = Math.max(0, H - ctl - 22 - top - 88 - 2 * ch), yD = top + 28 + Math.round(free * .3), yP = yD + ch + 58 + Math.round(free * .35);
+  toBoard.style.setProperty('--cw', cw + 'px'); toBoard.style.setProperty('--ratio', ratio);
+  toBoard.classList.toggle('wide', oneRow); toBoard.classList.toggle('tight', tight && oneRow);
+  const area = n > 1 ? [{ x: 10, w: W / 2 - 16 }, { x: W / 2 + 6, w: W / 2 - 16 }] : [{ x: 10, w: W - 20 }];
+  return { W, H, tight, cw, ch, pw, ph, yT: 28, yD, yP, ctl, area, all: { x: 10, w: W - 20 } };
+}
+function render21Net(instant) {
+  if (!TN) return;
+  const c = TN.ctl, s = c.mine, o = c.theirs, g = layout21Net(s.hands.length, c.phase === 'bet'), calm = instant || toCalm(), want = [];
+  const row = (st, tag, cards, a, y, w, dim) => {
+    const step = cards.length > 1 ? Math.min(w * .56, (a.w - w) / (cards.length - 1)) : 0, x0 = a.x + (a.w - w - step * (cards.length - 1)) / 2;
+    cards.forEach((i, k) => want.push({ key: tag + i, num: i < 0 ? 0 : st.shoe[i], x: Math.round(x0 + k * step), y, z: k + 1, w, dim, down: i < 0 }));
+  };
+  const over = c.phase === 'done' || c.phase === 'over' || TN.closed;
+  o.hands.forEach((h, k) => row(o, 'p', h.cards, o.hands.length > 1 ? { x: k ? g.W / 2 + 6 : 10, w: g.W / 2 - 16 } : g.all, g.yT, g.pw, false));
+  // a 2ª carta da banca só é sorteada no fim: até lá, uma carta fechada marca o lugar
+  if (s.dealer.length) row(s, 'd', s.dealer.length < 2 ? [s.dealer[0], -1] : s.dealer, g.all, g.yD, g.cw, false);
+  s.hands.forEach((h, k) => row(s, 'm', h.cards, g.area[k], g.yP, g.cw, s.phase === 'play' && s.hands.length > 1 && k !== s.cur));
+  const fresh = want.filter(x => !toEls.has(x.key)), reveal = fresh.some(x => x.key[0] === 'd' && !x.down) && s.dealer.length > 1;
+  fresh.sort((a, b) => 'mpd'.indexOf(a.key[0]) - 'mpd'.indexOf(b.key[0]));
+  for (const x of fresh) {
+    const el = buildCardEl(x.num); if (x.down) el.classList.add('down');
+    if (x.w !== g.cw) el.style.setProperty('--cw', x.w + 'px');
+    const flip = reveal && x.key === 'd' + s.dealer[1];                                  // vira no lugar da carta fechada
+    el.style.transform = flip ? `translate3d(${x.x}px,${x.y}px,0)` : `translate3d(${g.W}px,${-g.ch - 20}px,0)`; if (calm) el.style.transition = 'none';
+    toBoard.append(el); toEls.set(x.key, el);
+  }
+  if (fresh.length && !calm) void toBoard.offsetWidth;
+  const keep = new Set(); let n = 0;
+  for (const x of want) {
+    const el = toEls.get(x.key), late = fresh.includes(x) ? (reveal ? (x.key[0] === 'd' ? n++ : 0) : fresh.indexOf(x)) : 0;
+    keep.add(x.key); el.style.transition = calm ? 'none' : ''; el.style.transitionDelay = Math.min(late, 12) * (reveal ? STEP21 : STEP21 / 2) + 'ms';
+    if (x.w !== g.cw) el.style.setProperty('--cw', x.w + 'px');
+    el.style.transform = `translate3d(${x.x}px,${x.y}px,0)`; el.style.zIndex = x.z; el.classList.toggle('dim', x.dim);
+  }
+  toEls.forEach((el, k) => { if (!keep.has(k)) { el.remove(); toEls.delete(k); } });
+  if (over && !TN.shown) {
+    clearTimeout(toTimer); const pause = calm ? 0 : n * STEP21 + 350, me = TN;
+    TN.wait = pause > 0;
+    const done = () => { if (TN !== me) return; TN.wait = false; TN.shown = true; panel21Net(); if (c.phase === 'over' && !TN.closed) toTimer = setTimeout(() => { if (TN === me && TN.ctl.phase === 'over') end21Net(); }, 1600); };
+    if (pause) toTimer = setTimeout(done, pause); else { done(); return; }
+  }
+  panel21Net(g);
+}
+/** Barra de tempo: uma animação de CSS só (transform), que o celular desenha sem acordar o JavaScript. */
+function bar21(el, on, since, ms) {
+  const key = on ? String(since) : '';
+  if (el.dataset.key === key) return;
+  el.dataset.key = key; el.replaceChildren();
+  if (!on) return;
+  const i = document.createElement('i'); i.style.animationDuration = ms + 'ms'; i.style.animationDelay = -Math.max(0, TN.ctl.now() - since) + 'ms'; el.append(i);
+}
+function panel21Net(g) {
+  const c = TN.ctl, s = c.mine, o = c.theirs, ui = TN.ui, wait = TN.wait, bet = c.phase === 'bet', over = (c.phase === 'done' || c.phase === 'over') && !wait;
+  g = g || layout21Net(s.hands.length, bet);
+  const say = v => (v.soft && v.t < 21 ? `${v.t - 10} ou ${v.t}` : String(v.t)), sum = x => x.hands.reduce((a, h) => a + h.bet, 0);
+  const put = (el, text, x, y, cls) => { el.textContent = text; el.className = 'tot' + (cls ? ' ' + cls : ''); el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,0)`; el.hidden = !text; };
+  const net = n => (n > 0 ? `+${money(n)}` : n < 0 ? `−${money(-n)}` : 'empatou');
+  // parceiro
+  const theirs = bet ? (c.bets[c.them] ? `apostou ${money(c.bets[c.them])}` : 'apostando…') : over ? net(o.net) : o.hands.length ? o.hands.map(h => T21.total(o, h.cards).t).map(t => (t > 21 ? 'estourou' : t)).join(' e ') + ` · ${money(sum(o))}` + (o.phase === 'wait' ? ' ✓' : '') : '';
+  put(ui.them, `${TN.opp} ${theirs}`.trim(), g.W / 2, 4, over && o.net > 0 ? 'good' : '');
+  // banca e eu
+  put(ui.dealer, s.dealer.length ? 'Banca ' + (over ? T21.total(s, s.dealer).t : say(T21.total(s, [s.dealer[0]]))) : '', g.W / 2, g.yD - 26);
+  ui.hands.forEach((el, k) => {
+    const h = s.hands[k]; if (!h) { put(el, '', 0, 0); return; }
+    const a = g.area[k], t = T21.total(s, h.cards), two = s.hands.length > 1, back = over && k === 0 ? s.back : 0;
+    put(el, (over && h.res ? RES21[h.res] + ' ' : t.t > 21 ? RES21.bust + ' ' : two ? '' : 'Você ') + (over ? t.t : say(t)) + ` · ${money(h.bet)}`, a.x + a.w / 2, g.yP - 26,
+      over ? (h.pay > h.bet ? 'good' : h.pay + back < h.bet ? 'bad' : '') : two && k === s.cur ? 'cur' : '');
+  });
+  ui.spots.forEach((e, k) => { e.hidden = !bet || g.tight; e.style.transform = `translate(${Math.round((g.W - g.cw) / 2)}px,${k ? g.yP : g.yD}px)`; });
+  const mineOn = c.phase === 'play' && s.phase === 'play', sent = bet && c.bets[c.me];
+  ui.msg.style.top = (g.yD + g.ch + (g.yP - 26 - g.yD - g.ch - 34) / 2) + 'px';
+  ui.msg.className = 'msg' + (over && s.net > 0 ? ' good' : over || (bet && !sent) ? '' : ' tip wait');
+  ui.msg.textContent = over ? net(s.net) : bet ? (sent ? `Esperando ${TN.opp} apostar…` : TN.bet ? `Aposta ${money(TN.bet)}` : 'Faça sua aposta') : !wait && c.phase === 'play' && s.phase === 'wait' ? `Esperando ${TN.opp} jogar…` : '';
+  // tempo
+  const L = Pac21Net.LIMITS, live = !TN.closed && !c.dead;
+  bar21(ui.myBar, live && ((bet && !sent) || (mineOn && !c.pending)), bet ? c.since : c.turn[c.me], bet ? L.BET_MS : L.ACT_MS);
+  bar21(ui.theirBar, live && ((bet && !c.bets[c.them]) || (c.phase === 'play' && o.phase === 'play')), bet ? c.since : c.turn[c.them], bet ? L.BET_MS : L.ACT_MS);
+  ui.myBar.style.bottom = g.ctl + 10 + 'px';
+  // placar
+  $('#gname').textContent = `21\u00a0· ${Math.max(1, c.hand)} de ${L.HANDS}`;
+  $('#time').textContent = money(s.bank - (wait ? s.paid : 0)); $('#moves').textContent = money(o.bank - (wait ? o.paid : 0));
+  let kids = [];
+  if (bet && !sent) kids = [...chips21(s, TN.bet, b => { TN.bet = b; panel21Net(); }), btn21('Limpar', () => { TN.bet = 0; panel21Net(); }, 'half', !TN.bet), btn21('Apostar', () => { if (TN) c.bet(TN.bet); }, 'main half', TN.bet < T21.MIN)];
+  else if (mineOn && live) { const k = c.can(); kids = ACTS21.map(([a, name]) => { const b = btn21(name, () => { if (TN) c.act(a); }, a === 'hit' ? 'main' : '', !k[a]); b.dataset.act = a; return b; }); }
+  else if (over && c.phase === 'done' && live) kids = [mpEl('div', { cls: 'soon', text: 'A próxima mão já vem' })];
+  ui.ctl.replaceChildren(...kids);
+}
+function net21Event(ev) {
+  if (!TN) return;
+  switch (ev.type) {
+    case 'bet':
+      clearTimeout(toTimer); clear21(); TN.shown = false; TN.wait = false; TN.over = false; TN.bet = T21.clampBet(TN.ctl.mine, TN.ctl.mine.bet); render21Net(true); break;
+    case 'deal': case 'state': render21Net(false); break;
+    case 'done': if (ev.last) TN.over = true; render21Net(false); break;
+    case 'again-asked': toast(`${TN.opp} quer revanche.`, 2200); break;
+    case 'rematch': $('#win').classList.remove('on', 'net'); $('#winNew').disabled = false; break;
+  }
+}
+function end21Net(why) {
+  const c = TN.ctl, l = c.lead();
+  $('#win h2').textContent = why !== undefined ? 'Partida interrompida' : l > 0 ? 'Você venceu!' : l < 0 ? `${TN.opp} venceu` : 'Empate';
+  const line = `Você ${money(c.mine.bank)} · ${TN.opp} ${money(c.theirs.bank)}`;
+  $('#winStats').replaceChildren(...(why !== undefined ? [document.createTextNode(why || 'A conexão foi encerrada.'), document.createElement('br'), mpEl('small', { text: line + '. Sem resultado.' })]
+    : [document.createTextNode(line), document.createElement('br'), mpEl('small', { text: c.hand < Pac21Net.LIMITS.HANDS ? 'As fichas acabaram' : `Depois de ${c.hand} mãos` })]));
+  const again = c.wantAgain[c.me];
+  $('#winNew').textContent = TN.closed ? 'Revanche indisponível' : again ? `Esperando ${TN.opp}…` : 'Revanche'; $('#winNew').disabled = again || TN.closed;
+  $('#win').classList.add('net', 'on');
+}
+/** A conexão fechou durante (ou depois de) uma partida de 21. */
+function closed21Net(code) {
+  const ended = TN.ctl.hand > 0 && TN.over; TN.mp = null; TN.closed = true; TN.over = true;
+  if (ended) { if ($('#win').classList.contains('on')) { $('#winNew').textContent = 'Revanche indisponível'; $('#winNew').disabled = true; } else { clearTimeout(toTimer); TN.wait = false; TN.shown = true; panel21Net(); end21Net(); } toast(code === 'peer-left' || code === 'user' ? 'O outro jogador saiu.' : 'A conexão foi encerrada.', 3000); return; }
+  clearTimeout(toTimer); TN.wait = false; TN.shown = true; panel21Net(); end21Net(mpMsg(code));
+}
+
 /* ---------- jogos sorteados com solução garantida e faixa de dificuldade ----------
    Cada distribuição é testada com o solucionador da Toranpu: só entra se ele achou uma vitória.
    Dificuldade: Klondike = nº de jogadas da solução; FreeCell e Spider = esforço de busca
@@ -1665,7 +1822,7 @@ let prepTimer = null, preparing = false;
 async function newGame(id) {
   if (id === 'sp') { startSpeed(); return; }
   if (id === 'bj') { start21(); return; }
-  if (id === 'spmp') { if (SPD && SPD.net) { stopSpeed(); startSpeed(); } openMp(); return; }
+  if (id === 'spmp' || id === 'bjmp') { if (TN || (SPD && SPD.net)) leaveNet(); openMp(id === 'bjmp' ? '21' : 'speed'); return; }
   if (preparing) return;
   const v = variantOf(id), want = prefs.tier || 'any';
   if (SPD) SPD.started = false;   // o robô não continua jogando enquanto o próximo jogo é preparado
@@ -1702,8 +1859,8 @@ function prefetchSoon() {
 }
 function requestNew(id) {
   $('#sheetNew').classList.remove('on');
-  if (SPD && SPD.net && !SPD.over) { confirmBox(`Sair da partida com ${SPD.opp}?`, () => newGame(id), 'Sair'); return; }
-  if (id === 'spmp') { newGame(id); return; }
+  if (inNet()) { confirmBox(`Sair da partida com ${netOpp()}?`, () => newGame(id), 'Sair'); return; }
+  if (id === 'spmp' || id === 'bjmp') { newGame(id); return; }
   if (SPD && !SPD.over && SPD.m.s.plays[0] + SPD.m.s.plays[1] > 0) confirmBox('Começar um novo jogo? A partida atual será perdida.', () => newGame(id), 'Novo jogo');
   else if (S && !S.won && !S.lost && S.moves > 0) confirmBox('Começar um novo jogo? O jogo atual será perdido.', () => newGame(id), 'Novo jogo');
   else newGame(id);
@@ -1903,7 +2060,7 @@ function init() {
   buildConfigUi();
   applyPrefs(false);
   $('#undo').onclick = undo;
-  $('#hintBtn').onclick = () => (TO ? hint21() : SPD ? speedHint() : showHint());
+  $('#hintBtn').onclick = () => (TO || TN ? hint21() : SPD ? speedHint() : showHint());
   $('#new').onclick = () => { buildNewUi(); $('#sheetNew').classList.add('on'); };
   $('#cfg').onclick = () => { renderRecords(); $('#sheetCfg').classList.add('on'); };
   $('#closeNew').onclick = () => $('#sheetNew').classList.remove('on');
@@ -1912,10 +2069,11 @@ function init() {
   $('#modalNo').onclick = () => $('#modal').classList.remove('on');
   $('#modalYes').onclick = () => { $('#modal').classList.remove('on'); if (modalYes) modalYes(); };
   $('#winNew').onclick = () => {
+    if (TN) { if (TN.ctl.again()) { $('#winNew').textContent = `Esperando ${TN.opp}…`; $('#winNew').disabled = true; } return; }
     if (SPD && SPD.net) { if (SPD.ctl.again()) { $('#winNew').textContent = `Esperando ${SPD.opp}…`; $('#winNew').disabled = true; } return; }
     if (SPD) { $('#win').classList.remove('on'); $('#new').click(); } else newGame(S.variant);
   };
-  $('#winLeave').onclick = () => { $('#win').classList.remove('on'); if (SPD && SPD.net) { stopSpeed(); startSpeed(); } };
+  $('#winLeave').onclick = () => { $('#win').classList.remove('on'); if (TN || (SPD && SPD.net)) leaveNet(); };
   $('#mpCancel').onclick = closeMp;
   $('#finish').onclick = runAuto;
   $('#updGo').onclick = installUpdate;
@@ -1950,7 +2108,7 @@ function init() {
   if (AppP && AppP.addListener) AppP.addListener('backButton', () => {
     if (closeTop()) return;
     // em rede, voltar não minimiza direto: sair do app derruba a partida
-    if (SPD && SPD.net && !SPD.over) { confirmBox(`Sair da partida com ${SPD.opp}?`, () => { stopSpeed(); startSpeed(); }, 'Sair'); return; }
+    if (inNet()) { confirmBox(`Sair da partida com ${netOpp()}?`, leaveNet, 'Sair'); return; }
     if (AppP.minimizeApp) AppP.minimizeApp();
   });
   // link de convite: app já aberto (evento) ou aberto pelo link (só na primeira carga da página)
@@ -1961,7 +2119,7 @@ function init() {
   }
   addEventListener('keydown', e => { if (e.key === 'Escape') closeTop(); });
   addEventListener('pagehide', () => save());
-  new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); else if (TO) render21(true); }).observe(board);
+  new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); else if (TO) render21(true); else if (TN) render21Net(true); }).observe(board);
   const seed = hashParams.get('seed') ? parseInt(hashParams.get('seed'), 10) : 0;
   if (hashParams.get('variant') === 'bj' || (!seed && !hashParams.has('fresh') && prefs.bj)) { start21(); openSheet(); return; }
   if (!seed && !hashParams.has('fresh') && prefs.speed) { startSpeed(); return; }
@@ -1970,7 +2128,7 @@ function init() {
   openSheet();
 }
 
-window.__pac = { get TO() { return TO; }, start21, stop21, deal21, act21, bet21, render21, hint21, toEls: () => toEls, mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
+window.__pac = { inNet, start21Net, net21Event, get TN() { return TN; }, stop21Net, leaveNet, render21Net, get TO() { return TO; }, start21, stop21, deal21, act21, bet21, render21, hint21, toEls: () => toEls, mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
   get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, installUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;

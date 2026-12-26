@@ -25,7 +25,7 @@
     "test:21": "node tests/21.js",
     "test:perf": "sh tests/perf.sh",
     "test:monkey": "sh tests/run.sh tests/monkey.js 600000",
-    "test:net": "node tests/net/test-net.js && node tests/net/test-speed-net.js '' 100 && node tests/net/test-mp.js && node tests/net/test-box.js",
+    "test:net": "node tests/net/test-net.js && node tests/net/test-speed-net.js '' 100 && node tests/net/test-21-net.js && node tests/net/test-mp.js && node tests/net/test-box.js",
     "box:url": "node tools/set-box-url.js",
     "icons:sheet": "node tools/icons-sheet.js",
     "build:web": "node tools/build-web.js",

@@ -59,23 +59,26 @@
     /**
      * opts.role 'host' | 'guest'
      * opts.game { id, players: { min, max }, schemas: { tipo: { campo: validador } } }
+     * opts.games (só convidado): jogos que ele aceita. Vale o que o anfitrião anunciar, e o convite não precisa dizer qual é.
      * opts.name nome deste jogador
      */
     constructor(opts) {
       if (!opts || (opts.role !== 'host' && opts.role !== 'guest')) throw new NetError('protocol', 'papel inválido');
       const g = opts.game;
       if (!g || typeof g.id !== 'string' || !g.players || !Number.isInteger(g.players.max) || g.players.max < 2 || g.players.max > 8) throw new NetError('protocol', 'jogo inválido');
-      for (const t of Object.keys(g.schemas || {})) if (Object.prototype.hasOwnProperty.call(SESSION_MSGS, t)) throw new NetError('protocol', 'mensagem reservada: ' + t);
-      this.role = opts.role; this.game = g; this.name = cleanName(opts.name);
+      const games = opts.role === 'guest' && opts.games ? opts.games : [g];
+      for (const x of games) for (const t of Object.keys(x.schemas || {})) if (Object.prototype.hasOwnProperty.call(SESSION_MSGS, t)) throw new NetError('protocol', 'mensagem reservada: ' + t);
+      this.role = opts.role; this.game = g; this.games = games; this.name = cleanName(opts.name);
       this.limits = Object.assign({}, LIMITS, opts.limits || {});
       this.t = defaults(opts);
-      this.reg = C.registry(Object.assign({}, SESSION_MSGS, g.schemas || {}));
+      this._setGame(g);
       // anfitrião: uma vaga por jogador além dele. Convidado: só o anfitrião.
       this.capacity = this.role === 'host' ? g.players.max - 1 : 1;
       this.peers = new Map(); this.nextId = 1; this.failTimes = []; this.cooldownUntil = 0;
       this.closed = false; this.listeners = {};
       this.hb = this.t.setInterval(() => this._beat(), 250);
     }
+    _setGame(g) { this.game = g; this.reg = C.registry(Object.assign({}, SESSION_MSGS, g.schemas || {})); }
     on(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); return this; }
     _emit(ev, ...a) {
       for (const fn of this.listeners[ev] || []) {
@@ -174,7 +177,8 @@
           this.channel = new SEC.Channel(this.hs.result);
           this.sas = this.hs.result.sas.map(i => C.EMOJI[i]);
           this.hs = null; this.state = 'hello'; this.helloAt = this.s.t.now();
-          await this._send({ t: 'hi', v: PROTO, game: this.s.game.id, name: this.s.name });
+          // convidado que aceita mais de um jogo espera o anfitrião dizer qual é (app antigo se apresenta sem esperar: funciona igual)
+          if (this.s.games.length < 2) await this._hi();
         }
         return;
       }
@@ -191,7 +195,12 @@
         case 'hi':
           if (this.state !== 'hello') throw new NetError('protocol', 'hi fora de hora');
           if (msg.v !== PROTO) throw new NetError('version', 'versão do jogo diferente');
-          if (msg.game !== this.s.game.id) throw new NetError('version', 'jogo diferente');
+          if (this.s.games.length > 1) {
+            const g = this.s.games.find(x => x.id === msg.game);
+            if (!g) throw new NetError('version', 'jogo diferente');
+            this.s._setGame(g); await this._hi();
+            if (this.state !== 'hello') return;
+          } else if (msg.game !== this.s.game.id) throw new NetError('version', 'jogo diferente');
           this.name = cleanName(msg.name); this.state = 'confirm'; this.confirmAt = this.s.t.now();
           this.s._emit('sas', this);
           return;
@@ -205,6 +214,7 @@
       }
     }
 
+    _hi() { return this._send({ t: 'hi', v: PROTO, game: this.s.game.id, name: this.s.name }); }
     async _send(obj) {
       if (this.state === 'closed' || !this.channel) throw new NetError('closed', 'par fechado');
       const frame = await this.channel.seal(obj);

@@ -1,6 +1,6 @@
-# Speed a dois (multiplayer)
+# Jogar a dois (multiplayer)
 
-Dois celulares jogam Speed um contra o outro, direto de um para o outro, sem servidor do app.
+Dois celulares jogam Speed (um contra o outro) ou 21 (os dois contra a banca), direto de um para o outro, sem servidor do app.
 
 ## Como se conecta
 
@@ -30,6 +30,7 @@ Nos dois modos, as duas telas mostram 4 emojis. Se forem iguais e na mesma ordem
 | `www/net/secure.js` | Pareamento e canal cifrado |
 | `www/net/session.js` | Sessão genérica: vagas por jogo, confirmação por emojis, ping, limite de mensagens |
 | `www/net/speed-net.js` | Speed em rede: embaralhamento justo, quem decide o quê, validação |
+| `www/net/21-net.js` | 21 em rede: carta sorteada na hora, tempo de cada um, validação |
 | `www/net/rtc.js` | Transporte WebRTC e formato do convite |
 | `www/net/box.js` | Caixa do convite: cifra, entrega e busca da resposta |
 | `www/net/box-url.js` | Endereço da caixa (vazio = desligada) |
@@ -37,7 +38,7 @@ Nos dois modos, as duas telas mostram 4 emojis. Se forem iguais e na mesma ordem
 | `www/net/nearby.js` | Ponte para o plugin nativo |
 | `www/net/mp.js` | Junta tudo; é o que a interface usa |
 | `android/.../NearbyPlugin.java` | Plugin nativo do Nearby (porteiro de conexões) |
-| `www/app.js`, seção "Speed a dois" | Telas e mesa da partida em rede |
+| `www/app.js`, seções "Speed a dois" e "21 a dois" | Telas e mesas das partidas em rede |
 
 Cada camada só confia no que validou. O plugin nativo e o transporte são tratados como hostis pela camada de cima.
 
@@ -66,6 +67,8 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 ## Sessão
 
 - Etapas: pareando, apresentação, confirmação, pronto, fechado. Mensagens do jogo só passam na etapa "pronto".
+- **Qual jogo:** o anfitrião anuncia na apresentação (`hi`) e o convidado segue, se conhecer o jogo. O convite não precisa dizer qual é, então o formato do link não mudou. Quem tem app sem o 21 continua jogando Speed com quem tem, e recebe "outra versão do app" se cair numa sala de 21.
+- Jogo novo: um arquivo com `GAME`, `Host` e `Guest`, e uma linha em `GAMES` no `mp.js`.
 - Cada jogo declara `players: { min, max }`. O anfitrião aceita `max - 1` conexões e recusa as demais; o Speed declara `max: 2`. Um jogo futuro de 4 jogadores aceita 3 sem mudar a sessão.
 - O plugin nativo também barra: no máximo `maxPeers` conexões, e para de anunciar quando a sala lota. O convidado só aceita a conexão que ele mesmo pediu.
 - Ping a cada 1 s sem tráfego. Sem receber nada por 10 s, a conexão é dada como perdida.
@@ -92,9 +95,25 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 - Quando o outro sai depois do fim, o resultado continua na tela; só a revanche fica indisponível.
 - No multiplayer, abrir o menu não pausa a partida. Sair do app derruba a conexão em até 10 s.
 
+## 21 em rede (sem árbitro)
+
+- Os dois jogam **ao mesmo tempo** contra a mesma banca, em 10 mãos, com 1.000 fichas cada. Acaba antes se alguém ficar sem fichas. Ganha quem tiver mais.
+- Cada aparelho simula a mesa inteira e confere cada jogada do outro com as regras de `21.js`. Nenhum resultado viaja: saldo e vencedor são deduzidos, e um hash da mesa anterior vai no começo de cada mão.
+- **Cartas.** Diferente do Speed, não há baralho combinado antes, porque saber a próxima carta estragaria o jogo:
+  - no começo da mão cada lado cria três correntes de SHA-256 (jogador 0, jogador 1 e banca) e manda só o último elo de cada uma;
+  - a carta k de uma fila sai de SHA-256(elo k do anfitrião, elo k do convidado), sem reposição, de um monte de 6 baralhos daquela fila;
+  - pedir carta leva o elo de quem pediu, e o outro responde com o dele. Antes da jogada ninguém sabe a carta; depois, ninguém troca, porque o elo precisa dar no anterior;
+  - a 2ª carta da banca só abre quando os dois terminaram. Se ela fizer blackjack, volta o que passou da aposta inicial, o que dá as mesmas chances de a banca conferir antes.
+- **Tempo:** 15 s para apostar e 15 s por jogada. No fim, o próprio app repete a aposta ou para. Se o outro app não fizer nem isso em mais 6 s, a partida encerra. Duas mãos seguidas sem tocar em nada também encerram, com aviso para os dois.
+- **Queda ou saída no meio:** a mesa congela, com o motivo e sem resultado.
+- As fichas da partida não se misturam com o saldo do 21 sozinho.
+
 ## Limites conhecidos
 
-- **Cartas não ficam em segredo.** Os dois aparelhos conhecem a semente do baralho, então um app modificado consegue saber a ordem das cartas. Ninguém consegue fazer jogada ilegal, mas esconder as cartas exigiria um protocolo bem mais complexo ("mental poker").
+- **21: sair ao ver carta ruim.** Quem responde ao pedido vê a carta alguns milissegundos antes e pode derrubar a partida. Ela termina sem resultado, e não há placar para manipular.
+- **21: robô.** Um app modificado pode seguir a melhor jogada sempre, mas a dica do app já faz isso.
+
+- **No Speed, as cartas não ficam em segredo.** Os dois aparelhos conhecem a semente do baralho, então um app modificado consegue saber a ordem das cartas. Ninguém consegue fazer jogada ilegal, mas esconder as cartas exigiria um protocolo bem mais complexo ("mental poker").
 - **O Speed a dois é justo entre amigos, não contra um app modificado.** Sem servidor, "joguei antes de ver a sua" não tem como ser verificado. Na simulação do pentest, um app que finge simultaneidade e disputa na moeda vence cerca de 84% das partidas. Um robô que só reage rápido, sem mentir nada, vence 99%. O app garante o que dá para garantir sem servidor: nenhuma jogada ilegal, nenhuma jogada em nome do outro, nenhum resultado forjado, os dois aparelhos sempre com o mesmo estado e partidas honestas sem falsas acusações.
 - **Largada.** Um app modificado pode começar a jogar alguns décimos de segundo antes do outro (no pentest: sem ganho mensurável e pego em parte das tentativas).
 - **Abandono seletivo.** Quem revela por último no embaralhamento vê o baralho antes do outro e pode sair antes de jogar. O app mostra a saída; não há placar global para punir.
@@ -109,7 +128,8 @@ Dados: [10 V] AES-256-GCM, nonce = contador de 64 bits por direção, AAD = [10 
 ```
 npm run test:net                       # protocolo, criptografia, sessão, convite (Node)
 npm i --no-save puppeteer-core
-node tests/net/browser-rtc.js          # dois "celulares" no Chrome com WebRTC real
+node tests/net/browser-rtc.js          # dois "celulares" no Chrome com WebRTC real (Speed)
+node tests/net/browser-21.js           # idem, uma partida inteira de 21
 ```
 
 Os testes da caixa contra o Worker de verdade estão em `worker/README.md`.

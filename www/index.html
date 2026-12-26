@@ -138,6 +138,17 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #bjBoard .ctl .btn.hint{outline:3px solid var(--hint);outline-offset:2px}
 #bjBoard .ctl .chip{grid-column:span 1;justify-self:center;width:60px;height:60px;border-radius:50%;font-size:16px;font-weight:800;color:#fff;border:5px dashed rgba(255,255,255,.85);background-clip:border-box}
 #bjBoard .c10{background-color:#2f6fb5!important}#bjBoard .c50{background-color:#b3262e!important}#bjBoard .c100{background-color:#1f6b45!important}#bjBoard .c500{background-color:#5a3fa0!important}
+#bjBoard.net .tot{font-size:14px;max-width:96%;overflow:hidden;text-overflow:ellipsis}
+#bjBoard .msg.wait{color:var(--ink2);font-size:16px}
+#bjBoard .soon{grid-column:1/-1;text-align:center;color:var(--ink2);font-size:14px;line-height:54px}
+#bjBoard .tbar{position:absolute;left:12px;right:12px;top:0;height:3px;border-radius:2px;overflow:hidden}
+#bjBoard .tbar.mine{top:auto;height:5px;border-radius:3px;max-width:520px;margin:auto}
+#bjBoard .tbar i{display:block;height:100%;border-radius:inherit;background:var(--ink);transform-origin:left;animation:tbar linear both;will-change:transform}
+/* só transform e opacity: a barra anda sem redesenhar a tela. O vermelho dos últimos segundos é uma camada por cima */
+#bjBoard .tbar i::after{content:'';display:block;height:100%;background:#ff5d5d;animation:tbarhot linear both;animation-duration:inherit;animation-delay:inherit}
+@keyframes tbar{to{transform:scaleX(0)}}
+@keyframes tbarhot{0%,64%{opacity:0}70%,100%{opacity:1}}
+#bjBoard.tight .ctl .btn{min-width:0!important;flex:1;font-size:15px}
 #bjBoard.wide .ctl{max-width:none;display:flex;justify-content:center}
 #bjBoard.wide .ctl .btn{height:52px;min-width:104px}
 #bjBoard.wide .ctl .chip{min-width:52px;width:52px;height:52px;font-size:14px}
@@ -383,6 +394,7 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 <script src="net/nearby.js"></script>
 <script src="net/box-url.js"></script>
 <script src="net/box.js"></script>
+<script src="net/21-net.js"></script>
 <script src="net/mp.js"></script>
 <script src="app.js"></script>
 </body>
