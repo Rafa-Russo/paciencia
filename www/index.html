@@ -187,10 +187,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 .games{display:grid;gap:10px}
 .game{display:grid;grid-template-columns:108px 1fr;min-height:116px;background:var(--btn);border-radius:16px;overflow:hidden}
 .mini{position:relative;padding:0;border:0;background:var(--table);overflow:hidden;cursor:pointer;touch-action:manipulation}
-.mini .card,.mini .slot{transition:none;will-change:auto;pointer-events:none}
-.mini .slot{border-width:1.5px;border-color:var(--ink2)}
-.mini svg:not(.su):not(.pip):not(.face){position:absolute;left:0;top:0;width:108px;height:116px;fill:none;stroke:var(--ink);stroke-linecap:round}
-.mini svg .fill{fill:var(--ink);stroke:none}
+.mini .gicon{display:block;width:108px;height:100%}
+.icons{display:flex;justify-content:center;gap:4px;margin-bottom:8px}
+.icons .gicon{flex:1;min-width:0;max-width:56px;border-radius:9px}
 .info{display:flex;flex-direction:column;justify-content:center;min-width:0;padding:10px 12px 10px 14px}
 .info b{display:flex;align-items:center;gap:8px;font-size:18px;line-height:1.2}
 .info i{font-style:normal;font-size:12px;color:var(--bar);background:var(--ink);border-radius:8px;padding:2px 8px}
@@ -303,6 +302,8 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
     <div class="seg" id="chipSeg"><button data-v="1">Ligado</button><button data-v="0">Desligado</button></div>
     <div class="lbl">Verso das cartas</div>
     <div class="backs" id="backList"></div>
+    <div class="lbl">Ícones dos jogos</div>
+    <div class="themes" id="iconList"></div>
     <div class="lbl">Recordes</div>
     <div id="recList"></div>
     <button class="btn" id="recReset" style="width:100%;margin-top:8px;font-size:13px;height:40px">Zerar recordes</button>
@@ -346,6 +347,7 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 
 <script src="version.js"></script>
 <script src="vendor/toranpu.js"></script>
+<script src="icons.js"></script>
 <script src="speed.js"></script>
 <script src="net/core.js"></script>
 <script src="net/secure.js"></script>

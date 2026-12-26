@@ -220,7 +220,7 @@ const variantOf = id => VARIANTS.find(v => v.id === id) || VARIANTS[1];
 /* ---------- estado ---------- */
 const board = $('#board');
 let S = null;                    // jogo atual
-let prefs = { theme: 'coral', deck: 'indice', chip: true, back: 'tema', variant: 'k3', tier: 'any' };
+let prefs = { theme: 'coral', deck: 'indice', chip: true, back: 'tema', variant: 'k3', tier: 'any', icons: 'carta' };
 let insts = [], nextIid = 0, pileInsts = new Map(), where = new Map();
 let L = { cw: 50, ch: 70, gap: 6, W: 360, H: 600, topY: 6, tabY: 90, ox: 0 };
 let spots = {}, slotEls = {};
@@ -809,6 +809,7 @@ function applyPrefs(rebuild) {
   document.querySelectorAll('#themeList .tbtn').forEach(b => b.classList.toggle('sel', b.dataset.id === prefs.theme));
   document.querySelectorAll('#deckList .tbtn').forEach(b => b.classList.toggle('sel', b.dataset.id === prefs.deck));
   document.querySelectorAll('#backList .tbtn').forEach(b => b.classList.toggle('sel', b.dataset.id === prefs.back));
+  document.querySelectorAll('#iconList .tbtn').forEach(b => b.classList.toggle('sel', b.dataset.id === prefs.icons));
   document.querySelectorAll('#chipSeg button').forEach(b => b.classList.toggle('sel', (b.dataset.v === '1') === prefs.chip));
   document.querySelectorAll('#deckList .prev').forEach(p => p.classList.toggle('nochip', !prefs.chip));
   savePrefs();
@@ -845,34 +846,22 @@ function buildConfigUi() {
     b.onclick = () => { prefs.back = bk.id; applyPrefs(false); };
     bl.appendChild(b);
   });
+  const il = $('#iconList');
+  Object.entries(GameIcons.STYLES).forEach(([id, st]) => {
+    const b = document.createElement('button'); b.className = 'tbtn'; b.dataset.id = id;
+    b.innerHTML = `<div class="icons">${['klondike', 'spider', 'speed'].map(g => GameIcons.svg(id, g)).join('')}</div>${st.name}`;
+    b.onclick = () => { prefs.icons = id; applyPrefs(false); };
+    il.appendChild(b);
+  });
   $('#chipSeg').onclick = e => { const b = e.target.closest('button'); if (!b) return; prefs.chip = b.dataset.v === '1'; applyPrefs(false); };
 }
 /* ---------- menu "Novo jogo": uma linha por jogo, com os modos em botões ---------- */
-/* A figura é uma mesa em miniatura com cartas de verdade (buildCardEl): segue o tema, o baralho e o verso escolhidos.
-   Cada carta: [número (0-51: ♠ 0, ♥ 13, ♦ 26, ♣ 39; null = virada), x, y, largura, giro]. A figura tem 108 x 116. */
 const FAMILIES = [
-  { game: 'klondike', name: 'Klondike', sub: 'O clássico', modes: [['k1', '1 carta'], ['k3', '3 cartas']], lead: 'k3',
-    cards: [[13, 4, 14, 32], [null, 38, 14, 32], [6, 38, 30, 32], [null, 72, 14, 32], [null, 72, 30, 32], [37, 72, 46, 32]] },
-  { game: 'freecell', name: 'FreeCell', sub: 'Tudo à vista, 4 espaços livres', modes: [['fc', 'Jogar']], lead: 'fc',
-    slots: [[31, 11, 21], [56, 11, 21], [81, 11, 21]],
-    cards: [[0, 6, 11, 21], [12, 6, 47, 30], [24, 6, 66, 30], [35, 39, 47, 30], [47, 39, 66, 30], [21, 72, 47, 30], [7, 72, 66, 30]] },
-  { game: 'spider', name: 'Spider', sub: 'Sequências do rei ao ás', modes: [['s1', '1 naipe'], ['s2', '2 naipes'], ['s4', '4 naipes']], lead: 's1',
-    cards: [[12, 8, 10, 46], [11, 8, 37, 46], [10, 8, 64, 46]],
-    draw: '<path d="M82 0V46" stroke-width="1.5"/><path d="M78 56C70 52 68 46 69 39M78 59C69 57 64 53 62 47M78 63C69 63 65 67 63 74M79 66C73 69 71 75 72 82M86 56C94 52 96 46 95 39M86 59C95 57 100 53 102 47M86 63C95 63 99 67 101 74M85 66C91 69 93 75 92 82" stroke-width="2.4"/><circle cx="82" cy="53" r="5.5" class="fill"/><ellipse cx="82" cy="66" rx="8.5" ry="10.5" class="fill"/>' },
-  { game: 'speed', name: 'Speed', sub: 'Tempo real', modes: [['sp', 'Robô'], ['spmp', 'A dois']], lead: 'sp',
-    cards: [[4, 9, 8, 38], [34, 61, 8, 38], [18, 30, 55, 38, -14]],
-    draw: '<path d="M79 81L98 93M75 93L90 103M81 69L102 82" stroke-width="3"/>' },
+  { game: 'klondike', name: 'Klondike', sub: 'O clássico', modes: [['k1', '1 carta'], ['k3', '3 cartas']], lead: 'k3' },
+  { game: 'freecell', name: 'FreeCell', sub: 'Tudo à vista, 4 espaços livres', modes: [['fc', 'Jogar']], lead: 'fc' },
+  { game: 'spider', name: 'Spider', sub: 'Sequências do rei ao ás', modes: [['s1', '1 naipe'], ['s2', '2 naipes'], ['s4', '4 naipes']], lead: 's1' },
+  { game: 'speed', name: 'Speed', sub: 'Tempo real', modes: [['sp', 'Robô'], ['spmp', 'A dois']], lead: 'sp' },
 ];
-function gameArt(f) {
-  const a = document.createElement('button');
-  a.className = 'mini' + (prefs.chip ? '' : ' nochip'); a.tabIndex = -1; a.setAttribute('aria-hidden', 'true');
-  a.style.setProperty('--ratio', DECKS[prefs.deck].ratio);
-  if (f.draw) a.innerHTML = `<svg viewBox="0 0 108 116">${f.draw}</svg>`;
-  const put = (el, x, y, w, rot) => { el.style.cssText = `left:${x}px;top:${y}px;--cw:${w}px${rot ? `;transform:rotate(${rot}deg)` : ''}`; a.appendChild(el); };
-  (f.slots || []).forEach(([x, y, w]) => { const e = document.createElement('div'); e.className = 'slot'; put(e, x, y, w); });
-  f.cards.forEach(([n, x, y, w, rot]) => { const e = buildCardEl(n === null ? 0 : n); if (n === null) e.classList.add('down'); put(e, x, y, w, rot); });
-  return a;
-}
 const currentMode = () => (SPD ? (SPD.net ? 'spmp' : 'sp') : S ? S.variant : null);
 
 function buildNewUi() {
@@ -887,7 +876,9 @@ function buildNewUi() {
   FAMILIES.forEach(f => {
     const row = document.createElement('div'); row.className = 'game'; row.dataset.game = f.game;
     const here = f.modes.some(([id]) => id === now);
-    const art = gameArt(f);
+    const art = document.createElement('button');
+    art.className = 'mini'; art.tabIndex = -1; art.setAttribute('aria-hidden', 'true');   // repete os botões ao lado: fora da leitura de tela
+    art.innerHTML = GameIcons.svg(prefs.icons, f.game);
     art.onclick = () => requestNew(here ? now : f.modes.some(([id]) => id === prefs.variant) ? prefs.variant : f.lead);   // tocar na figura: o último modo jogado
     const info = document.createElement('div'); info.className = 'info';
     info.innerHTML = `<b>${f.name}${here ? '<i>Atual</i>' : ''}</b><small>${f.sub}</small><div class="modes"></div>`;
@@ -1750,9 +1741,10 @@ async function installUpdate() {
 /* ---------- início ---------- */
 function init() {
   try { Object.assign(prefs, JSON.parse(lsGet('pac2.prefs') || '{}')); } catch (e) {}
-  ['theme', 'deck', 'variant', 'back'].forEach(k => { if (hashParams.get(k)) prefs[k] = hashParams.get(k); });
+  ['theme', 'deck', 'variant', 'back', 'icons'].forEach(k => { if (hashParams.get(k)) prefs[k] = hashParams.get(k); });
   if (hashParams.has('nochip')) prefs.chip = false;
   if (!DECKS[prefs.deck]) prefs.deck = 'indice';
+  if (!Object.keys(GameIcons.STYLES).includes(prefs.icons)) prefs.icons = 'carta';
   buildConfigUi();
   applyPrefs(false);
   $('#undo').onclick = undo;

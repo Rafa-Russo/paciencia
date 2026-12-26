@@ -333,7 +333,11 @@ P.showDead();
   // interface
   document.querySelector('#new').click();await wait(30);
   ok('menu: todos os modos, um botão cada',[...document.querySelectorAll('#newList .play')].map(b=>b.dataset.id).join()===[...P.VARIANTS.map(v=>v.id),'sp','spmp'].join());
-  ok('menu: figura de cada jogo com cartas do baralho em uso',[...document.querySelectorAll('#newList .mini')].length===4&&[...document.querySelectorAll('#newList .mini')].every(m=>m.querySelectorAll('.card').length>=3));
+  {const pics=()=>[...document.querySelectorAll('#newList .gicon')].map(e=>e.innerHTML.replace(/gi\d+/g,''));
+  const a=pics();document.querySelector('#iconList [data-id=emblema]').click();document.querySelector('#new').click();const b=pics();
+  ok('ícones: padrão é a carta, quatro desenhos diferentes',a.length===4&&new Set(a).size===4);
+  ok('ícones: trocar para emblema muda o menu e fica salvo',b.length===4&&b.every((x,i)=>x!==a[i])&&JSON.parse(localStorage.getItem('pac2.prefs')).icons==='emblema');
+  document.querySelector('#iconList [data-id=carta]').click();document.querySelector('#new').click();}
   ok('speed: aparece na lista de jogos',[...document.querySelectorAll('#newList .play')].some(b=>b.dataset.id==='sp'));
   document.querySelector('#sheetNew').classList.remove('on');
   P.prefs.tier='any';P.startSpeed(5);await wait(100);

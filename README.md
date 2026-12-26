@@ -32,7 +32,7 @@ As regras das paciências, o solucionador e a arte das cartas vêm da biblioteca
 O Speed, com as regras e o robô, é código próprio (`www/speed.js`). O resto do projeto cuida do que fica em volta: interface, animações, dica, busca de jogos sem saída, dificuldade, recordes, temas e atualização.
 
 ```
-www/            o jogo (index.html, app.js, speed.js, vendor/toranpu.js)
+www/            o jogo (index.html, app.js, speed.js, icons.js, vendor/toranpu.js)
 web/            o que só a versão web usa (offline, instalação, links)
 worker/         caixa do convite do Speed a dois (Cloudflare Worker)
 android/        projeto Android gerado pelo Capacitor

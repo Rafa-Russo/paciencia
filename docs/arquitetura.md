@@ -6,6 +6,7 @@
 | --- | --- |
 | `www/index.html` | Marcação, CSS dos temas (`[data-theme=...]`), barra inferior e janelas (sheets) |
 | `www/app.js` | Toda a lógica, em uma função autoexecutável |
+| `www/icons.js` | Ícones dos jogos no menu, em dois estilos (`carta` e `emblema`) |
 | `www/version.js` | Define `window.APP_VERSION`. Vale `dev` no repositório e é reescrito no build |
 | `www/vendor/toranpu.js` | Toranpu empacotada com esbuild (gerada por `npm run build:vendor`) |
 
