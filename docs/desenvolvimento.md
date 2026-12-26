@@ -10,6 +10,7 @@ Abra `www/index.html` no navegador. Parâmetros úteis depois do `#`, combináve
 | `seed=123` | distribuição fixa |
 | `variant=k1` | modo (`k1`, `k3`, `fc`, `s1`, `s2`, `s4`) |
 | `theme=oled`, `deck=ingles` | tema e baralho |
+| `icons=emblema` | estilo dos ícones dos jogos (`carta` ou `emblema`) |
 | `sheet=new` ou `sheet=cfg` | abre uma janela |
 | `noanim` | sem animação de entrada |
 
@@ -37,4 +38,5 @@ Depois rode os testes e refaça a medição de dificuldade se o solucionador mud
 
 - Sem framework e sem etapa de build para o jogo. `www/` roda como está.
 - Textos da interface curtos e diretos, em português.
+- Jogo novo no menu? Siga [icones.md](icones.md) para desenhar os ícones.
 - Mexeu na lógica? Acrescente um teste em `tests/test.js`.

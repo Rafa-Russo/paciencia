@@ -335,6 +335,10 @@ P.showDead();
   ok('menu: todos os modos, um botão cada',[...document.querySelectorAll('#newList .play')].map(b=>b.dataset.id).join()===[...P.VARIANTS.map(v=>v.id),'sp','spmp'].join());
   {const pics=()=>[...document.querySelectorAll('#newList .gicon')].map(e=>e.innerHTML.replace(/gi\d+/g,''));
   const a=pics();document.querySelector('#iconList [data-id=emblema]').click();document.querySelector('#new').click();const b=pics();
+  const games=[...document.querySelectorAll('#newList .game')].map(e=>e.dataset.game);
+  for(const st of Object.keys(GameIcons.STYLES)){const d=GameIcons.STYLES[st].draw;const miss=games.filter(g=>typeof d[g]!=='function');
+    ok('ícones: todo jogo do menu tem desenho no estilo '+st,!miss.length,miss.join());
+    ok('ícones: nenhum desenho repetido no estilo '+st,new Set(games.filter(g=>d[g]).map(g=>d[g]().replace(/gi\d+/g,''))).size===games.length);}
   ok('ícones: padrão é a carta, quatro desenhos diferentes',a.length===4&&new Set(a).size===4);
   ok('ícones: trocar para emblema muda o menu e fica salvo',b.length===4&&b.every((x,i)=>x!==a[i])&&JSON.parse(localStorage.getItem('pac2.prefs')).icons==='emblema');
   document.querySelector('#iconList [data-id=carta]').click();document.querySelector('#new').click();}

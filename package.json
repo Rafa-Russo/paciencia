@@ -25,6 +25,7 @@
     "test:monkey": "sh tests/run.sh tests/monkey.js 600000",
     "test:net": "node tests/net/test-net.js && node tests/net/test-speed-net.js '' 100 && node tests/net/test-mp.js && node tests/net/test-box.js",
     "box:url": "node tools/set-box-url.js",
+    "icons:sheet": "node tools/icons-sheet.js",
     "build:web": "node tools/build-web.js",
     "web": "node tools/build-web.js serve"
   }

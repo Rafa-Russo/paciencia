@@ -1,5 +1,7 @@
 /* Ícones dos jogos (menu "Novo jogo"). Dois estilos, escolhidos em Configurações: "carta" (padrão) e "emblema".
-   Desenhos próprios em SVG, 108 x 116. Os naipes vêm dos símbolos #sS, #sH, #sD e #sC do index.html. */
+   Desenhos próprios em SVG, 108 x 116.
+   Vai criar o ícone de um jogo novo? As regras de desenho e as cores estão em docs/icones.md.
+   Os naipes vêm dos símbolos #sS, #sH, #sD e #sC do index.html. */
 (function () {
   'use strict';
   const PAPER = '#fcf6e8', GOLD = '#f3c55e';
