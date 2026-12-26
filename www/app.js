@@ -1751,7 +1751,6 @@ function init() {
   $('#hintBtn').onclick = () => (SPD ? speedHint() : showHint());
   $('#new').onclick = () => { buildNewUi(); $('#sheetNew').classList.add('on'); };
   $('#cfg').onclick = () => { renderRecords(); $('#sheetCfg').classList.add('on'); };
-  $('#recReset').onclick = () => confirmBox('Apagar todos os recordes?', () => { lsSet('pac2.stats', '{}'); renderRecords(); }, 'Apagar');
   $('#closeNew').onclick = () => $('#sheetNew').classList.remove('on');
   $('#closeCfg').onclick = () => $('#sheetCfg').classList.remove('on');
   ['sheetNew', 'sheetCfg', 'sheetDead'].forEach(id => $('#' + id).addEventListener('click', e => { if (e.target.id === id) e.target.classList.remove('on'); }));

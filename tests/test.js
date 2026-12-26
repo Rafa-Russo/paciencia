@@ -239,8 +239,8 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   ok('recorde: vitória real é registrada e aparece na tela',P.S.won&&st&&st.wins===1&&st.bestMoves===P.S.moves&&/recorde|Primeira/.test(document.querySelector('#winStats').textContent),document.querySelector('#winStats').textContent);
   P.renderRecords();
   ok('recorde: lista nas configurações',document.querySelectorAll('#recList .rec').length===7&&document.querySelector('#recList').textContent.includes('FreeCell'));
-  document.querySelector('#recReset').click();document.querySelector('#modalYes').click();
-  ok('recorde: zerar apaga tudo',Object.keys(P.loadStats()).length===0);
+  ok('recorde: não existe botão de zerar',!document.querySelector('#recReset')&&!/zerar/i.test(document.querySelector('#sheetCfg').textContent));
+  localStorage.setItem('pac2.stats','{}');
 }
 // tempo/bateria: pior caso deve respeitar teto de tempo
 for(const v of ['k3','s4']){
