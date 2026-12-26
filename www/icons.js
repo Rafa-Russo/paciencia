@@ -26,6 +26,12 @@
     return `<path d="${d}" fill="none" stroke="${color}"/>`;
   }
 
+  /** Ficha de aposta com o naipe no meio. */
+  function chip(x, y, r, body, mark, ink) {
+    const marks = Array.from({ length: 8 }, (_, i) => `<rect x="-${r * .16}" y="-${r}" width="${r * .32}" height="${r * .27}" fill="${mark}" transform="rotate(${i * 45})"/>`).join('');
+    return `<g transform="translate(${x} ${y})"><circle r="${r}" fill="${body}"/>${marks}<circle r="${r * .66}" fill="${mark}"/><circle r="${r * .58}" fill="none" stroke="${body}" stroke-width="${r * .05}"/>${suit('S', -r * .34, -r * .36, r * .68, ink)}</g>`;
+  }
+
   /* ---------- carta ilustrada: cada jogo é uma carta do mesmo baralho, com o seu naipe ---------- */
   function card(s, color, art) {
     const id = 'gi' + (++uid);
@@ -45,6 +51,7 @@
     spider: () => card('S', '#2b2140', fillArt('#e4dcf3') + web('#a99acb') + spider(54, 57, .64, '#2b2140', GOLD, false)),
     speed: () => card('D', '#c23b22', fillArt('#f0a02e') + '<path d="M22 15H80L45 62L63 54L28 101H22Z" fill="#c23b22"/>'
       + `<path d="M80 15L45 62L63 54L28 101" fill="none" stroke="${PAPER}" stroke-width="4"/>` + suit('D', 27, 36, 17, PAPER) + suit('D', 64, 63, 17, PAPER)),
+    21: () => card('S', '#1f6b45', fillArt('#cfe6d6') + twice(`<circle cx="86" cy="15" r="21" fill="none" stroke="#8fc3a4" stroke-width="4"/>`) + chip(54, 58, 27, '#1f6b45', PAPER, '#1f6b45')),
   };
 
   /* ---------- emblema: um símbolo só, sobre a cor do jogo ---------- */
@@ -59,6 +66,7 @@
       + `<rect x="57" y="60" width="28" height="32" rx="6.5" fill="${PAPER}"/>${suit('S', 62, 67, 18, '#1f4f92')}</g>`),
     spider: () => ground('#7a5cc0', '#38246e', spider(54, 60, 1.02, PAPER, '#38246e', true)),
     speed: () => ground('#f5ae3d', '#c8661a', [[-26, .22], [-13, .42], [0, 1]].map(([d, o]) => `<g transform="translate(${61 + d} 58) rotate(12)"><rect x="-23" y="-33" width="46" height="66" rx="7" fill="${PAPER}" fill-opacity="${o}"/>${o === 1 ? '<path d="M8 -34L-17 5H-2L-8 34L17 -7H2Z" transform="rotate(-6) scale(.78)" fill="#c8661a"/>' : ''}</g>`).join('')),
+    21: () => ground('#3fae78', '#17603f', chip(54, 58, 40, PAPER, '#17603f', PAPER)),
   };
 
   const STYLES = { carta: { name: 'Carta', draw: carta }, emblema: { name: 'Emblema', draw: emblema } };

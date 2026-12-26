@@ -238,7 +238,7 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   const st=P.loadStats().fc;
   ok('recorde: vitória real é registrada e aparece na tela',P.S.won&&st&&st.wins===1&&st.bestMoves===P.S.moves&&/recorde|Primeira/.test(document.querySelector('#winStats').textContent),document.querySelector('#winStats').textContent);
   P.renderRecords();
-  ok('recorde: lista nas configurações',document.querySelectorAll('#recList .rec').length===7&&document.querySelector('#recList').textContent.includes('FreeCell'));
+  ok('recorde: lista nas configurações',document.querySelectorAll('#recList .rec').length===9&&document.querySelector('#recList').textContent.includes('FreeCell'));
   ok('recorde: não existe botão de zerar',!document.querySelector('#recReset')&&!/zerar/i.test(document.querySelector('#sheetCfg').textContent));
   localStorage.setItem('pac2.stats','{}');
 }
@@ -332,15 +332,15 @@ P.showDead();
   ok('speed: jogada ilegal é recusada, legal é aceita',(lg.length?!!E.play(d,0,lg[0].slot,lg[0].pile):true)&&(E.near(d.hand[0][0],E.top(d,0))?true:ill===null));
   // interface
   document.querySelector('#new').click();await wait(30);
-  ok('menu: todos os modos, um botão cada',[...document.querySelectorAll('#newList .play')].map(b=>b.dataset.id).join()===[...P.VARIANTS.map(v=>v.id),'sp','spmp'].join());
+  ok('menu: todos os modos, um botão cada',[...document.querySelectorAll('#newList .play')].map(b=>b.dataset.id).join()===[...P.VARIANTS.map(v=>v.id),'sp','spmp','bj'].join());
   {const pics=()=>[...document.querySelectorAll('#newList .gicon')].map(e=>e.innerHTML.replace(/gi\d+/g,''));
   const a=pics();document.querySelector('#iconList [data-id=emblema]').click();document.querySelector('#new').click();const b=pics();
   const games=[...document.querySelectorAll('#newList .game')].map(e=>e.dataset.game);
   for(const st of Object.keys(GameIcons.STYLES)){const d=GameIcons.STYLES[st].draw;const miss=games.filter(g=>typeof d[g]!=='function');
     ok('ícones: todo jogo do menu tem desenho no estilo '+st,!miss.length,miss.join());
     ok('ícones: nenhum desenho repetido no estilo '+st,new Set(games.filter(g=>d[g]).map(g=>d[g]().replace(/gi\d+/g,''))).size===games.length);}
-  ok('ícones: padrão é a carta, quatro desenhos diferentes',a.length===4&&new Set(a).size===4);
-  ok('ícones: trocar para emblema muda o menu e fica salvo',b.length===4&&b.every((x,i)=>x!==a[i])&&JSON.parse(localStorage.getItem('pac2.prefs')).icons==='emblema');
+  ok('ícones: padrão é a carta, um desenho por jogo',a.length===games.length&&new Set(a).size===a.length);
+  ok('ícones: trocar para emblema muda o menu e fica salvo',b.length===a.length&&b.every((x,i)=>x!==a[i])&&JSON.parse(localStorage.getItem('pac2.prefs')).icons==='emblema');
   document.querySelector('#iconList [data-id=carta]').click();document.querySelector('#new').click();}
   ok('speed: aparece na lista de jogos',[...document.querySelectorAll('#newList .play')].some(b=>b.dataset.id==='sp'));
   document.querySelector('#sheetNew').classList.remove('on');
@@ -433,6 +433,27 @@ P.showDead();
   P.prefs.theme='oled';P.applyPrefs(false);
   ok('tema oled: fundo preto puro',getComputedStyle(document.querySelector('#bar')).backgroundColor==='rgb(0, 0, 0)');
   P.prefs.theme='coral';P.applyPrefs(false);
+}
+{ // 21: a tela (as regras têm teste próprio em tests/21.js)
+  const B=window.TwentyOne,q=x=>document.querySelector(x),btn=t=>[...document.querySelectorAll('#bjBoard .ctl button')].find(b=>b.textContent.startsWith(t));
+  P.startVariant('k1',{seed:7,noAnim:true});
+  localStorage.removeItem('pac2.21');q('#new').click();q('#newList .play[data-id=bj]').click();await wait(50);
+  ok('21: abre pelo menu com 1.000 fichas',!!P.TO&&!P.S&&q('#time').textContent==='1.000'&&q('#timeLbl').textContent==='FICHAS'&&q('#undo').disabled);
+  btn('Limpar').click();const off=btn('Distribuir').disabled;[...document.querySelectorAll('#bjBoard .chip')][2].click();
+  ok('21: fichas somam na aposta',off&&P.TO.bet===100&&q('#moves').textContent==='100');
+  const set=(r)=>{const s=P.TO.s;r.forEach((x,i)=>{const at=s.pos+i,j=s.shoe.findIndex((c,k)=>k>=at&&c%13===x-1);[s.shoe[at],s.shoe[j]]=[s.shoe[j],s.shoe[at]]})};
+  set([10,6,2,10,3,8]);btn('Distribuir').click();await wait(50);
+  const hole=P.toEls().get(P.TO.s.dealer[1]);
+  ok('21: carta da banca fechada e total só da aberta',hole.classList.contains('down')&&q('#bjBoard .tot').textContent==='Banca 6'&&q('#time').textContent==='900');
+  P.hint21();ok('21: dica destaca o botão',q('#bjBoard .ctl .hint').dataset.act==='stand'&&/12 contra 6/.test(q('#bjBoard .msg').textContent),q('#bjBoard .msg').textContent);
+  const before=JSON.stringify(P.TO.s);P.stop21();const lab=q('#timeLbl').textContent+q('#movesLbl').textContent;
+  P.start21();ok('21: sair e voltar no meio da mão mantém as mesmas cartas',JSON.stringify(P.TO.s)===before&&document.querySelectorAll('#bjBoard .card').length===4&&lab==='TEMPOJOGADAS',lab);
+  btn('Parar').click();ok('21: resultado gravado antes de aparecer',JSON.parse(localStorage.getItem('pac2.21')).phase==='done');
+  await wait(1500);ok('21: banca mostra as cartas e perde ou ganha',!hole.isConnected&&P.TO.s.dealer.length===3&&q('#bjBoard .msg').textContent==='−100'&&q('#time').textContent==='900',q('#bjBoard .msg').textContent);
+  btn('Repetir 100').click();ok('21: repetir começa outra mão com a mesma aposta',P.TO.s.phase!=='bet'&&P.TO.s.bet===100);
+  localStorage.setItem('pac2.21','{"v":1,"bank":"<img>"}');P.TO.s.bank=1;P.stop21();localStorage.setItem('pac2.21','{"v":1,"bank":"<img>"}');P.start21();ok('21: gravação quebrada vira jogo novo',P.TO.s.bank===1000);
+  P.renderRecords();ok('21: aparece nos recordes',/21/.test(q('#recList').lastChild.textContent));
+  P.startVariant('k1',{seed:7,noAnim:true});ok('21: trocar de jogo limpa a mesa',!P.TO&&!document.querySelectorAll('#bjBoard .card').length&&P.S.game==='klondike'&&!q('#board').classList.contains('bjmode')&&q('#timeLbl').textContent==='TEMPO');
 }
 document.title='DONE '+out.filter(x=>x.startsWith('FAIL')).length+' fails';
 const pre=document.createElement('pre');pre.id='res';pre.textContent=out.join('\n');document.body.appendChild(pre);

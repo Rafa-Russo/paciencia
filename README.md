@@ -1,13 +1,13 @@
 # Paciência
 
 Jogo de paciência para Android, sem anúncios, feito para ler as cartas de relance.
-Klondike, FreeCell, Spider e Speed, com temas, baralhos ilustrados, dica, recordes e jogos de solução garantida.
+Klondike, FreeCell, Spider, Speed e 21, com temas, baralhos ilustrados, dica, recordes e jogos de solução garantida.
 
 ![Paciência em quatro temas](docs/img/hero.jpg)
 
 ## O que tem
 
-- **Quatro jogos:** Klondike (1 ou 3 cartas), FreeCell, Spider (1, 2 ou 4 naipes) e Speed, um jogo de reflexo em tempo real contra o robô.
+- **Cinco jogos:** Klondike (1 ou 3 cartas), FreeCell, Spider (1, 2 ou 4 naipes), Speed, um jogo de reflexo em tempo real contra o robô, e 21, com fichas de brincadeira.
 - **Cartas legíveis:** índice grande no canto e no centro, pensado para telas pequenas.
 - **Cinco temas:** Flat, Clássico, Escuro coral, Escuro dourado e OLED (preto puro, para economizar bateria).
 - **Baralhos:** Índice grande, Inglês clássico e Realista, com escolha de verso.
@@ -29,10 +29,10 @@ O app é uma página web (HTML, CSS e JavaScript sem framework) dentro de um app
 A pasta `www/` é o jogo inteiro e roda igual no navegador e no celular.
 
 As regras das paciências, o solucionador e a arte das cartas vêm da biblioteca [Toranpu](https://www.npmjs.com/package/@johnmorrisdotca/toranpu).
-O Speed, com as regras e o robô, é código próprio (`www/speed.js`). O resto do projeto cuida do que fica em volta: interface, animações, dica, busca de jogos sem saída, dificuldade, recordes, temas e atualização.
+O Speed, com as regras e o robô, é código próprio (`www/speed.js`), e as regras do 21 também (`www/21.js`). A melhor jogada do 21 vem da biblioteca [blackjack-strategy](https://github.com/gsdriver/blackjack-strategy). O resto do projeto cuida do que fica em volta: interface, animações, dica, busca de jogos sem saída, dificuldade, recordes, temas e atualização.
 
 ```
-www/            o jogo (index.html, app.js, speed.js, icons.js, vendor/toranpu.js)
+www/            o jogo (index.html, app.js, speed.js, 21.js, icons.js, vendor/toranpu.js)
 web/            o que só a versão web usa (offline, instalação, links)
 worker/         caixa do convite do Speed a dois (Cloudflare Worker)
 android/        projeto Android gerado pelo Capacitor
@@ -51,6 +51,7 @@ Para os testes, use `npm install` e depois `npm test`.
 - [Arquitetura](docs/arquitetura.md): como o código é organizado e como o estado do jogo funciona
 - [Jogos, dica e dificuldade](docs/jogos-e-dificuldade.md): solucionador, busca de jogos sem saída e faixas de dificuldade
 - [Desenvolvimento](docs/desenvolvimento.md): testes, como atualizar a Toranpu e convenções
+- [21](docs/21.md): regras, dica e por que essa biblioteca
 - [Ícones dos jogos](docs/icones.md): estilos, cores e como desenhar o de um jogo novo
 - [Versão web](docs/web.md): site, uso offline e convites no navegador
 - [Lançamento](docs/lancamento.md): build do APK, assinatura e verificação de atualização

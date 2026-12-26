@@ -6,6 +6,8 @@
 | --- | --- |
 | `www/index.html` | Marcação, CSS dos temas (`[data-theme=...]`), barra inferior e janelas (sheets) |
 | `www/app.js` | Toda a lógica, em uma função autoexecutável |
+| `www/21.js` | Regras e banca do 21, sem tela. A mesa fica em `app.js`. Detalhes em [21.md](21.md) |
+| `www/vendor/estrategia-21.js` | Biblioteca `blackjack-strategy` empacotada (gerada por `npm run build:vendor`): a dica do 21 |
 | `www/icons.js` | Ícones dos jogos no menu, em dois estilos (`carta` e `emblema`). Regras em [icones.md](icones.md) |
 | `www/version.js` | Define `window.APP_VERSION`. Vale `dev` no repositório e é reescrito no build |
 | `www/vendor/toranpu.js` | Toranpu empacotada com esbuild (gerada por `npm run build:vendor`) |
@@ -41,6 +43,7 @@ Baralhos ilustrados usam a imagem da Toranpu com um índice grande por cima.
 | `pac2.prefs` | tema, baralho, verso, modo atual, dificuldade |
 | `pac2.save` | partida em andamento |
 | `pac2.stats` | recordes por modo |
+| `pac2.21` | fichas, monte e mão em andamento do 21 |
 | `pac2.upd` | controle da verificação de atualização |
 
 ## Android

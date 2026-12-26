@@ -445,6 +445,7 @@ function closeTop() {
 }
 function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
 function startVariant(id, opts = {}) {
+  stop21();
   if (SPD) { stopSpeed(); $('#win h2').textContent = 'Você venceu!'; $('#winNew').textContent = 'Novo jogo'; }
   prefs.speed = false; busy = false; drag = null;
   const v = variantOf(id);
@@ -750,6 +751,8 @@ function renderRecords() {
     return `<div class="rec"><span><b>${v.short}</b></span><span>${r && r.bestTime !== null ? fmt(r.bestTime) : '-'}</span><span>${r && r.bestMoves !== null ? r.bestMoves : '-'}</span><span>${r ? r.wins : 0}</span></div>`;
   });
   $('#recList').innerHTML = '<div class="rec h"><span>Jogo</span><span>Tempo</span><span>Jogadas</span><span>Vit.</span></div>' + rows.join('');
+  const b = all.bj && typeof all.bj === 'object' ? all.bj : {}, n = v => (safeInt(v) === null ? '-' : money(safeInt(v)));
+  $('#recList').insertAdjacentHTML('beforeend', `<div class="rec h"><span>Fichas</span><span>Saldo</span><span>Seguidas</span><span>Vit.</span></div><div class="rec"><span><b>21</b></span><span>${n(b.bestBank)}</span><span>${n(b.bestStreak)}</span><span>${safeInt(b.wins) || 0}</span></div>`);
 }
 
 /* ---------- vitória ---------- */
@@ -814,6 +817,7 @@ function applyPrefs(rebuild) {
   document.querySelectorAll('#deckList .prev').forEach(p => p.classList.toggle('nochip', !prefs.chip));
   savePrefs();
   if (rebuild && S) { rebuildElements(); render({ instant: true }); }
+  if (rebuild && TO) { clear21(); render21(true); }
   if (rebuild && SPD) { spEls.forEach((el, k) => { if (k[0] === 'c') { el.remove(); spEls.delete(k); } }); spEndDrags(); spRender(true); }
 }
 function buildConfigUi() {
@@ -861,8 +865,9 @@ const FAMILIES = [
   { game: 'freecell', name: 'FreeCell', sub: 'Tudo à vista, 4 espaços livres', modes: [['fc', 'Jogar']], lead: 'fc' },
   { game: 'spider', name: 'Spider', sub: 'Sequências do rei ao ás', modes: [['s1', '1 naipe'], ['s2', '2 naipes'], ['s4', '4 naipes']], lead: 's1' },
   { game: 'speed', name: 'Speed', sub: 'Tempo real', modes: [['sp', 'Robô'], ['spmp', 'A dois']], lead: 'sp' },
+  { game: '21', name: '21', sub: 'Blackjack contra a banca', modes: [['bj', 'Jogar']], lead: 'bj' },
 ];
-const currentMode = () => (SPD ? (SPD.net ? 'spmp' : 'sp') : S ? S.variant : null);
+const currentMode = () => (TO ? 'bj' : SPD ? (SPD.net ? 'spmp' : 'sp') : S ? S.variant : null);
 
 function buildNewUi() {
   const tr = $('#tierRow'); tr.innerHTML = '';
@@ -1005,6 +1010,7 @@ function spLabels() {
 const oppName = () => (SPD && SPD.net ? SPD.opp : 'o robô');
 const oppLabel = () => (SPD && SPD.net ? [...SPD.opp.toUpperCase()].slice(0, 10).join('') : 'ROBÔ');
 function startSpeed(seedIn, o = {}) {
+  stop21();
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch && cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
@@ -1144,6 +1150,148 @@ function spPointerEnd(e, cancel) {
 }
 window.addEventListener('pointerup', e => spPointerEnd(e, false));
 window.addEventListener('pointercancel', e => spPointerEnd(e, true));
+
+/* ---------- 21: mesa e fichas (regras em 21.js, melhor jogada na biblioteca blackjack-strategy) ----------
+   Nada roda enquanto o jogo espera a sua vez: as cartas andam por transição de CSS e só há um timer curto, no fim da mão. */
+const T21 = window.TwentyOne, V21 = { id: 'bj', game: '21', short: '21' };
+const CHIPS = [10, 50, 100, 500], STEP21 = 200;
+const ACTS21 = [['hit', 'Pedir'], ['stand', 'Parar'], ['double', 'Dobrar'], ['split', 'Dividir']];
+const SAY21 = { hit: 'peça carta', stand: 'pare', double: 'dobre', split: 'divida' };
+const RES21 = { bj: 'Blackjack', win: 'Ganhou', push: 'Empate', lose: 'Perdeu', bust: 'Estourou' };
+let TO = null;                     // { s: estado, bet: aposta sendo montada, wait: a banca está revelando }
+let toEls = new Map(), toTimer = null, skip21 = hashParams.has('fresh');   // #fresh ignora a gravação só na abertura
+const toBoard = $('#bjBoard');
+const money = n => Math.floor(n).toLocaleString('pt-BR');
+const toCalm = () => hashParams.has('noanim') || matchMedia('(prefers-reduced-motion:reduce)').matches;
+function save21() { if (TO) lsSet('pac2.21', JSON.stringify(TO.s)); }
+function clear21() { toEls.forEach(e => e.remove()); toEls.clear(); }
+function stop21() {
+  if (!TO) return;
+  save21(); clearTimeout(toTimer); TO = null; clear21(); toBoard.replaceChildren();
+  board.classList.remove('bjmode'); prefs.bj = false;
+  $('#timeLbl').textContent = 'TEMPO'; $('#movesLbl').textContent = 'JOGADAS';
+}
+function start21() {
+  if (TO) return;
+  stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch(); genToken++;
+  $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
+  clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = false; prefs.bj = true; savePrefs();
+  let s = null;
+  if (!skip21) try { s = JSON.parse(lsGet('pac2.21')); } catch (e) { /* gravação quebrada: começa de novo */ }
+  skip21 = false;
+  if (!T21.valid(s)) s = T21.create(rnd);
+  TO = { s, bet: T21.clampBet(s, s.bet), wait: false };
+  board.classList.add('bjmode');
+  $('#gname').textContent = '21'; $('#timeLbl').textContent = 'FICHAS'; $('#movesLbl').textContent = 'APOSTA';
+  $('#undo').disabled = true; $('#finish').classList.remove('on');
+  const mk = (cls, tag = 'div') => { const e = document.createElement(tag); e.className = cls; toBoard.append(e); return e; };
+  const spot = () => { const e = document.createElement('div'); e.className = 'slot'; toBoard.append(e); return e; };
+  TO.ui = { spots: [spot(), spot()], dealer: mk('tot'), hands: [mk('tot'), mk('tot')], msg: mk('msg'), ctl: mk('ctl') };
+  TO.ui.msg.setAttribute('role', 'status');
+  render21(true);
+}
+function layout21(n) {
+  const W = board.clientWidth || 360, H = board.clientHeight || 600, ratio = DECKS[prefs.deck].ratio;
+  const wide = W > H * 1.3, ctl = wide ? 64 : 128;                                     // deitado: os botões cabem em uma linha
+  const cw = Math.max(40, Math.min(120, Math.floor(W * .27), Math.floor((H - ctl - 118) / 2 / ratio))), ch = Math.round(cw * ratio);
+  const free = Math.max(0, H - ctl - 2 * ch - 118), yD = 32 + Math.round(free * .2), yP = yD + ch + 74 + Math.round(free * .4);
+  toBoard.style.setProperty('--cw', cw + 'px'); toBoard.style.setProperty('--ratio', ratio);
+  toBoard.classList.toggle('wide', wide);
+  const area = n > 1 ? [{ x: 10, w: W / 2 - 16 }, { x: W / 2 + 6, w: W / 2 - 16 }] : [{ x: 10, w: W - 20 }];
+  return { W, H, cw, ch, yD, yP, area, all: { x: 10, w: W - 20 } };
+}
+/** instant: sem animação (abrir, girar a tela, trocar o baralho). */
+function render21(instant) {
+  if (!TO) return;
+  const s = TO.s, g = layout21(s.hands.length), ui = TO.ui, over = s.phase === 'done', calm = instant || toCalm();
+  const want = [], keep = new Set();
+  const row = (cards, a, y, hidden, dim) => {
+    const step = cards.length > 1 ? Math.min(g.cw * .56, (a.w - g.cw) / (cards.length - 1)) : 0, x0 = a.x + (a.w - g.cw - step * (cards.length - 1)) / 2;
+    cards.forEach((i, k) => want.push({ i, x: Math.round(x0 + k * step), y, z: k + 1, down: hidden && k === 1, dim }));
+  };
+  s.hands.forEach((h, k) => row(h.cards, g.area[k], g.yP, false, s.phase === 'play' && s.hands.length > 1 && k !== s.cur));
+  if (s.dealer.length) row(s.dealer, g.all, g.yD, !over, false);
+  // na primeira distribuição as cartas saem na ordem do monte: você, banca, você, banca
+  const fresh = want.filter(c => !toEls.has(c.i)).sort((a, b) => a.i - b.i);
+  for (const c of fresh) {
+    const el = buildCardEl(s.shoe[c.i]);
+    el.style.transform = `translate3d(${g.W}px,${-g.ch - 20}px,0)`; if (calm) el.style.transition = 'none';
+    if (c.down) el.classList.add('down');
+    toBoard.append(el); toEls.set(c.i, el);
+  }
+  if (fresh.length && !calm) void toBoard.offsetWidth;                                  // um só recálculo para todas as cartas novas
+  const reveal = over && !calm && !TO.shown ? 1 : 0;
+  for (const c of want) {
+    const el = toEls.get(c.i), n = fresh.indexOf(c), flip = !c.down && el.classList.contains('down');
+    keep.add(c.i);
+    el.style.transition = calm ? 'none' : '';
+    el.style.transitionDelay = n < 0 ? '0ms' : (n + (reveal && s.dealer.length > 2 && !TO.dealt ? 1 : 0)) * STEP21 + 'ms';
+    if (flip) el.classList.remove('down');
+    el.style.transform = `translate3d(${c.x}px,${c.y}px,0)`; el.style.zIndex = c.z; el.classList.toggle('dim', c.dim);
+  }
+  toEls.forEach((el, i) => { if (!keep.has(i)) { el.remove(); toEls.delete(i); } });
+  TO.dealt = false;
+  const pause = reveal ? (fresh.length + 1) * STEP21 + 120 : 0;
+  clearTimeout(toTimer);
+  if (over && !TO.shown && pause) { TO.wait = true; panel21(g); toTimer = setTimeout(() => { if (!TO) return; TO.wait = false; TO.shown = true; panel21(layout21(TO.s.hands.length)); }, pause); return; }
+  TO.wait = false; if (over) TO.shown = true;
+  panel21(g);
+}
+/** Totais, mensagem, botões e placar. */
+function panel21(g) {
+  const s = TO.s, ui = TO.ui, wait = TO.wait, over = s.phase === 'done' && !wait;
+  const say = v => (v.soft && v.t < 21 ? `${v.t - 10} ou ${v.t}` : String(v.t));
+  const put = (el, text, x, y, cls) => { el.textContent = text; el.className = 'tot' + (cls ? ' ' + cls : ''); el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,0)`; el.hidden = !text; };
+  put(ui.dealer, s.dealer.length ? 'Banca ' + (over ? T21.total(s, s.dealer).t : say(T21.total(s, [s.dealer[0]]))) : '', g.W / 2, g.yD - 28);
+  ui.hands.forEach((el, k) => {
+    const h = s.hands[k]; if (!h) { put(el, '', 0, 0); return; }
+    const a = g.area[k], t = T21.total(s, h.cards), two = s.hands.length > 1;
+    put(el, (over ? RES21[h.res] + ' ' : two ? '' : 'Você ') + (over ? t.t : say(t)) + (two ? ` · ${money(h.bet)}` : ''), a.x + a.w / 2, g.yP - 28,
+      over ? (h.pay > h.bet ? 'good' : h.pay < h.bet ? 'bad' : '') : two && k === s.cur ? 'cur' : '');
+  });
+  ui.spots.forEach((e, k) => { e.hidden = s.phase !== 'bet'; e.style.transform = `translate(${Math.round((g.W - g.cw) / 2)}px,${k ? g.yP : g.yD}px)`; });
+  ui.msg.style.top = (g.yD + g.ch + (g.yP - 28 - g.yD - g.ch - 34) / 2) + 'px';
+  ui.msg.textContent = s.phase === 'bet' ? (T21.broke(s) ? 'Suas fichas acabaram' : TO.bet ? `Aposta ${money(TO.bet)}` : 'Faça sua aposta') : over ? (s.net > 0 ? `+${money(s.net)}` : s.net < 0 ? `−${money(-s.net)}` : 'Aposta devolvida') : '';
+  ui.msg.className = 'msg' + (over && s.net > 0 ? ' good' : '');
+  // placar: o saldo só muda depois que a banca mostra as cartas
+  $('#time').textContent = money(s.bank - (wait ? s.paid : 0));
+  $('#moves').textContent = money(s.phase === 'bet' ? TO.bet : s.hands.reduce((a, h) => a + h.bet, 0));
+  const btn = (text, on, cls = '', off = false) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = text; b.onclick = on; b.disabled = off; return b; };
+  let kids;
+  if (T21.broke(s) && !wait) kids = [btn('Recomeçar com 1.000', () => { T21.refill(s); clear21(); TO.bet = s.bet; TO.shown = false; save21(); render21(true); }, 'main full')];
+  else if (s.phase === 'bet') {
+    kids = CHIPS.map(c => { const b = btn(money(c), () => { TO.bet = T21.clampBet(s, TO.bet + c); panel21(g); }, 'chip c' + c, TO.bet + c > s.bank); b.setAttribute('aria-label', `Somar ${c} à aposta`); return b; });
+    kids.push(btn('Limpar', () => { TO.bet = 0; panel21(g); }, 'half', !TO.bet), btn('Distribuir', () => deal21(TO.bet), 'main half', TO.bet < T21.MIN));
+  } else if (over) kids = [btn('Mudar aposta', bet21, 'half'), btn(`Repetir ${money(T21.clampBet(s, s.bet))}`, () => deal21(T21.clampBet(s, s.bet)), 'main half')];
+  else { const c = T21.can(s); kids = ACTS21.map(([k, name]) => { const b = btn(name, () => act21(k), k === 'hit' ? 'main' : '', wait || !c[k]); b.dataset.act = k; return b; }); }
+  ui.ctl.replaceChildren(...kids);
+}
+function deal21(bet) {
+  if (!TO || TO.wait || !T21.deal(TO.s, bet, rnd)) return;
+  clear21(); TO.shown = false; TO.dealt = true; end21(); save21(); render21(false);
+}
+function act21(what) {
+  if (!TO || TO.wait || !T21.act(TO.s, what)) return;
+  end21(); save21(); render21(false);
+}
+function bet21() { const s = TO.s; if (s.phase !== 'done' || TO.wait) return; s.phase = 'bet'; s.hands = []; s.dealer = []; TO.bet = T21.clampBet(s, s.bet); TO.shown = false; clear21(); save21(); render21(true); }
+/** Fim da mão: recordes de saldo, sequência e vitórias. */
+function end21() {
+  const s = TO.s; if (s.phase !== 'done') return;
+  const all = loadStats(), r = all.bj && typeof all.bj === 'object' ? all.bj : {};
+  all.bj = { wins: (safeInt(r.wins) || 0) + (s.net > 0 ? 1 : 0), bestBank: Math.max(safeInt(r.bestBank) || 0, s.bank), bestStreak: Math.max(safeInt(r.bestStreak) || 0, s.streak) };
+  lsSet('pac2.stats', JSON.stringify(all));
+}
+function hint21() {
+  const s = TO.s; if (TO.wait) return;
+  const a = T21.advice(s, Estrategia21.best);
+  if (!a) { toast(T21.broke(s) ? 'Toque em Recomeçar para ganhar fichas novas.' : s.phase === 'bet' ? 'Some fichas e toque em Distribuir.' : 'A dica vale durante a mão.'); return; }
+  const h = s.hands[s.cur], t = T21.total(s, h.cards), up = T21.value(s, s.dealer[0]), v = T21.value(s, h.cards[0]);
+  const mine = a === 'split' ? `par de ${v === 1 ? 'ases' : v}` : t.t + (t.soft ? ' com ás' : '');
+  TO.ui.msg.textContent = `Com ${mine} contra ${up === 1 ? 'ás' : up}, ${SAY21[a]}`;      // no meio da mesa: um aviso por cima taparia os botões
+  TO.ui.msg.className = 'msg tip';
+  const b = TO.ui.ctl.querySelector(`[data-act=${a}]`); if (b) b.classList.add('hint');
+}
 
 /* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
    Tudo que vem do outro aparelho (nome, emojis) entra na tela só por textContent. */
@@ -1407,6 +1555,7 @@ function spNetAdapter(ctl) {
   };
 }
 function startSpeedNet(m, ctl, name) {
+  stop21();
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on'); $('#sheetMp').classList.remove('on'); $('#sheetNew').classList.remove('on');
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
@@ -1515,6 +1664,7 @@ async function findDeal(v, want, maxMs, token) {
 let prepTimer = null, preparing = false;
 async function newGame(id) {
   if (id === 'sp') { startSpeed(); return; }
+  if (id === 'bj') { start21(); return; }
   if (id === 'spmp') { if (SPD && SPD.net) { stopSpeed(); startSpeed(); } openMp(); return; }
   if (preparing) return;
   const v = variantOf(id), want = prefs.tier || 'any';
@@ -1739,16 +1889,21 @@ async function installUpdate() {
 }
 
 /* ---------- início ---------- */
+/** Só para desenvolvimento: #sheet=new ou #sheet=cfg abre a janela junto. */
+function openSheet() {
+  if (hashParams.get('sheet') === 'cfg') { renderRecords(); $('#sheetCfg').classList.add('on'); }
+  if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
+}
 function init() {
   try { Object.assign(prefs, JSON.parse(lsGet('pac2.prefs') || '{}')); } catch (e) {}
-  ['theme', 'deck', 'variant', 'back', 'icons'].forEach(k => { if (hashParams.get(k)) prefs[k] = hashParams.get(k); });
+  ['theme', 'deck', 'variant', 'back', 'icons'].forEach(k => { if (hashParams.get(k) && hashParams.get(k) !== 'bj') prefs[k] = hashParams.get(k); });
   if (hashParams.has('nochip')) prefs.chip = false;
   if (!DECKS[prefs.deck]) prefs.deck = 'indice';
   if (!Object.keys(GameIcons.STYLES).includes(prefs.icons)) prefs.icons = 'carta';
   buildConfigUi();
   applyPrefs(false);
   $('#undo').onclick = undo;
-  $('#hintBtn').onclick = () => (SPD ? speedHint() : showHint());
+  $('#hintBtn').onclick = () => (TO ? hint21() : SPD ? speedHint() : showHint());
   $('#new').onclick = () => { buildNewUi(); $('#sheetNew').classList.add('on'); };
   $('#cfg').onclick = () => { renderRecords(); $('#sheetCfg').classList.add('on'); };
   $('#closeNew').onclick = () => $('#sheetNew').classList.remove('on');
@@ -1806,16 +1961,16 @@ function init() {
   }
   addEventListener('keydown', e => { if (e.key === 'Escape') closeTop(); });
   addEventListener('pagehide', () => save());
-  new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); }).observe(board);
+  new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); else if (TO) render21(true); }).observe(board);
   const seed = hashParams.get('seed') ? parseInt(hashParams.get('seed'), 10) : 0;
+  if (hashParams.get('variant') === 'bj' || (!seed && !hashParams.has('fresh') && prefs.bj)) { start21(); openSheet(); return; }
   if (!seed && !hashParams.has('fresh') && prefs.speed) { startSpeed(); return; }
   if (!seed && !hashParams.has('fresh') && restore()) return;
   startVariant(prefs.variant, { seed, noAnim: hashParams.has('noanim') });
-  if (hashParams.get('sheet') === 'cfg') $('#sheetCfg').classList.add('on');
-  if (hashParams.get('sheet') === 'new') { buildNewUi(); $('#sheetNew').classList.add('on'); }
+  openSheet();
 }
 
-window.__pac = { mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
+window.__pac = { get TO() { return TO; }, start21, stop21, deal21, act21, bet21, render21, hint21, toEls: () => toEls, mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
   get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, installUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;
