@@ -51,7 +51,6 @@
       for (let j = g.table.length; j < 5; j++) o.push(j); return o;
     }
     spare(p) { const g = this.g, d = this.cur; if (!d.ready || !g.dealt || !g.folded[p] || !['bet', 'board', 'show'].includes(g.phase)) return false; for (let j = 0; j < this.K; j++) if ((j < 5 ? j >= g.table.length : g.dealt[(j - 5) >> 1] && !g.folded[(j - 5) >> 1]) && !d.has(p, j)) return false; return true; }
-    settled() { const g = this.g; return g.phase === 'show' || (g.phase === 'board' && this._bare()); }
     cancel() { P.cancel(this.g); this.grace = 0; }
     actors() { return this.g && this.g.phase === 'bet' ? [this.g.turn] : []; }
     async onMove(f, m, stale) {

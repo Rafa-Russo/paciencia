@@ -64,9 +64,9 @@
     _emit(e) { try { this.o.onEvent(e); } catch (x) { if (typeof console !== 'undefined') console.error('[amigos]', x); } }
     _save() { this.o.write(JSON.stringify(this.d)); }
     _call(m, p, body, key) { return this.o.box.ask(m, p, key || this.d.own, body); }
-    async _mail() {
+    async _mail(last) {
       if (!this.o.box.enabled) throw new NetError('unsupported', 'sem correio'); if (this.d.made) return; const r = await this._call('PUT', 'mail/' + this.d.box);
-      if (r.status === 409) { Object.assign(this.d, { box: rnd(16), own: rnd(32), list: [], adds: [], cuts: [], redo: [] }); this._save(); this._emit({ type: 'list' }); this._emit({ type: 'lost' }); return this._mail(); }      // outro ficou com o endereço depois de meses sem uso
+      if (r.status === 409) { Object.assign(this.d, { box: rnd(16), own: rnd(32), list: [], adds: [], cuts: [], redo: [] }); this._save(); this._emit({ type: 'list' }); this._emit({ type: 'lost' }); if (last) throw new NetError('transport', 'correio recusado'); return this._mail(true); }      // outro ficou com o endereço depois de meses sem uso
       if (r.status !== 201) throw new NetError('transport', 'correio não criado: ' + r.status); this.d.made = true; this._save();
     }
     /** O correio sumiu por falta de uso: refaz, com as mesmas chaves dos amigos, uma a uma (o que falhar fica para a próxima). */

@@ -102,7 +102,7 @@ Agentes independentes, um ataque por agente, só com o código e tudo local. Tod
 | Problema | Correção |
 | --- | --- |
 | Espiar a carta de outro e pedir revanche antes da conferência apagava a prova | A revanche espera todos abrirem as sementes |
-| Uma queixa sobre o baralho fazia todos abrirem as cartas, e a mão podia seguir | Cartas abertas cancelam a mão. Exceção: poker sem mais nenhuma aposta a decidir |
+| Uma queixa sobre o baralho fazia todos abrirem as cartas, e a mão podia seguir ou ser cancelada a favor de alguém | Quem reclama mostra só a própria carta, e todos conferem na hora. Queixa falsa expulsa quem reclamou e não abre mais nada |
 | Mão de onze com parceiro robô mandava as cartas da pessoa a quem criou a mesa | Só vai para quem é da mesma dupla |
 | Segurar a chave de alguém fazia essa pessoa perder a vez e ser tirada | Cada obrigação tem prazo próprio, e o tempo de quem espera não corre |
 | Cúmplice que já tinha desistido saía para cancelar uma aposta perdida | Desistir entrega junto as chaves da mesa, e a saída não cancela a mão |
@@ -122,7 +122,7 @@ Agentes independentes, um ataque por agente, só com o código e tudo local. Tod
 - Combinar cartas por fora.
 - Quem cria a mesa vê as cartas dos robôs, decide por eles, pode encerrar a mesa e pode tirar alguém. Se disser que a pessoa trapaceou ou travou, a tela mostra que é a palavra dele.
 - Trapaça no embaralhamento que não estraga cartas só aparece na conferência do fim da partida.
-- Um cúmplice pode estragar o baralho para cancelar uma mão, mas é identificado e sai.
+- Um cúmplice pode estragar o baralho para cancelar uma mão, mas é identificado, mesmo que já tenha saído.
 - Quem sai no meio da mão, sem ter desistido, cancela aquela mão no poker e perde o que apostou.
 - No 21, um app modificado pode largar a partida ao ver que perdeu. A tela diz que ele saiu antes de mostrar a banca.
 - Quem tem o link, ou está por perto com rádio, consegue atrapalhar a entrada enquanto continuar tentando.

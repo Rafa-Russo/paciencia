@@ -59,7 +59,7 @@
     ds: { d: did, v: V.blob(CHUNK * 32, 32) },                        // pedaço do baralho
     dc: { d: did, v: V.blob(18 * 32, 32) },                           // compromissos
     dk: { d: did, j: V.list(V.int(0, 17), 18), v: V.blob(18 * 32, 32) },   // chaves de cartas
-    dx: { d: did },                                                   // uma carta minha abriu errada
+    dx: { d: did, j: V.list(V.int(0, 17), 2), v: V.blob(64, 32) },       // uma carta minha abriu errada: mostro a chave dela, e todos conferem
     sb: { d: did, v: V.bytes(32) },                                   // semente do baralho em questão
     sd: { i: did, v: V.blob(CHUNK * 32, 32) },                           // sementes dos baralhos da partida que faltam, na ordem; i = o primeiro
     nx: {},                                                           // próxima mão (só o centro)
@@ -312,7 +312,11 @@
         }
         case 'dx': {
           const d = this.cur; if (!d || d.id !== m.d || this.blame || this.over() || this.between()) { this._late(m.d <= this.deckId, 'queixa sobre outro baralho'); return; }      // no fim, a conferência já cobre
-          if (!d.ready || !d.parties.includes(f)) throw new NetError('cheat', 'queixa inválida'); await this._accuse(d, f); return;
+// ninguém abre semente por causa de uma queixa sem prova: com a chave de quem reclama, a carta se abre aqui mesmo
+          const n = m.j.length, got = []; if (!d.ready || !n || m.v.length !== n * 32 || new Set(m.j).size !== n || !m.j.every(j => this.released.get(j) === f)) throw new NetError('cheat', 'queixa inválida');
+          for (const [i, j] of m.j.entries()) got.push(await d.card(j, false, { [f]: await d.checkKey(f, j, m.v.slice(i * 32, i * 32 + 32)) }));
+          if (got.includes(undefined) || !(got.includes(null) || new Set(got).size < n || got.some(c => [...this.open.values()].includes(c)))) throw new NetError('cheat', 'queixa falsa');
+          await this._accuse(d); return;
         }
         case 'sb': {
           const b = this.blame; if (!b || b.deck.id !== m.d) { this._late(m.d <= this.deckId && stale, 'semente fora de hora'); return; }
@@ -373,42 +377,39 @@
     /** Libera posições: `to` é a cadeira dona, ou null para todos. ms: pausa antes de cada um mandar a chave (ritmo da mesa). */
     release(js, to, ms) { for (const j of js) { this.released.set(j, to === null || to === undefined ? null : this.keeper(to)); this.delays.set(j, this.t.now() + (ms || 0)); } }
     _owedKeys(f) { const d = this.cur, o = []; if (!d || !d.ready || !d.parties.includes(f)) return o; for (const [j, to] of this.released) if (to !== f && !d.has(f, j)) o.push(j); return o; }
-    /** Ninguém tem mais o que decidir nesta mão? */
-    settled() { return false; }
     /** A mão segue sem essa cadeira? */
     spare() { return false; }
     /** Vira carta o que já tem chaves suficientes. open: públicas, iguais em todos os aparelhos. known: só as minhas. */
     async _reveal() {
-      const d = this.cur; if (!d || !d.ready) return; const bad = () => { if (d.x >= 0) this.send({ t: 'dx', d: d.id }, 'dx' + d.id); };
+      const d = this.cur; if (!d || !d.ready) return; const bad = js => { if (this.sent.has('dx' + d.id)) return; this.sent.add('dx' + d.id); this._run(async () => { if (this.cur !== d || this.blame || this.over() || this.between()) return; const ks = []; for (const j of js) ks.push(await d.key(j)); await this._say({ t: 'dx', d: d.id, j: js, v: b64u(concat(...ks)) }); }); };
       for (const [j, to] of this.released) {
         if (to === null) {
           if (this.open.has(j)) continue;
           const c = await d.card(j, false); if (c === undefined) continue;                // só com chaves que todos viram
-          if (c === null || [...this.open.values()].includes(c)) { await this._accuse(d, 0, true); return; }
-          this.open.set(j, c); if ([...this.known].some(([q, x]) => x === c && q !== j)) bad();
+          if (c === null || [...this.open.values()].includes(c)) { await this._accuse(d); return; }
+          this.open.set(j, c); const q = [...this.known].find(([q, x]) => x === c && q !== j && this.released.get(q) === this.me); if (q) bad([q[0]]);
         } else if (to === this.me && !this.known.has(j)) {
           const c = await d.card(j, true); if (c === undefined) continue;
-          if (c === null || [...this.known.values(), ...this.open.values()].includes(c)) { bad(); continue; }
+          const q = [...this.known].find(([q, x]) => x === c && this.released.get(q) === this.me); if (c === null || q || [...this.open.values()].includes(c)) { bad(q ? [j, q[0]] : [j]); continue; }
           this.known.set(j, c);
         }
       }
     }
     /** Carta que eu posso ver na posição j, ou null. */
     see(j) { return this.open.has(j) ? this.open.get(j) : this.known.has(j) ? this.known.get(j) : null; }
-    /** Baralho estragado: todos abrem a semente dele, e quem não seguiu o combinado sai. Se ninguém errou, sai quem reclamou. */
-    async _accuse(d, by, broken) {
-      if (this.blame) return; d.exposed = true; this.nxt = null; this.blame = { deck: d, by, broken: !!broken }; this.moved(); this._emit('blame'); await this._judge();
-    }
+    /** Baralho comprovadamente estragado: todos abrem a semente dele, a mão é cancelada e quem não seguiu o combinado sai. */
+    async _accuse(d) { if (this.blame) return; d.exposed = true; this.nxt = null; this.blame = { deck: d }; this.moved(); this._emit('blame'); await this._judge(); }
 
     _drop(p, why) { this._run(() => this._sayDrop(p, why)); }
     async _sayDrop(p, why) { if (this.phase === 'play' && this.here[p]) await this._say({ t: 'dr', p, w: why }); }
     /** Quem ainda está na mesa já abriu a semente? Então dá para apontar o culpado. Se alguém saiu no meio, só quem ficou é julgado. */
     async _judge() {
       const b = this.blame; if (!b || b.deck.parties.some((p, x) => this.here[p] && !b.deck.seeds[x])) return;
-      const who = await b.deck.audit(); this.blame = null; this.moved();
-      if (who >= 0 && this.here[who]) await this._gone(who, 'cheat', true); else if (who < 0 && b.deck.audited && !b.broken && this.here[b.by]) await this._gone(b.by, 'cheat', true);
-      // as sementes abertas mostram as cartas de todos: a mão só segue se ninguém tem mais nada a decidir e o baralho abre certo
-      if (!this.dead && b.deck === this.cur && !this.over() && !this.between() && (b.broken || who >= 0 || !this.settled())) { if (this.waitingDeal()) this.cur = null; else this.cancel(); this.released.clear(); this.pending = null; this.moved(); }
+      const d = b.deck, who = await d.audit(); this.blame = null; this.moved();
+      if (who >= 0 && this.here[who]) await this._gone(who, 'cheat', true);
+      else { const l = who >= 0 ? [who] : d.parties.filter((p, x) => !d.seeds[x]); if (l.length) this._emit('suspect', { l }); }      // todos que ficaram passaram: foi alguém que já saiu
+      if (this.dead || d !== this.cur || this.over() || this.between()) return;
+      if (this.waitingDeal()) this.cur = null; else this.cancel(); this.released.clear(); this.pending = null; this.moved();
     }
     /** proven: este aparelho conferiu a trapaça; sem isso, é só o que quem criou a mesa disse. */
     async _gone(p, why, proven) {
@@ -422,7 +423,7 @@
       if (this.over()) { await this._judge(); return; }
       if (this.nxt && this.nxt.parties.includes(p)) this.nxt = null;
       if (this.cur && this.cur.parties.includes(p) && !this.between()) {
-        if (this.waitingDeal()) this.cur = null; else if (this.spare(p) && (!this.cur.exposed || this.settled())) { await this._judge(); return; }      // já tinha desistido: a mão dos outros continua como estava
+        if (this.waitingDeal()) this.cur = null; else if (this.spare(p)) { await this._judge(); return; }      // já tinha desistido: a mão dos outros continua como estava
         else { this.forfeit(p); if (this.waitingDeal()) this.cur = null; }
         this.released.clear(); this.pending = null;
       }
@@ -486,11 +487,11 @@
       })).catch(e => this._kill(e instanceof NetError ? e.code : 'protocol', e));
     }
     _keys() {
-      const d = this.cur, now = this.t.now(), o = this._owedKeys(this.me).filter(j => !this.sent.has(`dk${d.id}:${j}`)); if (!o.length) return;
+      if (this.blame) return; const d = this.cur, now = this.t.now(), o = this._owedKeys(this.me).filter(j => !this.sent.has(`dk${d.id}:${j}`)); if (!o.length) return;
       const js = o.filter(j => (this.delays.get(j) || 0) <= now);
       if (js.length < o.length) this._later(Math.max(10, Math.min(...o.filter(j => !js.includes(j)).map(j => this.delays.get(j) - now))), () => this._run(() => this._keys()));
       if (!js.length) return; js.forEach(j => this.sent.add(`dk${d.id}:${j}`));
-      this._run(async () => { const ks = []; for (const j of js) ks.push(await d.key(j)); if (this.cur === d && !this.blame && js.every(j => this._owedKeys(this.me).includes(j))) await this._say({ t: 'dk', d: d.id, j: js, v: b64u(concat(...ks)) }); });
+      this._run(async () => { const ks = []; for (const j of js) ks.push(await d.key(j)); if (this.cur === d && !this.blame && js.every(j => this._owedKeys(this.me).includes(j))) await this._say({ t: 'dk', d: d.id, j: js, v: b64u(concat(...ks)) }); else js.forEach(j => this.sent.delete(`dk${d.id}:${j}`)); });
     }
     _bots() {
       const a = this.actors(); if (!a.length || a.some(p => !this.isBot(p)) || this.sent.has('bot' + this.lastMove)) return;
