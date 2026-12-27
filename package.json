@@ -13,6 +13,7 @@
     "@capacitor/filesystem": "^6.0.4",
     "@capacitor/share": "^6.0.4",
     "@johnmorrisdotca/toranpu": "^2.18.0",
+    "@noble/curves": "2.5.2",
     "blackjack-strategy": "1.4.0",
     "phe": "0.6.0"
   },
@@ -22,13 +23,13 @@
     "poker-ts": "1.5.0"
   },
   "scripts": {
-    "build:vendor": "esbuild vendor-src/entry.js --bundle --format=iife --global-name=Toranpu --minify --outfile=www/vendor/toranpu.js && esbuild vendor-src/estrategia-21.js --bundle --format=iife --global-name=Estrategia21 --minify --outfile=www/vendor/estrategia-21.js && esbuild vendor-src/poker-forca.js --bundle --format=iife --global-name=PokerForca --minify --outfile=www/vendor/poker-forca.js",
+    "build:vendor": "esbuild vendor-src/entry.js --bundle --format=iife --global-name=Toranpu --minify --outfile=www/vendor/toranpu.js && esbuild vendor-src/estrategia-21.js --bundle --format=iife --global-name=Estrategia21 --minify --outfile=www/vendor/estrategia-21.js && esbuild vendor-src/poker-forca.js --bundle --format=iife --global-name=PokerForca --minify --outfile=www/vendor/poker-forca.js && esbuild vendor-src/ristretto.js --bundle --format=iife --global-name=Ristretto --minify --outfile=www/vendor/ristretto.js",
     "test": "node tests/21.js && node tests/truco.js && node tests/poker.js && sh tests/run.sh && sh tests/run.sh tests/mesa.js 60000000",
     "test:21": "node tests/21.js",
     "test:cartas": "node tests/truco.js && node tests/poker.js",
     "test:perf": "sh tests/perf.sh",
     "test:monkey": "sh tests/run.sh tests/monkey.js 600000",
-    "test:net": "node tests/net/test-net.js && node tests/net/test-speed-net.js '' 100 && node tests/net/test-21-net.js && node tests/net/test-mp.js && node tests/net/test-box.js",
+    "test:net": "node tests/net/test-net.js && node tests/net/test-speed-net.js '' 100 && node tests/net/test-21-net.js && node tests/net/test-mp.js && node tests/net/test-box.js && node tests/net/test-deck.js && node tests/net/test-table.js && node tests/net/test-friends.js",
     "box:url": "node tools/set-box-url.js",
     "icons:sheet": "node tools/icons-sheet.js",
     "build:web": "node tools/build-web.js",

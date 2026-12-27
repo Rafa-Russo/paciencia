@@ -100,6 +100,13 @@
         return b.length === len ? b : fail('protocol', 'bytes: tamanho');
       };
     },
+    /** Bytes em base64url com tamanho variável, até `max`, múltiplo de `unit`. */
+    blob(max, unit) {
+      return (v) => { const b = unb64u(v, max); return b.length && b.length % (unit || 1) === 0 ? b : fail('protocol', 'bytes: tamanho'); };
+    },
+    list(item, max) {
+      return (v) => (Array.isArray(v) && v.length <= max ? Array.from(v, item) : fail('protocol', 'lista inválida'));
+    },
     obj(shape) {
       const keys = Object.keys(shape);
       return (v) => {
