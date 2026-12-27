@@ -74,7 +74,7 @@ window.Amigos = { create(A) {
   function onTable(e) {
     const c = L.ctl, name = p => c.names()[p];
     switch (e.type) {
-      case 'lobby': L.seats = e.seats; L.me = e.me; L.oked = false; lobby(); break;
+      case 'lobby': if (L.emojis) { L.emojis = null; toast('Alguém saiu antes de começar. A mesa voltou para a sala.', 3500); } L.seats = e.seats; L.me = e.me; L.oked = false; lobby(); break;
       case 'setup': A.show('wait', { text: 'Preparando a mesa…' }); break;
       case 'code': L.oks = []; L.emojis = e.emojis; L.seats = e.seats; L.me = e.me; A.show('code'); break;
       case 'friends': L.all = e.all; if (A.state() === 'code') A.show('code'); break;
@@ -88,6 +88,8 @@ window.Amigos = { create(A) {
       default: A.board(e);
     }
   }
+  /** Tirar alguém troca o link do grupo, para a pessoa não voltar por ele. */
+  async function kick(p) { const l = L; l.ctl.remove(p); if (!l.code) return; l.code = null; lobby(); const c = await l.m._openRoom().catch(() => null); if (L !== l) return; l.code = c; l.solo = !c; invited = new Set(); lobby(); }
   const lobby = () => { if (L && L.ctl.phase === 'lobby') A.show('lobby'); };
   const closed = () => { L = null; };
 
@@ -106,7 +108,7 @@ window.Amigos = { create(A) {
     }
     if (st === 'lobby') {
       if (!L) return true; const c = L.ctl, free = L.seats.filter(s => s.k === 0).length, people = L.seats.filter(s => s.k === 1 || s.k === 2).length, duo = L.game === 'truco' && c.n === 4;
-      const row = p => { const s = L.seats[p], me = p === L.me; return el('div', { cls: 'pessoa' + (s.k ? '' : ' vaga') }, [el('b', { text: s.k ? s.m + (me ? ' (você)' : '') : L.host ? 'Lugar livre (robô)' : 'Lugar livre' }), s.k === 1 && !me ? el('small', { text: 'criou a mesa' }) : null, L.host && s.k === 2 ? el('button', { cls: 'mini-bt', text: 'Tirar', 'aria-label': `Tirar ${s.m} da mesa`, on: () => c.remove(p) }) : null]); };
+      const row = p => { const s = L.seats[p], me = p === L.me; return el('div', { cls: 'pessoa' + (s.k ? '' : ' vaga') }, [el('b', { text: s.k ? s.m + (me ? ' (você)' : '') : L.host ? 'Lugar livre (robô)' : 'Lugar livre' }), s.k === 1 && !me ? el('small', { text: 'criou a mesa' }) : null, L.host && s.k === 2 ? el('button', { cls: 'mini-bt', text: 'Tirar', 'aria-label': `Tirar ${s.m} da mesa`, on: () => kick(p) }) : null]); };
       if (duo) { const mine = L.me % 2; add(el('div', { cls: 'duplas' }, [0, 1].map(k => { const t = k ? 1 - mine : mine; return el('div', {}, [el('div', { cls: 'lbl', text: k ? 'Eles' : 'Nós' }), row(k ? t : L.me), row(k ? t + 2 : (L.me + 2) % 4)]); }))); if (L.host && people > 1) add(lnk('Trocar as duplas', () => { const o = [1, 3]; L.turn = ((L.turn || 0) + 1) % 2; c.swap(2, o[L.turn]); })); }
       else add(el('div', { cls: 'gente' }, L.seats.map((_, p) => row(p))));
       if (!L.host) { add(wait('Esperando quem criou a mesa começar…')); return true; }
@@ -122,7 +124,7 @@ window.Amigos = { create(A) {
     if (st === 'code') {
       if (!L) return true; const hum = L.seats.map((s, p) => (s.k === 3 ? -1 : p)).filter(p => p >= 0), left = hum.filter(p => !L.oks.includes(p)), mine = L.oks.includes(L.me);
       add(step(L.all ? 'Todos aqui são seus amigos' : 'Os emojis são iguais em todos os celulares?'), el('div', { cls: 'sas', 'aria-label': 'emojis de confirmação' }, L.emojis.map(x => el('span', { text: x }))));
-      if (mine || L.all) add(wait(left.length ? `Esperando ${left.filter(p => p !== L.me).map(p => L.seats[p].m).join(', ') || 'a mesa'}…` : 'Começando…'));
+      if (mine || L.all) add(wait(left.length ? `Esperando ${left.filter(p => p !== L.me).map(p => L.seats[p].m).join(', ') || 'a mesa'}…` : 'Começando…'), L.host && mine && el('div', { cls: 'gente' }, left.filter(p => p !== L.me).map(p => el('div', { cls: 'pessoa' }, [el('b', { text: L.seats[p].m }), el('button', { cls: 'mini-bt', text: 'Tirar', 'aria-label': `Tirar ${L.seats[p].m} da mesa`, on: () => kick(p) })]))));
       else add(el('p', { text: 'Confiram juntos, de perto ou no grupo. Se alguém vir emojis diferentes, tem outro aparelho no meio da conexão.' }), el('div', { cls: 'row' }, [btn('São diferentes', () => L.m.leave()), btn('São iguais', () => { L.ctl.confirm(); L.oks = [...L.oks, L.me]; A.show('code'); }, 'main')]));
       return true;
     }

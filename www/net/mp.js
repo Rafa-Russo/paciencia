@@ -130,7 +130,7 @@
       if (this.room) this.room.pause(!open); if (this.near) this.near.door(open);
       if (type === 'match') { if (this.room) { this.room.stop(); this.room = null; } for (const f of this.cleanup.splice(0)) { try { f(); } catch (e) { /* já parado */ } } }
     }
-    _tableOpen() { return this.phase === 'table' && this.ctl.phase === 'lobby' && !this.session.isFull(); }
+    _tableOpen() { return this.phase === 'table' && this.ctl.phase === 'lobby' && this.ctl.seats.some(s => s.k === 0) && !this.session.isFull(); }
     _hostTable(n) {
       const G = GAMES[this.game.id]; if (!G.table || !G.Table.sizes.includes(n)) throw new NetError('protocol', 'mesa inválida');
       this.game = Object.assign({}, G.GAME, { players: { min: 2, max: n } }); this._newSession('host'); return this._tableNew({ host: true, n });
@@ -138,21 +138,29 @@
     /** Cria a mesa e abre a sala do link de grupo. Devolve o código do link, ou null se a caixa está fora do ar (aí é um convite por pessoa). */
     async createTable(n) {
       this._need('idle'); this.mode = 'rtc'; this._hostTable(n);
+      return this._openRoom();
+    }
+    /** Abre a sala. Chamar de novo troca o link: quem foi tirado não volta pelo antigo. */
+    async _openRoom() {
+      if (this.room) { this.room.stop(); this.room = null; }
       if (!this.box.enabled) return null;
-      const psk = C.randomBytes(32), id = C.randomBytes(16); let room;
+      const psk = C.randomBytes(32), id = C.randomBytes(16), kp = await SEC.newKeyPair(), hR = await SEC.sha256(kp.pub); let room;
       try { room = await this.box.openRoom(psk, id); } catch (e) { return null; }
       if (this.phase === 'closed') { room.stop(); return null; }
-      this.room = room; room.watch((text, reply) => { this._admit(text, reply).catch(() => {}); }, () => { this.room = null; this._emit({ type: 'room-lost' }); });
-      return BOX.groupCode(id, psk);
+      this.room = room; room.watch((text, reply) => { this._admit(text, reply, kp).catch(() => {}); }, () => { this.room = null; this._emit({ type: 'room-lost' }); });
+      return BOX.groupCode(id, psk, hR);
     }
-    async _admit(text, reply) {
-      if (!this._tableOpen()) return;
+    async _admit(text, reply, kp) {
+      if (!this._tableOpen() || (this.admitting || 0) >= 6) return;
+      this.admitting = (this.admitting || 0) + 1; try { await this._admit1(text, reply, kp); } finally { this.admitting--; }
+    }
+    async _admit1(text, reply, kp) {
       const o = await this.rtc.decodeCode(text, 'offer'), x = await this.rtc.makeAnswer(o.sdp), drop = () => { try { x.pc.close(); } catch (e) { /* nada */ } };
       const wait = { cancel: null }; let linked = false; this.cleanup.push(() => { if (wait.cancel) wait.cancel(); if (!linked) drop(); });
       try {
         if (!this._tableOpen() || !await reply(await this.rtc.encodeCode({ kind: 'answer', id: o.id, sdp: x.sdp }))) throw new NetError('closed');
         await this.rtc.opened(x.pc, x.dc, undefined, wait); if (!this._tableOpen()) throw new NetError('full');
-        linked = !!this.session.attach(this.rtc.link(x.pc, x.dc), { psk: o.psk, context: o.id }); if (!linked) throw new NetError('full');
+        linked = !!this.session.attach(this.rtc.link(x.pc, x.dc), { psk: o.psk, keyPair: kp, context: o.id }); if (!linked) throw new NetError('full');
       } catch (e) { drop(); throw e; }
     }
     /** Entra pela sala do link de grupo. */
@@ -166,7 +174,7 @@
         const code = await this.rtc.encodeCode({ kind: 'offer', id, psk, hR: await SEC.sha256(id), sdp: x.sdp }), a = await this.rtc.decodeCode(await this.box.askRoom(g.psk, g.id, code, tok), 'answer');
         if (this.phase === 'closed') return; if (!C.equalBytes(a.id, id)) throw new NetError('protocol', 'resposta de outro pedido');
         await this.rtc.applyAnswer(x.pc, a.sdp); await this.rtc.opened(x.pc, x.dc, undefined, wait); if (this.phase === 'closed') return;
-        linked = true; s.attach(this.rtc.link(x.pc, x.dc), { psk, context: id });
+        linked = true; s.attach(this.rtc.link(x.pc, x.dc), { psk, expectR: g.hR, context: id });      // só quem criou o link tem essa chave: ninguém reabre a sala no lugar dele
       } catch (e) { if (this.phase !== 'closed') { this._close(e.code || 'transport'); throw e; } }
     }
     /** Mesa sem a caixa: convite para uma pessoa. Pode ter vários abertos ao mesmo tempo. */
@@ -184,7 +192,7 @@
       inv.linked = !!this.session.attach(this.rtc.link(inv.x.pc, inv.x.dc), { psk: inv.psk, keyPair: inv.kp, context: C.concat(inv.id, await SEC.sha256(inv.kp.pub)) });
     }
     async hostTableNearby(n) {
-      this._need('idle'); this.mode = 'nearby'; this._hostTable(n); const s = this.session;
+      this._need('idle'); this.mode = 'nearby'; this._hostTable(n); const s = this.session; this.lobbyT = this.setT(() => { if (this.phase === 'table' && this.ctl.phase === 'lobby') this._close('timeout'); }, 2 * LOBBY_MS);
       try {
         const h = await this.nearby.host({ name: this.name, maxPeers: n - 1, group: true, onLink: link => { if (this._tableOpen()) s.attach(link, {}); else link.close(); }, onStopped: () => { if (this.ctl && this.ctl.phase === 'lobby') this._close('closed'); } });
         if (this.phase === 'closed') { h.stop(); return; } this.near = h; this.stopTransport = () => h.stop();
@@ -205,7 +213,11 @@
       const s = this.session;
       try {
         const h = await this.nearby.host({ name: this.name, maxPeers: this.game.players.max - 1,
-          onLink: link => { s.attach(link, {}); /* sala cheia: attach recusa e fecha */ },
+          onLink: link => {
+            if (s.attach(link, {}) || s.closed || s.isFull()) return;
+            // recusada na pausa por tentativas demais: o plugin parou de anunciar achando que lotou, então a sala volta quando a pausa acabar
+            this.setT(() => { if (this.phase === 'hosting' && !s.isFull()) this._reopenHost(); }, Math.max(0, s.cooldownUntil - s.t.now()) + 200);
+          },
           onStopped: () => { if (this.phase !== 'playing') this._close('closed'); } });
         if (this.phase === 'closed') { h.stop(); return; }
         this.stopTransport = () => h.stop();
@@ -217,7 +229,7 @@
       if (this.phase === 'closed' || this.reopening) return;
       this.reopening = true; this._phase('starting');
       const old = this.stopTransport; this.stopTransport = null;
-      Promise.resolve(old && old()).catch(() => {}).then(() => this._advertise()).catch(() => {}).finally(() => { this.reopening = false; });
+      this._lobbyTimer(); Promise.resolve(old && old()).catch(() => {}).then(() => (this.phase === 'closed' ? null : this._advertise())).catch(() => {}).finally(() => { this.reopening = false; });
     }
     /** group: procura mesas (truco e poker) em vez de salas de dois. */
     async discoverNearby(group) {
@@ -340,7 +352,7 @@
 
     _close(code, detail) {
       if (this.phase === 'closed') return;
-      this.phase = 'closed';
+      const live = !!this.ctl; this.phase = 'closed';
       if (this.ctl) this.ctl.stop();
       if (this.tickT) { (this.timers.clearInterval || (id => clearInterval(id)))(this.tickT); this.tickT = null; }
       if (this.room) { this.room.stop(); this.room = null; }
@@ -350,7 +362,7 @@
       this.invite = null;
       if (this.session && !this.session.closed) this.session.close(code);
       for (const f of this.cleanup.splice(0)) { try { f(); } catch (e) { /* já parado */ } }
-      if (this.stopTransport) { const f = this.stopTransport; this.stopTransport = null; Promise.resolve().then(f).catch(() => {}); }
+      if (this.stopTransport) { const f = this.stopTransport; this.stopTransport = null; this.setT(() => { Promise.resolve().then(f).catch(() => {}); }, live ? 400 : 0); }      // a despedida ("bye") sai antes de o transporte cair
       this._emit({ type: 'closed', code: code || 'closed', detail });
     }
   }

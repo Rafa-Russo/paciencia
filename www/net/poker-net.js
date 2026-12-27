@@ -18,6 +18,7 @@
       return out;
     }
     newMatch(r) { this.g = P.create(this.n, { button: r }); this.grace = 0; }
+    mineAt(p, j) { return j === 5 + p * 2 || j === 6 + p * 2; }
     waitingDeal() { return this.g.phase === 'deal'; }
     between() { return this.g.phase === 'done'; }
     over() { return this.g.phase === 'over'; }
@@ -69,7 +70,7 @@
   }
   PokerTable.sizes = [2, 3, 4, 5, 6];
   PokerTable.moves = { mv: { p: V.int(0, 5), k: V.oneOf('fold', 'check', 'call', 'raise'), v: V.int(0, 6 * P.START) } };
-  PokerTable.GAME = Object.freeze({ id: 'poker', players: Object.freeze({ min: 2, max: 6 }), schemas: TB.SCHEMAS, limits: TB.LIMITS });
+  PokerTable.GAME = Object.freeze({ id: 'poker', players: Object.freeze({ min: 2, max: 6 }), schemas: TB.SCHEMAS, limits: TB.LIMITS, extra: 4 });
 
   root.PacPokerNet = Object.freeze({ GAME: PokerTable.GAME, Table: PokerTable, table: true });
   if (typeof module !== 'undefined') module.exports = root.PacPokerNet;

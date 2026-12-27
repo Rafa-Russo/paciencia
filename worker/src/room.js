@@ -7,7 +7,7 @@
    GET    /v1/room/<id>/ask/<lugar>   link: resposta, ou 204 enquanto não há
    PUT    /v1/room/<id>/reply/<lugar> dono: responde */
 import { DurableObject } from 'cloudflare:workers';
-const TTL = 10 * 60 * 1000, ASK_TTL = 90 * 1000, MAX_ASKS = 5, MAX_TOTAL = 60;
+const TTL = 10 * 60 * 1000, ASK_TTL = 90 * 1000, MAX_ASKS = 8;
 
 export class Room extends DurableObject {
   async load() {
@@ -18,14 +18,15 @@ export class Room extends DurableObject {
   save(m) { return this.ctx.storage.put('m', m); }
   async create(r, w) {
     let m = await this.load(); if (m && (m.r !== r || m.w !== w)) return 409;
-    if (!m) { await this.ctx.storage.deleteAll(); m = { r, w, asks: {}, total: 0 }; }
+    if (!m) { await this.ctx.storage.deleteAll(); m = { r, w, asks: {} }; }
     m.until = Date.now() + TTL; await this.save(m); await this.ctx.storage.setAlarm(m.until); return 201;
   }
   async ask(w, slot, data) {
     const m = await this.load(); if (!m || m.w !== w) return 404;
     if (m.asks[slot]) return 409;
-    if (Object.keys(m.asks).length >= MAX_ASKS || m.total >= MAX_TOTAL) return 429;
-    m.asks[slot] = Date.now() + ASK_TTL; m.total++; await this.ctx.storage.put('a' + slot, data); await this.save(m); return 201;
+    // cheia: sai o mais antigo. Assim uma enxurrada de pedidos falsos não fecha a sala para os outros
+    const old = Object.keys(m.asks).sort((a, b) => m.asks[a] - m.asks[b]); while (old.length >= MAX_ASKS) { const s = old.shift(); delete m.asks[s]; await this.ctx.storage.delete(['a' + s, 'r' + s]); }
+    m.asks[slot] = Date.now() + ASK_TTL; await this.ctx.storage.put('a' + slot, data); await this.save(m); return 201;
   }
   async list(r) {
     const m = await this.load(); if (!m || m.r !== r) return null;

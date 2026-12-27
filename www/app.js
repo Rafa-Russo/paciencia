@@ -1944,7 +1944,7 @@ function end21Net(why) {
 function closed21Net(code) {
   const ended = TN.ctl.hand > 0 && TN.over; TN.mp = null; TN.closed = true; TN.over = true;
   if (ended) { if ($('#win').classList.contains('on')) { $('#winNew').textContent = 'Revanche indisponível'; $('#winNew').disabled = true; } else { clearTimeout(toTimer); TN.wait = false; TN.shown = true; panel21Net(); end21Net(); } toast(code === 'peer-left' || code === 'user' ? 'O outro jogador saiu.' : 'A conexão foi encerrada.', 3000); return; }
-  clearTimeout(toTimer); TN.wait = false; TN.shown = true; panel21Net(); end21Net(mpMsg(code));
+  clearTimeout(toTimer); TN.wait = false; TN.shown = true; panel21Net(); end21Net(TN.ctl.phase === 'dealer' && code !== 'idle' ? `${TN.opp} saiu antes de mostrar as cartas da banca.` : mpMsg(code));
 }
 
 /* ---------- jogos sorteados com solução garantida e faixa de dificuldade ----------

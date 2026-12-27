@@ -207,4 +207,21 @@ test('um amigo não apresenta um segundo aparelho como se fosse ele', async () =
   const k = C.randomBytes(32), s = sim({ game: 'truco', n: 4, guests: 2, autoOk: false, friends: [[{ id: 'm', key: k }], [{ id: 'v', key: k }], [{ id: 'v', key: k }]] }); s.start(); await s.go(null, 6000); assert(!s.host.verified[1] && !s.host.verified[2] && s.host.phase === 'code');
 });
 
+test('chave pública estragada: sai quem mandou, e os outros continuam na sala', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 3, autoOk: false, patch: (t, i) => { if (i !== 1) return; const f = t._promise; t._promise = async function () { await f.call(this); this.mine.k = C.randomBytes(65); this.mine.k[0] = 4; return this._digest(this.me, this.mine); }; } }); s.start(); await s.go(null, 4000); assert(s.all[1].dead && !s.all[2].dead && !s.all[3].dead && s.host.phase === 'lobby' && s.host.seats[1].k === 0, s.all.map(t => t.why).join()); s.host.start(); assert(await s.go(() => s.host.phase === 'code' && s.all[3].phase === 'code', 5000));
+});
+test('quem não manda as etiquetas sai sozinho, e a mesa volta para a sala', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 3, patch: evilSay(function (b, say) { return b.t === 'id' ? null : say(b); }) }); s.start(); assert(await s.go(() => s.all[1].dead, 40000)); await s.go(null, 500); assert(!s.all[2].dead && !s.all[3].dead && s.host.phase === 'lobby' && s.host.peers.size === 2);
+});
+test('quedas juntas não deixam lugar fantasma, e um mudo na preparação não derruba os outros', async () => {
+  for (const at of [1, 5, 20, 60]) { const s = sim({ game: 'truco', n: 4, guests: 3, autoOk: false }); s.start(); await s.go(null, at, 1); s.cut(1); s.cut(2); await s.go(null, 1500); assert(s.host.phase === 'lobby' && s.host.humans.join() === '0,3', at + ': ' + s.host.humans); s.host.start(); assert(await s.go(() => s.host.phase === 'code' && s.all[3].phase === 'code', 5000)); }
+  const s = sim({ game: 'truco', n: 4, guests: 3, lag: 60, autoOk: false, tapUp: (i, m) => (i === 1 && m.t === 'tc' ? [] : [m]) }); s.start(); await s.go(null, 20000); assert(s.all[1].dead && !s.all[2].dead && !s.all[3].dead, s.all.map(t => t.why).join());
+});
+test('queixa de quem já desistiu: a mão é cancelada, porque as cartas foram abertas', async () => {
+  const s = sim({ game: 'poker', n: 4, guests: 3, seed: 3 }); s.start(); assert(await s.go(() => s.host.g && s.host.g.phase === 'bet', 60000)); bots(s, [0, 2, 3]); assert(await s.go(() => s.host.g.phase !== 'bet' || (s.host.g.turn === 1 && s.all[1].handsKnown(1)), 60000)); s.all[1].move({ do: 'fold' }); await s.go(() => s.host.g.folded[1], 3000); await s.go(null, 600); const d = s.host.cur, g = s.host.g; if (g.result) return; s.all[1].send({ t: 'dx', d: d.id }); assert(await s.go(() => gone(s, 0), 20000)); assert(gone(s, 0) === 'P1:cheat' && (g.result || s.host.cur !== d), 'a mão seguiu com as cartas abertas'); assert(s.same());
+});
+test('segurar a chave de alguém: o tempo corre contra quem segura', async () => {
+  for (const game of ['truco', 'poker']) { const s = sim({ game, n: 3 + (game === 'truco'), guests: 2, seed: 4, patch: evilSay(function (b, say) { if (b.t !== 'dk') return say(b); const v = C.unb64u(b.v); b.j.forEach((j, i) => s.clock.setTimeout(() => this._run(() => (this.cur && this.cur.id === b.d ? say({ ...b, j: [j], v: C.b64u(v.slice(i * 32, i * 32 + 32)) }) : null)), 13000 * (i + 1))); return null; }) }); s.start(); bots(s, [0, 1, 2]); assert(await s.go(() => gone(s, 0), 120000)); assert(gone(s, 0) === 'P1:stall' && !s.all[2].dead, game + ' ' + gone(s, 0)); assert(!seen(s, 2, 'auto').length, 'a vítima perdeu a vez'); }
+});
+
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));

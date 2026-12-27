@@ -26,7 +26,7 @@
   const { NetError, V, concat, utf8, equalBytes, randomBytes, b64u } = C;
 
   const HANDS = 10, START = 1000;
-  const BET_MS = 15000, ACT_MS = 15000, GRACE_MS = 6000, STEP_MS = 12000, RESULT_MS = 4500, IDLE_HANDS = 2;
+  const BET_MS = 15000, ACT_MS = 15000, GRACE_MS = 12000, STEP_MS = 12000, RESULT_MS = 4500, IDLE_HANDS = 2;
   const LEN = [48, 48, 16];               // elos por fila: mais cartas do que qualquer mão consegue usar
   const DEALER = 2, MAXR = 100000, MAXB = 1e9;
   const CODES = ['hit', 'double', 'split'];
@@ -216,6 +216,7 @@
         if (m.r === this.round + 1 && (this.phase === 'done' || this.phase === 'commit') && !this.next) { this.next = m; return; }
         throw new NetError('protocol', 'compromisso fora de hora');
       }
+      if (m.t === 'bx' && m.r === this.round - 1) return this._kill('away');          // o aviso de parado pode chegar com a mão seguinte já aberta
       if (m.r !== this.round) throw new NetError('protocol', 'mensagem de outra mão');
       switch (m.t) {
         case 'bb':

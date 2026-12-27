@@ -13,7 +13,7 @@
   const POLL_MS = 2000;            // nos primeiros FAST_MS; depois, POLL_SLOW_MS
   const POLL_SLOW_MS = 4000;
   const FAST_MS = 2 * 60 * 1000;
-  const MAX_ANSWER = 5000;
+  const MAX_ANSWER = 5000, MAX_BODY = 600 * 1024;
 
   async function keys(psk, id) {
     const S = root.crypto.subtle;
@@ -23,24 +23,25 @@
     return { box: b64u(box), write: b64u(write), aes: await S.importKey('raw', enc, 'AES-GCM', false, ['encrypt', 'decrypt']) };
   }
   const hash = async s => b64u(new Uint8Array(await root.crypto.subtle.digest('SHA-256', utf8(s))));
-  async function seal(k, code) {
+  /** `at` amarra a mensagem ao lugar e ao sentido: quem opera o servidor não a reaproveita em outro. */
+  async function seal(k, code, at) {
     const iv = C.randomBytes(12);
-    return concat(iv, new Uint8Array(await root.crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8(k.box) }, k.aes, utf8(code))));
+    return concat(iv, new Uint8Array(await root.crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData: utf8(k.box + (at || '')) }, k.aes, utf8(code))));
   }
-  async function unseal(k, b) {
+  async function unseal(k, b, at) {
     if (b.length < 29 || b.length > MAX_ANSWER) throw new NetError('protocol', 'resposta da caixa com tamanho inválido');
-    try { return C.fromUtf8(new Uint8Array(await root.crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: utf8(k.box) }, k.aes, b.slice(12)))); }
+    try { return C.fromUtf8(new Uint8Array(await root.crypto.subtle.decrypt({ name: 'AES-GCM', iv: b.slice(0, 12), additionalData: utf8(k.box + (at || '')) }, k.aes, b.slice(12)))); }
     catch (e) { throw new NetError('crypto', 'resposta da caixa não abre'); }
   }
 
-  /* Link de grupo: "PAC2." + base64url( 02 | id(16) | psk(32) | hora(4) ). Não leva endereço de rede de ninguém. */
+  /* Link de grupo: "PAC2." + base64url( 02 | id(16) | psk(32) | SHA256(chave de quem criou)(32) | hora(4) ). Não leva endereço de rede de ninguém. */
   const ROOM_MS = 2500, GROUP_AGE_S = 60 * 60;
-  function groupCode(id, psk) { const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, Math.floor(Date.now() / 1000)); return 'PAC2.' + b64u(concat(new Uint8Array([2]), id, psk, t)); }
+  function groupCode(id, psk, hR) { const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, Math.floor(Date.now() / 1000)); return 'PAC2.' + b64u(concat(new Uint8Array([2]), id, psk, hR, t)); }
   function readGroup(text) {
     const all = (typeof text === 'string' && text.length < 9000 && text.match(/PAC2\.[A-Za-z0-9_-]+/g)) || []; if (all.length !== 1) throw new NetError('protocol', 'nenhum convite de mesa no texto');
-    const b = C.unb64u(all[0].slice(5), 53); if (b.length !== 53 || b[0] !== 2) throw new NetError('version', 'convite de outra versão');
-    const age = Date.now() / 1000 - new DataView(b.buffer, 49, 4).getUint32(0); if (age > GROUP_AGE_S || age < -600) throw new NetError('expired', 'convite vencido');
-    return { id: b.slice(1, 17), psk: b.slice(17, 49) };
+    const b = C.unb64u(all[0].slice(5), 85); if (b.length !== 85 || b[0] !== 2) throw new NetError('version', 'convite de outra versão');
+    const age = Date.now() / 1000 - new DataView(b.buffer, 81, 4).getUint32(0); if (age > GROUP_AGE_S || age < -600) throw new NetError('expired', 'convite vencido');
+    return { id: b.slice(1, 17), psk: b.slice(17, 49), hR: b.slice(49, 81) };
   }
 
   /** o.url: endereço do Worker ('' desliga); o.fetch e o.timers: injetáveis nos testes. */
@@ -48,11 +49,16 @@
     const url = o.url || '', doFetch = o.fetch || ((...a) => root.fetch(...a)), T = o.timers || {};
     const setT = T.setTimeout || ((f, ms) => setTimeout(f, ms)), clearT = T.clearTimeout || (t => clearTimeout(t)), now = T.now || (() => Date.now());
     const call = (method, path, bearer, body) => ask(method, 'box/' + path, bearer, body);
+    /** Lê até MAX_BODY: resposta gigante (ou comprimida para virar gigante) é cortada no caminho. */
+    async function limited(r) {
+      const rd = r.body.getReader(), parts = []; let n = 0;
+      for (;;) { const { done, value } = await rd.read(); if (done) return concat(...parts); n += value.length; if (n > MAX_BODY) { rd.cancel().catch(() => {}); throw new Error('grande demais'); } parts.push(value); }
+    }
     async function ask(method, path, bearer, body) {
       const ac = new AbortController(), t = setTimeout(() => ac.abort(), REQ_MS);
       try {
         const r = await doFetch(url + '/v1/' + path, { method, body, signal: ac.signal, headers: bearer ? { Authorization: 'Bearer ' + bearer } : {}, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
-        const data = r.status === 200 ? new Uint8Array(await r.arrayBuffer()) : null;
+        const data = r.status === 200 ? await limited(r) : null;
         return { status: r.status, data };
       } catch (e) { throw new NetError('transport', 'caixa fora do ar'); }
       finally { clearTimeout(t); }
@@ -75,8 +81,8 @@
             let l = []; try { l = JSON.parse(C.fromUtf8(g.data)); } catch (e) { /* resposta estranha: ignora */ }
             for (const x of Array.isArray(l) ? l.slice(0, 8) : []) {
               if (!x || typeof x.s !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(x.s) || typeof x.d !== 'string' || seen.has(x.s)) continue; seen.add(x.s);
-              let text; try { text = await unseal(k, C.unb64u(x.d, MAX_ANSWER)); } catch (e) { continue; }                                     // pedido de quem não tem o link
-              on(text, async code => (await ask('PUT', `room/${k.box}/reply/${x.s}`, own, await seal(k, code))).status === 201);
+              let text; try { text = await unseal(k, C.unb64u(x.d, MAX_ANSWER), ' ask ' + x.s); } catch (e) { continue; }                                     // pedido de quem não tem o link
+              on(text, async code => (await ask('PUT', `room/${k.box}/reply/${x.s}`, own, await seal(k, code, ' reply ' + x.s))).status === 201);
             }
           }
           next();
@@ -91,12 +97,14 @@
       },
       /** Convidado: deixa o pedido na sala e espera a resposta. token.cancel desiste. */
       async askRoom(psk, id, code, token) {
-        const k = await keys(psk, id), slot = b64u(C.randomBytes(16)), path = `room/${k.box}/ask/${slot}`, r = await ask('PUT', path, k.write, await seal(k, code));
-        if (r.status === 429) throw new NetError('full', 'sala cheia'); if (r.status === 404) throw new NetError('expired', 'a mesa fechou'); if (r.status !== 201) throw new NetError('transport', 'pedido recusado: ' + r.status);
-        const end = now() + 60000; let off = false; if (token) token.cancel = () => { off = true; };
-        while (!off && now() < end) {
-          await new Promise(ok => setT(ok, 1500)); let g; try { g = await ask('GET', path, k.write); } catch (e) { continue; }
-          if (g.status === 200) return unseal(k, g.data); if (g.status === 404) throw new NetError('expired', 'a mesa fechou');
+        const k = await keys(psk, id), end = now() + 60000; let off = false; if (token) token.cancel = () => { off = true; };
+        for (let turn = 0; turn < 4 && !off; turn++) {                                    // pedido empurrado para fora por uma enxurrada: tenta de novo
+          const slot = b64u(C.randomBytes(16)), path = `room/${k.box}/ask/${slot}`, r = await ask('PUT', path, k.write, await seal(k, code, ' ask ' + slot));
+          if (r.status === 404) throw new NetError('expired', 'a mesa fechou'); if (r.status !== 201) throw new NetError('transport', 'pedido recusado: ' + r.status);
+          while (!off && now() < end) {
+            await new Promise(ok => setT(ok, 1500)); let g; try { g = await ask('GET', path, k.write); } catch (e) { continue; }
+            if (g.status === 200) return unseal(k, g.data, ' reply ' + slot); if (g.status === 404) break;
+          }
         }
         throw new NetError(off ? 'closed' : 'timeout', 'sem resposta da mesa');
       },

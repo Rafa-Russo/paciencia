@@ -40,7 +40,7 @@
     s = s.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/g, '');
     // marcas combinantes (Zalgo; acentos já vêm compostos pelo NFC) e caracteres que desenham "nada"
     s = s.replace(/[\p{M}\p{Cf}\u115f\u1160\u3164\uffa0\u2800]/gu, '').trim();
-    s = [...s].slice(0, 20).join('');
+    s = [...s].slice(0, 20).join('').trim();
     return s || 'Jogador';
   }
 
@@ -91,7 +91,8 @@
     }
     /** Pares vivos (qualquer estado menos closed). É isso que ocupa vaga. */
     live() { return [...this.peers.values()].filter(p => p.state !== 'closed'); }
-    isFull() { return this.live().length >= this.capacity; }
+    /** Mesa (extra): só quem já entrou ocupa lugar; quem ainda está pareando tem um teto à parte e não esconde a vaga. */
+    isFull() { const l = this.live(), x = this.game.extra || 0; return l.length >= this.capacity + x || (x > 0 && l.filter(p => p.state === 'ready').length >= this.capacity); }
 
     /**
      * Liga um transporte recém-aberto. Recusa (fecha o link e devolve null) se a sala está cheia ou encerrada.
@@ -274,7 +275,7 @@
       this.state = 'closed';
       link.onmessage = null; link.onclose = null;
       const down = () => { this.linkDown = true; try { link.close(); } catch (e) { /* já caiu */ } };
-      if (ch && (code === 'user' || code === 'closed') && was !== 'handshake') {
+      if (ch && (code === 'user' || code === 'closed' || code === 'idle') && was !== 'handshake') {
         // o bye entra na fila de cifra depois do que já estava sendo mandado, então sai por último
         ch.seal({ t: 'bye' })
           .then(f => this._raw(f), () => {})

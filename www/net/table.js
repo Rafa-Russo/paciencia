@@ -34,7 +34,7 @@
     next: 3200,            // resultado da mão na tela
   });
   /** Limites da conexão: o baralho vai em muitas mensagens, e quem cai tem 25 s para voltar. */
-  const LIMITS = Object.freeze({ rate: 80, burst: 200, deadMs: 25000, seatRate: 8, seatBurst: 30 });
+  const LIMITS = Object.freeze({ rate: 80, burst: 200, deadMs: 25000, seatRate: 8, seatBurst: 30, confirmMs: 8000 });
   const CHUNK = 18,                    // pontos, chaves ou sementes por mensagem: com a assinatura, cabe em 1 KB
     MAXN = 6, TAGS = 60, SAYS = 8;
   const sha = async b => new Uint8Array(await root.crypto.subtle.digest('SHA-256', b));
@@ -84,7 +84,7 @@
       this.q = C.serial(); this.dead = false; this.phase = 'lobby'; this.up = o.up || null; this.peers = new Map(); this.timers = new Set();
       this.n = this.host ? o.n : 0; this.me = 0; this.since = this.t.now(); this.friends = (o.friends && o.friends.keys) || [];
       this.seats = this.host ? Array.from({ length: this.n }, (_, p) => (p ? { k: KINDS.open, m: '' } : { k: KINDS.host, m: o.name })) : [];
-      this.verified = []; this._reset();
+      this.verified = []; this.starts = 0; this._reset();
     }
     _reset() {
       this.log = []; this.cnt = Array(MAXN).fill(0); this.mySent = 0; this.waiting = []; this.sent = new Set(); this.oks = new Set(); this.ids = new Map();
@@ -124,21 +124,23 @@
     }
     /** Alguém saiu antes de a partida começar: todos voltam para a sala. */
     _back(p) {
-      this._run(() => { if (this.phase !== 'setup' && this.phase !== 'code') return; this._reset(); this.phase = 'lobby'; for (const s of this.seats) if (s.k === KINDS.bot) { s.k = KINDS.open; s.m = ''; } if (p > 0) this.seats[p] = { k: KINDS.open, m: '' }; this._tell(); });
+      this._run(() => { if (this.phase === 'lobby') { this._free(p); this._tell(); return; } if (this.phase !== 'setup' && this.phase !== 'code') return; this._reset(); this.phase = 'lobby'; for (const s of this.seats) if (s.k === KINDS.bot) { s.k = KINDS.open; s.m = ''; } this._free(p); this._tell(); });
     }
+    /** Lugar de gente sem conexão fica livre. p: também este. */
+    _free(p) { const on = new Set([...this.peers.values()].map(x => x.seat)); this.seats.forEach((s, q) => { if (q > 0 && s.k === KINDS.human && (q === p || !on.has(q))) this.seats[q] = { k: KINDS.open, m: '' }; }); }
     /** Centro: troca dois lugares (o 0 é sempre dele). É assim que se escolhem as duplas. */
     swap(a, b) {
       if (!this.host || this.phase !== 'lobby' || a === b || [a, b].some(p => !(Number.isInteger(p) && p > 0 && p < this.n))) return false;
       [this.seats[a], this.seats[b]] = [this.seats[b], this.seats[a]]; for (const p of this.peers.values()) p.seat = p.seat === a ? b : p.seat === b ? a : p.seat; this._tell(); return true;
     }
     remove(p) {
-      if (!this.host || !(p > 0)) return false; const e = [...this.peers].find(([, x]) => x.seat === p); if (!e) return false;
+      if (!this.host || !(p > 0)) return false; const e = [...this.peers].find(([, x]) => x.seat === p); if (!e) { if (this.phase === 'lobby') { this._free(-1); this._tell(); } return false; }
       if (this.phase === 'play') { this._drop(p, 'kick'); return true; }
       e[1].api.close('user'); this.left(e[0]); return true;
     }
     /** Centro: fecha a sala. Lugares vazios viram robôs com estes nomes. */
     start(botNames) {
-      if (!this.host || this.phase !== 'lobby' || this.dead || this.peers.size < 1) return false;
+      if (!this.host || this.phase !== 'lobby' || this.dead || this.peers.size < 1) return false; this._free(-1);
       const free = (botNames || []).filter(x => !this.names().includes(x)); this.seats.forEach(s => { if (s.k === KINDS.open) { s.k = KINDS.bot; s.m = free.shift() || 'Robô'; } });
       this._reset(); this.phase = 'setup'; this.since = this.t.now(); this.tid = randomBytes(16); this.commits = Array(this.n).fill(null);
       this._run(async () => {
@@ -169,7 +171,7 @@
         } else if (m.t === 'tv') {
           if (!this.humans.every(q => this.commits[q]) || this.rows[p]) throw new NetError('protocol', 'chaves fora de hora');
           if (!equalBytes(await this._digest(p, m), this.commits[p])) throw new NetError('cheat', 'chaves não batem com a promessa');
-          this.rows[p] = m;
+          await this._import(m); this.rows[p] = m;                                        // chave estragada: a culpa é de quem mandou, antes de repassar
           if (this.humans.every(q => q === 0 || this.rows[q])) {                          // o centro mostra as suas por último, junto com as dos outros
             this.rows[0] = this.mine;
             for (const x of this.peers.values()) for (const q of this.humans) if (q !== x.seat) this._raw(x.api, { t: 'tw', p: q, k: b64u(this.rows[q].k), d: b64u(this.rows[q].d), r: b64u(this.rows[q].r) });
@@ -184,7 +186,7 @@
         this._reset(); this.phase = 'lobby'; this.n = m.n; this.me = m.me; this.seats = m.s; this._lobby(); return;
       }
       if (m.t === 'tg') {
-        if (this.phase !== 'lobby' || m.s.length !== this.n || !this.constructor.sizes.includes(this.n) || m.me < 1 || m.me >= this.n || m.s[0].k !== KINDS.host || m.s[m.me].k !== KINDS.human || m.s.filter(s => s.k === KINDS.host).length !== 1 || !this._myName(m.s[m.me].m)) throw new NetError('protocol', 'começo inválido');
+        if (this.phase !== 'lobby' || m.s.length !== this.n || ++this.starts > 40 || !this.constructor.sizes.includes(this.n) || m.me < 1 || m.me >= this.n || m.s[0].k !== KINDS.host || m.s[m.me].k !== KINDS.human || m.s.filter(s => s.k === KINDS.host).length !== 1 || !this._myName(m.s[m.me].m)) throw new NetError('protocol', 'começo inválido');
         this._reset(); this.phase = 'setup'; this.since = this.t.now(); this.tid = m.id; this.me = m.me; this.seats = m.s;
         const c = await this._promise(); this.promise = c; this._raw(this.up, { t: 'tc', id: b64u(this.tid), c: b64u(c) }); this._emit('setup'); return;
       }
@@ -202,13 +204,16 @@
     }
     /** Quem criou a mesa não pode me apresentar aos outros com outro nome: só acrescentar um número, se havia repetido. */
     _myName(m) { const n = this.o.name; return m === n || new RegExp(' \\d$').test(m) && m.slice(0, -2) === [...n].slice(0, 17).join(''); }
+    async _import(v) {
+      try { await S().importKey('raw', v.d, { name: 'ECDH', namedCurve: 'P-256' }, false, []); return await S().importKey('raw', v.k, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']); }
+      catch (e) { throw new NetError('cheat', 'chave pública inválida'); }
+    }
     async _code() {
       const parts = [utf8(`pac-mesa/1 mesa ${this.game.id} ${this.n} `), this.tid];
       for (let p = 0; p < this.n; p++) { const m = utf8(this.seats[p].m), r = this.rows[p]; parts.push(new Uint8Array([p, this.seats[p].k, m.length]), m); if (r) parts.push(r.k, r.d, r.r); }
       this.R = await sha(concat(...parts)); this.head = this.R.slice(0, 16); this.heads = [this.head];
       this.pub = []; for (const p of this.humans) {
-        try { this.pub[p] = await S().importKey('raw', this.rows[p].k, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']); await S().importKey('raw', this.rows[p].d, { name: 'ECDH', namedCurve: 'P-256' }, false, []); }
-        catch (e) { throw new NetError('cheat', 'chave pública inválida'); }
+        this.pub[p] = await this._import(this.rows[p]);
       }
       const v = (this.R[16] << 16) | (this.R[17] << 8) | this.R[18]; this.emojis = [18, 12, 6, 0].map(b => C.EMOJI[(v >> b) & 63]);
       this.here = this.seats.map(s => s.k !== KINDS.bot); this.phase = 'code'; this.since = this.t.now(); this.verified = this.seats.map(() => false);
@@ -280,7 +285,7 @@
     async _on(f, m, stale) {
       if (this.phase === 'code') {
         if (m.t === 'id') { if (this.ids.has(f)) throw new NetError('protocol', 'etiquetas repetidas'); this.ids.set(f, m.v); if (this.ids.size === this.humans.length) await this._recognize(); return; }
-        if (m.t === 'ok') { if (this.oks.has(f)) throw new NetError('protocol', 'confirmação repetida'); this.oks.add(f); this._emit('oks', { oks: [...this.oks] }); if (this.humans.every(p => this.oks.has(p) && this.ids.has(p))) { this.phase = 'play'; this.moved(); this._match(); } return; }
+        if (m.t === 'ok') { if (this.oks.has(f) || !this.ids.has(f)) throw new NetError('protocol', 'confirmação repetida ou antes das etiquetas'); this.oks.add(f); this._emit('oks', { oks: [...this.oks] }); if (this.humans.every(p => this.oks.has(p) && this.ids.has(p))) { this.phase = 'play'; this.moved(); this._match(); } return; }
         throw new NetError('protocol', 'jogada antes da confirmação');
       }
       const center = () => { if (f !== 0) throw new NetError('cheat', 'só quem criou a mesa pode'); };
@@ -299,7 +304,8 @@
           if (!m.j.length || new Set(m.j).size !== m.j.length || m.v.length !== m.j.length * 32) throw new NetError('protocol', 'chaves mal formadas');
           const owed = this._owedKeys(f), at = m.j.map((j, i) => i).filter(i => owed.includes(m.j[i])); if (at.length < m.j.length) this._late(stale, 'chave fora de hora');       // a mão pode ter acabado com a chave a caminho
           const ks = at.map(i => m.v.slice(i * 32, i * 32 + 32)); m.j = at.map(i => m.j[i]); for (let i = 0; i < ks.length; i++) await d.checkKey(f, m.j[i], ks[i]);
-          for (let i = 0; i < ks.length; i++) await d.addKey(f, m.j[i], ks[i]);
+          const held = this.blocked(this.me); for (let i = 0; i < ks.length; i++) await d.addKey(f, m.j[i], ks[i]);
+          if (held && !this.blocked(this.me)) this.since = this.t.now();                // só agora vi as minhas cartas: o meu tempo começa aqui
           return;
         }
         case 'dx': {
@@ -388,7 +394,7 @@
     /** Carta que eu posso ver na posição j, ou null. */
     see(j) { return this.open.has(j) ? this.open.get(j) : this.known.has(j) ? this.known.get(j) : null; }
     /** Baralho estragado: todos abrem a semente dele, e quem não seguiu o combinado sai. Se ninguém errou, sai quem reclamou. */
-    _accuse(d, by) { if (this.blame) return; this.blame = { deck: d, by }; this.moved(); this._emit('blame'); }
+    _accuse(d, by) { if (this.blame) return; d.exposed = true; this.blame = { deck: d, by }; this.moved(); this._emit('blame'); }
 
     _drop(p, why) { this._run(() => this._sayDrop(p, why)); }
     async _sayDrop(p, why) { if (this.phase === 'play' && this.here[p]) await this._say({ t: 'dr', p, w: why }); }
@@ -409,7 +415,7 @@
       if (this.n === 2) throw new NetError(why === 'cheat' ? 'cheat' : 'peer-left', 'mesa de dois terminou');
       if (this.over()) return;
       if (this.nxt && this.nxt.parties.includes(p)) this.nxt = null;
-      if (this.cur && this.cur.parties.includes(p) && !this.spare(p)) {
+      if (this.cur && this.cur.parties.includes(p) && (this.cur.exposed || !this.spare(p))) {      // sementes abertas mostram todas as cartas: essa mão não pode seguir
         if (this.waitingDeal()) this.cur = null; else if (!this.between()) { this.forfeit(p); if (this.waitingDeal()) this.cur = null; }
         this.released.clear(); this.pending = null;
       }
@@ -436,16 +442,20 @@
     /* ---------- o que cada um deve agora ---------- */
     /** Baralhos da partida de que a cadeira ainda não abriu a semente. */
     _unseeded(p) { return this.used.filter(d => d.parties.includes(p) && !d.seeds[d.parties.indexOf(p)]); }
-    /** Obrigação da cadeira p, em texto, ou ''. Muda o texto, recomeça o prazo. */
-    owing(p) {
-      if (!this.here[p] || this.phase !== 'play') return '';
-      if (this.blame) { const x = this.blame.deck.parties.indexOf(p); return x >= 0 && !this.blame.deck.seeds[x] ? 'sb' + this.blame.deck.id : ''; }
-      if (this.over()) { return this._unseeded(p).length ? 'sd' + this.round : ''; }
-      for (const d of [this.cur, this.nxt]) if (d && d.turn === p) return 'ds' + d.id + ':' + d.stage;                  // o prazo é da etapa inteira: mandar aos pedaços não ganha tempo
-      const k = this._owedKeys(p); if (k.length) return 'dk' + this.cur.id + ':' + this.lastMove;
-      if (p === 0 && this.between()) return 'nx' + this.lastMove;
-      const a = this.actors(); if (a.includes(p) || (p === 0 && a.length && a.every(q => this.isBot(q)))) return 'mv' + this.lastMove;
-      return '';
+    /** Falta chave de outra pessoa para p ver as próprias cartas? Então o tempo dele não corre: corre o de quem está devendo. */
+    blocked(p) { const d = this.cur, k = this.keeper(p); if (!d || !d.ready) return false; for (const [j, to] of this.released) if (to === k && this.mineAt(p, j) && d.parties.some(q => q !== k && !d.has(q, j))) return true; return false; }
+    /** A primeira obrigação da cadeira, em texto, ou ''. */
+    owing(p) { return this.owings(p)[0] || ''; }
+    /** Tudo que a cadeira p deve agora. Cada obrigação tem o seu prazo: cumprir uma não esconde a outra. */
+    owings(p) {
+      const o = []; if (!this.here[p] || this.phase !== 'play') return o;
+      if (this.blame) { const x = this.blame.deck.parties.indexOf(p); if (x >= 0 && !this.blame.deck.seeds[x]) o.push('sb' + this.blame.deck.id); return o; }
+      if (this.over()) { if (this._unseeded(p).length) o.push('sd' + this.round); return o; }
+      for (const d of [this.cur, this.nxt]) if (d && d.turn === p) o.push('ds' + d.id + ':' + d.stage);                  // o prazo é da etapa inteira: mandar aos pedaços não ganha tempo
+      if (this._owedKeys(p).length) o.push('dk' + this.cur.id + ':' + this.lastMove);
+      if (p === 0 && this.between()) o.push('nx' + this.lastMove);
+      const a = this.actors(); if ((a.includes(p) || (p === 0 && a.length && a.every(q => this.isBot(q)))) && !this.blocked(p)) o.push('mv' + this.lastMove);
+      return o;
     }
     /** Faz o que é automático e meu: embaralhar, mandar chaves, abrir sementes, próxima mão, robôs. */
     _pump() {
@@ -486,15 +496,22 @@
     /** Chamado a cada meio segundo. */
     tick() {
       if (this.dead) return; const now = this.t.now();
-      if (this.phase === 'setup' && now - this.since > T.setup) { if (this.host) { const all = this.humans.every(q => this.commits[q]), p = this.humans.find(q => q && (!this.commits[q] || (all && !this.rows[q]))); if (p) this.remove(p); else this._back(-1); } else this._kill('timeout'); return; }
-      if (this.phase === 'code' && now - this.since > T.code) { this._kill('timeout'); return; }
+      if (this.phase === 'setup' && now - this.since > T.setup + (this.host ? 0 : T.guest)) { if (this.host) { const all = this.humans.every(q => this.commits[q]), p = this.humans.find(q => q && (!this.commits[q] || (all && !this.rows[q]))); if (p) this.remove(p); else this._back(-1); } else this._kill('timeout'); return; }
+      if (this.phase === 'code') {
+        const t = now - this.since; if (!this.host) { if (t > T.code + T.guest) this._kill('timeout'); return; }
+        // quem falta volta a mesa para a sala, sem ele; os outros ficam
+        const p = this.humans.find(q => q && ((t > T.setup && !this.ids.has(q)) || (t > T.code && !this.oks.has(q)))); if (p) this.remove(p); else if (t > T.code) this._back(-1);
+        return;
+      }
       if (this.phase !== 'play') return;
       if (this.waiting.length && now - this.waiting[0] > T.echo) { this._kill('unstable'); return; }
-      if (!this.blame && this.actors().includes(this.me) && this.timeLeft() === 0 && !this.sending && !this.sent.has('auto' + this.lastMove)) { const k = 'auto' + this.lastMove; this.sent.add(k); this._run(async () => { if ('auto' + this.lastMove !== k) return; const m = await this.autoMove(); if (m) { this._emit('auto'); await this._say(m); } }); }
+      if (!this.blame && this.actors().includes(this.me) && !this.blocked(this.me) && this.timeLeft() === 0 && !this.sending && !this.sent.has('auto' + this.lastMove)) { const k = 'auto' + this.lastMove; this.sent.add(k); this._run(async () => { if ('auto' + this.lastMove !== k) return; const m = await this.autoMove(); if (m) { this._emit('auto'); await this._say(m); } }); }
       for (let p = 0; p < this.n; p++) {
-        const o = p === this.me ? '' : this.owing(p), d = this.duty[p]; if (!o) { this.duty[p] = null; continue; } if (!d || d.o !== o) { this.duty[p] = { o, at: now }; continue; }
-        const max = (o.startsWith('mv') ? T.act + (this.grace || 0) + T.slack : o.startsWith('nx') ? 12000 : T.deck) + (this.host ? 0 : T.guest);
-        if (now - d.at > max) { if (this.host) { this.duty[p] = null; this._drop(p, 'stall'); } else this._kill('stall'); return; }
+        const due = p === this.me ? [] : this.owings(p), was = this.duty[p] || {}, at = this.duty[p] = {}; for (const o of due) at[o] = o in was ? was[o] : now;
+        for (const o of due) {
+          const max = (o.startsWith('mv') ? T.act + (this.grace || 0) + T.slack : o.startsWith('nx') ? 12000 : T.deck) + (this.host ? 0 : T.guest);
+          if (now - at[o] > max) { if (this.host) { this.duty[p] = null; this._drop(p, 'stall'); } else this._kill('stall'); return; }
+        }
       }
     }
     /** Jogada da pessoa. Devolve false se não é a hora. */

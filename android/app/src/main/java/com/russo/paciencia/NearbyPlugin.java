@@ -83,7 +83,8 @@ public class NearbyPlugin extends Plugin {
     private static final int MAX_BYTES = 4096;
     private static final int MAX_NAME = 24;
     private static final int MAX_FOUND = 32;
-    private static final long PENDING_MS = 15000;      // conexão aceita que não completa nisso perde a vaga
+    private static final long PENDING_MS = 8000;       // conexão aceita que não completa nisso é derrubada
+    private static final int MAX_PENDING = 4;           // conexões começando ao mesmo tempo; não ocupam vaga
     private static final int RATE_GROUP = 200;          // idem numa mesa: o baralho vai em muitas mensagens
     private static final int RATE_PER_SEC = 60;         // payloads por segundo de um aparelho antes de derrubar
     private static final Pattern B64URL = Pattern.compile("^[A-Za-z0-9_-]{1,5462}$");
@@ -100,6 +101,8 @@ public class NearbyPlugin extends Plugin {
     private boolean group = false;
     /** a mesa aceita gente agora? */
     private boolean door = true;
+    /** app na tela? Fora dela, o nome não fica no ar */
+    private boolean front = true;
     private String myName = "Jogador";
     private boolean advertising = false;
     /** endpoint -> "pending" | "connected" */
@@ -271,7 +274,7 @@ public class NearbyPlugin extends Plugin {
             .addOnSuccessListener(v -> {
                 boolean stale;
                 synchronized (lock) { stale = gen != g; if (!stale) advertising = true; }
-                if (stale) client.stopAdvertising();      // parado enquanto começava: não fica no ar
+                if (stale && idle()) client.stopAdvertising();      // parado enquanto começava: não fica no ar
                 call.resolve();
             })
             .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) mode = Mode.NONE; } call.reject("não deu para anunciar", codeOf(e)); });
@@ -301,17 +304,23 @@ public class NearbyPlugin extends Plugin {
         final long g;
         final String name;
         synchronized (lock) {
-            if (mode != Mode.HOST || !group || !door || advertising || peers.size() >= maxPeers) return;
+            if (mode != Mode.HOST || !group || !door || !front || advertising || connected() >= maxPeers) return;
             advertising = true; g = gen; name = myName;
         }
         client.startAdvertising(name, SERVICE_ID, lifecycle, advertisingOptions())
             .addOnSuccessListener(v -> {
                 boolean stale;
                 synchronized (lock) { stale = gen != g || !advertising; }
-                if (stale) client.stopAdvertising();
+                if (stale && idle()) client.stopAdvertising();
             })
-            .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) advertising = false; } });
+            .addOnFailureListener(e -> { synchronized (lock) { if (gen != g) return; advertising = false; } main.postDelayed(this::readvertise, 3000); });
     }
+
+    /** Nada no ar é desejado agora? Um sucesso atrasado de uma sala velha não pode parar o anúncio da nova. */
+    private boolean idle() { synchronized (lock) { return mode != Mode.HOST || !advertising && (!door || connected() >= maxPeers || !front); } }
+
+    /** Conexões completas. Chamar com o lock. */
+    private int connected() { int n = 0; for (String s : peers.values()) if ("connected".equals(s)) n++; return n; }
 
     /* ---------------- convidado ---------------- */
 
@@ -353,7 +362,31 @@ public class NearbyPlugin extends Plugin {
         client.stopDiscovery();
         client.requestConnection(name, id, lifecycle)
             .addOnSuccessListener(v -> call.resolve())
-            .addOnFailureListener(e -> { synchronized (lock) { guestTarget = null; } call.reject("conexão recusada", codeOf(e)); });
+            .addOnFailureListener(e -> { synchronized (lock) { guestTarget = null; } rediscover(); call.reject("conexão recusada", codeOf(e)); });
+    }
+
+    /** O pedido de conexão falhou: volta a procurar, esquecendo as salas de antes. */
+    private void rediscover() {
+        final long g;
+        final List<String> old;
+        final DiscoveryOptions opts;
+        synchronized (lock) {
+            if (mode != Mode.GUEST || !peers.isEmpty()) return;
+            g = gen;
+            old = new ArrayList<>(found.keySet());
+            found.clear();
+            opts = new DiscoveryOptions.Builder().setStrategy(group ? Strategy.P2P_STAR : Strategy.P2P_POINT_TO_POINT).build();
+        }
+        for (String id : old) {
+            JSObject e = new JSObject();
+            e.put("type", "lost"); e.put("id", id);
+            notifyListeners("nearby", e);
+        }
+        client.startDiscovery(SERVICE_ID, discovery, opts).addOnSuccessListener(v -> {
+            boolean stale;
+            synchronized (lock) { stale = gen != g && mode != Mode.GUEST; }
+            if (stale) client.stopDiscovery();
+        });
     }
 
     /* ---------------- dados ---------------- */
@@ -428,12 +461,20 @@ public class NearbyPlugin extends Plugin {
         synchronized (lock) { stopAllLocked(); }
     }
 
+    @Override
+    protected void handleOnStart() {
+        synchronized (lock) { front = true; }
+        readvertise();
+    }
+
     /** App foi para segundo plano sem partida em andamento: para de anunciar/procurar (o nome não fica no ar). */
     @Override
     protected void handleOnStop() {
         boolean stopped = false;
         synchronized (lock) {
+            front = false;
             if (mode != Mode.NONE && !peers.containsValue("connected")) { stopAllLocked(); stopped = true; }
+            else if (advertising) { advertising = false; client.stopAdvertising(); }      // mesa com gente: ela continua, só o nome sai do ar
         }
         if (stopped) {
             JSObject e = new JSObject();
@@ -482,7 +523,8 @@ public class NearbyPlugin extends Plugin {
             synchronized (lock) {
                 if (mode == Mode.HOST) {
                     // anfitrião só recebe; e só até lotar
-                    accept = door && info.isIncomingConnection() && !peers.containsKey(id) && peers.size() < maxPeers;
+                    accept = door && info.isIncomingConnection() && !peers.containsKey(id) && connected() < maxPeers
+                        && peers.size() - connected() < MAX_PENDING;
                 } else if (mode == Mode.GUEST) {
                     // convidado só aceita a conexão que pediu
                     accept = !info.isIncomingConnection() && id.equals(guestTarget) && peers.isEmpty();
@@ -508,6 +550,7 @@ public class NearbyPlugin extends Plugin {
                     JSObject e = new JSObject();
                     e.put("type", "failed"); e.put("id", id);
                     notifyListeners("nearby", e);
+                    readvertise();
                 }
             }, PENDING_MS);
         }
@@ -516,16 +559,21 @@ public class NearbyPlugin extends Plugin {
         public void onConnectionResult(@NonNull String id, @NonNull ConnectionResolution result) {
             boolean ok = result.getStatus().getStatusCode() == ConnectionsStatusCodes.STATUS_OK;
             boolean stopAdv = false;
+            boolean extra = false;
             synchronized (lock) {
                 if (!"pending".equals(peers.get(id))) return;
-                if (!ok) dropLocked(id);
+                // a vaga é de quem completa primeiro
+                extra = ok && mode == Mode.HOST && (connected() >= maxPeers || !door);
+                if (!ok || extra) dropLocked(id);
                 else {
                     pendingTok.remove(id);
                     peers.put(id, "connected");
-                    if (mode == Mode.HOST && peers.size() >= maxPeers && advertising) { advertising = false; stopAdv = true; }
+                    if (mode == Mode.HOST && connected() >= maxPeers && advertising) { advertising = false; stopAdv = true; }
                 }
             }
+            if (extra) { client.disconnectFromEndpoint(id); return; }
             if (stopAdv) client.stopAdvertising();
+            if (!ok) readvertise();
             JSObject e = new JSObject();
             e.put("type", ok ? "connected" : "failed"); e.put("id", id);
             notifyListeners("nearby", e);
@@ -565,6 +613,7 @@ public class NearbyPlugin extends Plugin {
                 JSObject e = new JSObject();
                 e.put("type", "disconnected"); e.put("id", id);
                 notifyListeners("nearby", e);
+                readvertise();
                 return;
             }
             JSObject e = new JSObject();

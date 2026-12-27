@@ -76,7 +76,7 @@ const mk = (w, rtc, name, game, o = {}) => { const ev = [], m = new MPX.MP({ nam
 const until = async (f, ms = 8000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) return false; await new Promise(r => setTimeout(r, 15)); } return true; };
 
 test('link de grupo: três pessoas entram pelo mesmo link, e a mesa começa', async () => {
-  const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Dono', 'truco'), code = await h.createTable(4); assert(/^PAC2\.[\w-]{71}$/.test(code), code); const gs = ['A', 'B', 'C'].map(n => mk(w, rtc, n)); gs.forEach(g => g.joinGroup('vem ' + code + '.z').catch(() => {}));
+  const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Dono', 'truco'), code = await h.createTable(4); assert(/^PAC2\.[\w-]{114}$/.test(code), code); const gs = ['A', 'B', 'C'].map(n => mk(w, rtc, n)); gs.forEach(g => g.joinGroup('vem ' + code + '.z').catch(() => {}));
   assert(await until(() => gs.every(g => g.phase === 'table') && h.ctl.peers.size === 3), gs.map(g => g.phase + ' ' + JSON.stringify(g.ev.at(-1))).join()); h.ctl.start(); assert(await until(() => [h, ...gs].every(m => m.ctl.phase === 'code'))); assert(new Set([h, ...gs].map(m => m.ctl.emojis.join())).size === 1);
   [h, ...gs].forEach(m => m.ctl.confirm()); assert(await until(() => [h, ...gs].every(m => m.ctl.g && m.ctl.g.phase !== 'deal'), 20000)); assert(!h.room, 'sala continua aberta');
   const tarde = mk(w, rtc, 'Tarde'); let e; await tarde.joinGroup(code).catch(x => { e = x; }); assert(e && e.code === 'expired'); [h, ...gs].forEach(m => m.leave());
@@ -85,11 +85,11 @@ test('sala: só o dono lê os pedidos, só quem pediu lê a resposta, e há teto
   const w = worker(), b = BOX.create({ url: w.url, fetch: w.fetch }), psk = C.randomBytes(32), id = C.randomBytes(16), room = await b.openRoom(psk, id), k = await BOX.keys(psk, id), u = 'room/' + k.box, r = () => C.b64u(C.randomBytes(16)), own = w.log[0].auth.slice(7);
   assert((await b.ask('GET', u, k.write)).status === 404, 'link leu os pedidos'); const s = r(); assert((await b.ask('PUT', `${u}/ask/${s}`, k.write, C.randomBytes(100))).status === 201); assert((await b.ask('PUT', `${u}/ask/${s}`, k.write, C.randomBytes(100))).status === 409);
   assert((await b.ask('PUT', `${u}/reply/${s}`, k.write, C.randomBytes(100))).status === 404, 'link respondeu no lugar do dono'); assert((await b.ask('PUT', `${u}/reply/${s}`, own, C.randomBytes(100))).status === 201); assert((await b.ask('PUT', `${u}/reply/${s}`, own, C.randomBytes(100))).status === 409); assert((await b.ask('GET', `${u}/ask/${s}`, k.write)).status === 200); assert((await b.ask('GET', `${u}/ask/${r()}`, k.write)).status === 404);
-  for (let i = 0; i < 4; i++) assert((await b.ask('PUT', `${u}/ask/${r()}`, k.write, C.randomBytes(100))).status === 201); assert((await b.ask('PUT', `${u}/ask/${r()}`, k.write, C.randomBytes(100))).status === 429);
+  for (let i = 0; i < 9; i++) assert((await b.ask('PUT', `${u}/ask/${r()}`, k.write, C.randomBytes(100))).status === 201); assert(JSON.parse(C.fromUtf8((await b.ask('GET', u, own)).data)).length === 8);
   assert((await b.ask('PUT', `${u}/ask/x`, k.write, C.randomBytes(100))).status === 404 && (await b.ask('PUT', `${u}/ask/${r()}`, k.write, C.randomBytes(9000))).status === 413 && (await b.ask('DELETE', u, k.write)).status === 404); room.stop();
 });
 test('lixo na sala não derruba o dono nem impede quem é de verdade', async () => {
-  const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Dono', 'poker'), code = await h.createTable(6), g = BOX.readGroup(code), k = await BOX.keys(g.psk, g.id), b = h.box; await b.ask('PUT', `room/${k.box}/ask/${C.b64u(C.randomBytes(16))}`, k.write, C.randomBytes(200)); await b.ask('PUT', `room/${k.box}/ask/${C.b64u(C.randomBytes(16))}`, k.write, await BOX.seal(k, 'PAC1.lixo'));
+  const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Dono', 'poker'), code = await h.createTable(6), g = BOX.readGroup(code), k = await BOX.keys(g.psk, g.id), b = h.box; await b.ask('PUT', `room/${k.box}/ask/${C.b64u(C.randomBytes(16))}`, k.write, C.randomBytes(200)); await b.ask('PUT', `room/${k.box}/ask/${C.b64u(C.randomBytes(16))}`, k.write, await BOX.seal(k, 'PAC1.lixo', ' ask x'));
   const a = mk(w, rtc, 'A'); a.joinGroup(code).catch(() => {}); assert(await until(() => a.phase === 'table')); assert(h.phase === 'table'); h.leave(); a.leave();
 });
 test('caixa fora do ar: um convite por pessoa continua funcionando', async () => {
@@ -98,4 +98,20 @@ test('caixa fora do ar: um convite por pessoa continua funcionando', async () =>
 test('convite de Speed pelo correio de um amigo dispensa os emojis', async () => {
   const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Dono', 'speed', { trusted: true }), code = await h.createInvite(), g = mk(w, rtc, 'A', 'speed', { trusted: true }); g.joinInvite(code).catch(() => {}); assert(await until(() => h.phase === 'playing' && g.phase === 'playing'), h.phase + g.phase); assert(!h.ev.some(e => e.type === 'sas')); h.leave(); g.leave();
 });
+test('pentest: quem fica mudo ao parear não esconde os lugares, e tirar alguém troca o link', async () => {
+  const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Dono', 'truco'), code = await h.createTable(4), mudos = [1, 2, 3].map(() => { const m = mk(w, rtc, 'X'); const f = m._newSession; m._newSession = function (r) { const s = f.call(this, r); s.listeners.sas = []; return s; }; m.joinGroup(code).catch(() => {}); return m; });
+  assert(await until(() => h.session.live().length === 3)); const g = mk(w, rtc, 'Beto'); g.joinGroup(code).catch(() => {}); assert(await until(() => g.phase === 'table'), 'não entrou'); const novo = await h._openRoom(); assert(novo && novo !== code); h.ctl.remove(1); const de = mk(w, rtc, 'Beto'); let e; await de.joinGroup(code).catch(x => { e = x; }); assert(e && e.code === 'expired', 'voltou pelo link velho'); [h, g, ...mudos].forEach(m => m.leave());
+});
+test('pentest: sala reaberta por outra pessoa com o mesmo link não engana quem chega depois', async () => {
+  const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Rafa', 'truco'), code = await h.createTable(2), g = BOX.readGroup(code); h.leave(); await until(() => false, 200);
+  const m = mk(w, rtc, 'Rafa', 'truco'), open = m.box.openRoom; m.box.openRoom = () => open(g.psk, g.id); await m.createTable(2); const v = mk(w, rtc, 'V'); v.joinGroup(code).catch(() => {}); assert(await until(() => v.phase === 'closed')); assert(m.ctl.peers.size === 0); m.leave();
+});
+test('pentest: servidor não reaproveita pedido em outro lugar, nem trava o app com resposta gigante', async () => {
+  const w = worker(), b = BOX.create({ url: w.url, fetch: w.fetch }), k = await BOX.keys(C.randomBytes(32), C.randomBytes(16)), x = await BOX.seal(k, 'oi', ' ask a'); await rejects(BOX.unseal(k, x, ' ask b'), 'crypto'); await rejects(BOX.unseal(k, x, ' reply a'), 'crypto');
+  let read = 0; const big = BOX.create({ url: 'https://x', fetch: async () => new Response(new ReadableStream({ pull(c) { read++; c.enqueue(new Uint8Array(65536)); if (read > 5000) c.close(); } })) }); await rejects(big.ask('GET', 'room/x', 'k'), 'transport'); assert(read < 20, 'leu ' + read);
+});
+test('pentest: convite repetido pelo servidor não aparece de novo, nem depois de reabrir o app', async () => {
+  const w = worker(), { a, b, x } = await friends(w); await a.f.invite(x.id, 'truco', CODE); const real = w.fetch, keep = (u, o) => (o.method === 'DELETE' && /\/msg\//.test(u) ? new Response(null, { status: 204 }) : real(u, o)), b2 = person({ ...w, fetch: keep }, 'Beto', b.st); await b2.f.poll(); const b3 = person({ ...w, fetch: keep }, 'Beto', b.st); await b3.f.poll(); assert(b2.take('invite').length === 1 && b3.take('invite').length === 0);
+});
+test('pentest: nome com espaço na última letra entra e joga', async () => { const { cleanName } = require('../../www/net/session.js'), n = cleanName('Maria Eduarda Souza X'); assert(n === cleanName(n)); });
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));
