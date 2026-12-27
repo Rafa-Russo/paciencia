@@ -439,6 +439,9 @@ P.showDead();
   P.startVariant('k1',{seed:7,noAnim:true});
   localStorage.removeItem('pac2.21');q('#new').click();q('#newList .play[data-id=bj]').click();await wait(50);
   ok('21: abre pelo menu com 1.000 fichas',!!P.TO&&!P.S&&q('#time').textContent==='1.000'&&q('#timeLbl').textContent==='FICHAS'&&q('#undo').disabled);
+  {const b=q('#board'),w=b.style.cssText;let bad='';for(const W of [300,390,520,600,820,1200]){b.style.cssText='flex:none;width:'+W+'px;height:'+(W>600?380:600)+'px';P.render21(true);const y=[...document.querySelectorAll('#bjBoard .ctl button')].map(x=>x.getBoundingClientRect()),c=q('#bjBoard .ctl').getBoundingClientRect();
+    if(new Set(y.slice(0,4).map(r=>Math.round(r.top))).size>1||Math.round(y[4].top)!==Math.round(y[5].top)||y[4].top<y[0].bottom||y.some(r=>r.left<c.left-1||r.right>c.right+1||r.bottom>c.bottom))bad+=W+' ';}
+    b.style.cssText=w;P.render21(true);ok('21: fichas numa linha e botões embaixo, em qualquer largura',!bad,bad);}
   btn('Limpar').click();const off=btn('Distribuir').disabled;[...document.querySelectorAll('#bjBoard .chip')][2].click();
   ok('21: fichas somam na aposta',off&&P.TO.bet===100&&q('#moves').textContent==='100');
   const set=(r)=>{const s=P.TO.s;r.forEach((x,i)=>{const at=s.pos+i,j=s.shoe.findIndex((c,k)=>k>=at&&c%13===x-1);[s.shoe[at],s.shoe[j]]=[s.shoe[j],s.shoe[at]]})};

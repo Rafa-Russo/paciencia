@@ -1252,11 +1252,12 @@ function fan21(ui, g, can, act) {
 function bets21(ui, g, s, bet, set, name, go) {
   const w = Math.min(g.fw - 24, 420), small = g.ctl < 130;
   ctl21(ui, `bets ${g.W}x${g.H}`, () => {
-    const c = Math.round(Math.min(g.ctl * .4, 64)), h = Math.round(g.ctl - c - (small ? 14 : 26));
-    const chips = CHIPS.map(v => { const b = btn21('chip', Art21.chip(v), () => { fly21(ui, b, v); set(v); }); b.style.cssText = `width:${c}px;height:${c}px`; b.setAttribute('aria-label', `Somar ${v} à aposta`); return b; });
+    const c = Math.round(Math.min(g.ctl * .4, 64)), h = Math.round(g.ctl - c - (small ? 14 : 26)), m = Math.max(0, Math.floor((w - 4 * c - 30) / 8));
+    const chips = CHIPS.map(v => { const b = btn21('chip', Art21.chip(v), () => { fly21(ui, b, v); set(v); }); b.style.cssText = `width:${c}px;height:${c}px;margin:0 ${m}px`; b.setAttribute('aria-label', `Somar ${v} à aposta`); return b; });
     const mk = (part, kind, text, on) => { const x = wide21({ ctl: h / .62 }, Math.round((w - 10) * part), kind, [text], on, 0); return x; };
-    return [...chips, mk(.36, 'split', 'Limpar', () => set(0)), mk(.64, 'hit', name, go)];
-  }, kids => { CHIPS.forEach((v, i) => { kids[i].disabled = bet + v > s.bank; }); kids[4].disabled = !bet; kids[5].disabled = bet < T21.MIN; });
+    const br = document.createElement('i'); br.className = 'br';                          // as fichas sempre numa linha só delas
+    return [...chips, br, mk(.36, 'split', 'Limpar', () => set(0)), mk(.64, 'hit', name, go)];
+  }, kids => { CHIPS.forEach((v, i) => { kids[i].disabled = bet + v > s.bank; }); kids[5].disabled = !bet; kids[6].disabled = bet < T21.MIN; });
 }
 /** A ficha tocada voa até o círculo. */
 function fly21(ui, from, v) {
