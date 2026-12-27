@@ -3,7 +3,7 @@
 const out=[];const ok=(n,c,x)=>out.push((c?'PASS ':'FAIL ')+n+(c?'':' '+(x===undefined?'':typeof x==='string'?x:JSON.stringify(x))));
 try{
 const P=window.__pac,q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(r=>setTimeout(r,ms));
-const errs=[];addEventListener('error',e=>errs.push(String(e.message)));addEventListener('unhandledrejection',e=>errs.push('rej '+e.reason));
+const errs=[];addEventListener('error',e=>errs.push(e.message+' '+(e.error&&e.error.stack||'').split('\n').slice(0,4).join(' < ')));addEventListener('unhandledrejection',e=>errs.push('rej '+e.reason));
 let sr=4242;const R=()=>{sr=(sr*1103515245+12345)&0x7fffffff;return sr/0x7fffffff},pick=a=>a[Math.floor(R()*a.length)];
 /* toque de verdade: acerta o que estiver por cima naquele ponto */
 const tap=el=>{const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,t=document.elementFromPoint(x,y);if(!t)return false;t.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:x,clientY:y}));return el===t||el.contains(t)};
@@ -71,7 +71,7 @@ for(const mode of ['pk4','pk6']){
   ok(`${mode}: 2 torneios por toque (${hands} mãos, ${raises} aumentos, ${watched} vezes assistindo)`,over===2&&!bad.length,bad.slice(0,4)+' fim '+over);ok(`${mode}: nada tapa o que se toca`,!missed,missed);
 }
 // gravação do poker
-for(let i=0;i<300&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(150);if(P.MS.g.turn===0){const c=Poker.can(P.MS.g,0);P.MS.act(0,{do:c.check?'check':'call'})}}
+for(let i=0;i<3000&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(150);if(!P.MS.g.dealt[0])await P.startMesa('pk6');if(P.MS.g.turn===0){const c=Poker.can(P.MS.g,0);P.MS.act(0,{do:c.check?'check':'call'})}}
 {const part=(g,H)=>JSON.stringify([g.stacks,g.total,g.folded,g.button,g.hand,g.out,H]),a=part(P.MS.g,P.MS.H),raw=JSON.parse(localStorage.getItem('pac2.mesa')),mk=s=>{const S=Mesa.start('pk6',{board:q('#board'),root:document.createElement('div'),card:()=>document.createElement('div'),ratio:()=>1.4,ownBack:()=>true,rnd:Math.random,calm:()=>true,toast(){},money:String,paused:()=>true,level:()=>'any',keep(){},stat(){}},s);const r=[part(S.g,S.H),S.g.hand];S.stop();return r};
  ok('poker volta igual ao que estava',mk(raw)[0]===a);
  ok('poker: gravação estragada começa outro torneio',[null,{},{...raw,stacks:[9000,0,0,0,0,0]},{...raw,stacks:[1e9,0,0,0,0,0]},{...raw,stacks:raw.stacks.map(String)},{...raw,out:[0]},{...raw,button:7},{...raw,deck:raw.deck.map(()=>3)},{...raw,acts:[[0,'raise',1e9]]},{...raw,acts:[null]}].every(t=>{try{return mk(t)[1]===1}catch(e){return false}}))}
@@ -85,6 +85,10 @@ for(let i=0;i<300&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(15
   const N=qa('#mesaBoard .papel').filter(x=>!x.hidden).map(x=>x.getBoundingClientRect());if(N.some(r=>r.left<o.left-2||r.right>o.right+2||r.top<o.top-2))bad.push(`${mode} ${w}x${h} nome fora`);N.forEach((r,i)=>N.forEach((s,j)=>{if(i<j&&hit(r,s))bad.push(`${mode} ${w}x${h} nomes juntos`)}));}}
  b.style.cssText=was;ok('cabe em todos os tamanhos',!bad.length,[...new Set(bad)].slice(0,8))}
 
+// responder antes de o parceiro opinar, e a vez continuar sendo minha: a opinião atrasada não pode disparar
+{let n=0;const was=errs.length;for(let i=0;i<300&&n<6;i++){await P.startMesa('tr4');const g=P.MS.g;for(let j=0;j<200&&P.MS&&P.MS.g===g&&g.phase!=='done';j++){await wait(100);const c=Truco.can(g,0);if(P.MS.busy)continue;if(c.answer&&g.phase==='ask'){P.MS.act(0,{do:'accept'});if(Truco.can(g,0).play){n++;await wait(4000)}break}if(c.play){if(c.raise&&g.raiser===null){P.MS.act(0,{do:'raise'})}else P.MS.act(0,{do:'play',slot:[0,1,2].find(x=>!g.used[0][x])})}}}
+ ok(`opinião atrasada do parceiro não dá erro (${n} casos)`,n>0&&errs.length===was,errs.slice(was,was+2))}
+
 // a vez: uma plaquinha só, no lugar dela, e o texto diz quem é; ninguém joga antes de as cartas chegarem
 {const bad=[];for(const mode of ['tr2','tr4','pk6']){await P.startMesa(mode);const at0=JSON.stringify(P.MS.g.table||[])+P.MS.g.turn;let t=0;while(P.MS.busy&&t<9000){await wait(100);t+=100;if(P.MS.busy&&JSON.stringify(P.MS.g.table||[])+P.MS.g.turn!==at0)bad.push(mode+' jogou na distribuição')}if(t<1000)bad.push(mode+' começou cedo: '+t);
   let last='',since=0,quick=0,turns=0;for(let i=0;i<400;i++){await wait(100);const m=P.MS,g=m.g;if(!m.busy&&g.phase==='ask'&&Truco.can(g,0).answer){m.act(0,{do:'accept'});last='';continue}
@@ -95,7 +99,7 @@ for(let i=0;i<300&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(15
     const names=qa('#mesaBoard .papel').filter(x=>!x.hidden).map(x=>x.firstChild.textContent);
     if(who===0?!/Sua vez/.test(note):on.length!==1||!note.includes('Vez de '+(on[0].children[0]||on[0]).textContent))bad.push(mode+' vez de '+who+': '+note+' / '+on.length);
     if(who!==0&&on[0]){const r=on[0].getBoundingClientRect(),c=cards().filter(([x])=>x[0]===String(who)).map(([,x])=>x.el.getBoundingClientRect());if(since>400&&c.length&&!c.some(z=>Math.abs((z.left+z.right)/2-(r.left+r.right)/2)<70&&Math.abs((z.top+z.bottom)/2-(r.top+r.bottom)/2)<110))bad.push(mode+' plaquinha longe das cartas')}
-    if(mode[0]==='p'){const chips=qa('#mesaBoard .pos').filter(x=>!x.closest('[hidden]')).map(x=>x.textContent).sort().join();if(chips!=='BB,D,SB')bad.push('fichas de posição: '+chips);if(qa('#mesaBoard .pos').some(x=>x.scrollWidth>28))bad.push('ficha estourada')}
+    if(mode[0]==='p'){const chips=qa('#mesaBoard .pos').filter(x=>!x.closest('[hidden]')).map(x=>x.textContent).sort().join();if(chips!=='BB,D,SB')bad.push('fichas de posição: '+chips);for(const f of qa('#mesaBoard .fichas:not(.pote)').filter(x=>!x.hidden&&x.querySelector('.pos'))){const r=f.getBoundingClientRect();if(qa('#mesaBoard .papel:not(.vez)').some(n=>{const z=n.getBoundingClientRect();return Math.min(z.right,r.right)-Math.max(z.left,r.left)>3&&Math.min(z.bottom,r.bottom)-Math.max(z.top,r.top)>6}))bad.push('ficha em cima de nome: '+f.textContent)}if(qa('#mesaBoard .pos').some(x=>x.scrollWidth>28))bad.push('ficha estourada')}
     if(who===0&&since>300){if(mode[0]==='t')m.act(0,{do:'play',slot:[0,1,2].find(i=>!g.used[0][i])});else{const c=Poker.can(g,0);m.act(0,{do:c.check?'check':'call'})}}
     if(bad.length>5)break}
   if(quick)bad.push(mode+' robô rápido demais '+quick);if(turns<8)bad.push(mode+' poucas vezes '+turns)}

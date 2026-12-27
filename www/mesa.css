@@ -65,6 +65,7 @@
 #mesaBoard .vaga{box-sizing:border-box;border:2px dashed rgba(239,227,192,.55);border-radius:6px;pointer-events:none}
 #mesaBoard .fichas{display:flex;align-items:center;gap:5px;font-size:20px;line-height:24px;white-space:nowrap;pointer-events:none;text-shadow:0 1px 3px #000;z-index:20}
 #mesaBoard .fichas svg{width:22px;height:22px;filter:drop-shadow(0 2px 1px rgba(0,0,0,.5))}
+#mesaBoard .fichas.justo{font-size:16.5px;gap:3px;letter-spacing:-.02em}
 #mesaBoard .pote{padding:3px 17px 3px 9px;border-radius:18px;background:#14161c;font-size:25px;line-height:30px;text-shadow:none}
 #mesaBoard .pote svg{width:28px;height:28px}
 /* fichas de posição: D, SB e BB */

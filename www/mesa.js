@@ -135,6 +135,7 @@
     }
     function step() {
       if (dead || dealing) return;
+      clock.clear();                                                                    // o que estava marcado (a opinião do parceiro, por exemplo) já não vale
       if (g.phase === 'over' && !counted) { counted = true; host.stat('tr', g.winner === us); }      // conta na hora: a pessoa pode sair antes de a tela mostrar o fim
       if (hold()) { clock.set(PACE.trick, () => { seenTricks = g.tricks.length; render(); clock.set(PACE.collect, step); }); return; }
       if (g.phase === 'over') { save(); render(); return; }
@@ -284,6 +285,7 @@
     const bare = () => g.phase === 'show' || (g.result && g.result.why === 'show') || (g.phase === 'board' && g.dealt.filter((_, p) => P.active(g, p)).length <= 1 && g.dealt.filter((_, p) => P.live(g, p)).length > 1);
     function step() {
       if (dead || dealing) return;
+      clock.clear();                                                                    // o que estava marcado (a opinião do parceiro, por exemplo) já não vale
       if ((g.phase === 'done' || g.phase === 'over') && outMe() && !counted) { counted = true; host.stat('pk', false); }
       if (g.phase === 'over') { if (!counted) { counted = true; host.stat('pk', g.winner === me); } save(); return; }
       if (g.phase === 'done') { clock.set((g.result.why === 'show' ? PACE.show : PACE.quiet) * quick(), () => { P.next(g); newHand(); }); return; }
