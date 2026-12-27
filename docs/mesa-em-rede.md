@@ -28,8 +28,10 @@ O formato das mensagens e o porquê de cada parte estão no começo de cada arqu
 ## Prazos e quedas
 
 - 20 s por decisão. No fim, o próprio app joga: passa ou desiste no poker; corre ou joga a mais fraca no truco.
-- Quem some por 25 s, ou não responde a tempo, sai. A mão acaba (`forfeit`) e um robô assume.
+- Quem some por 25 s, ou não responde a tempo, sai. A mão acaba (`forfeit`) e um robô assume. No poker, se a pessoa já tinha desistido, a mão continua.
+- Uma queixa sobre o baralho faz todos abrirem as sementes dele e cancela a mão (`cancel`).
 - Mesa de dois, ou queda de quem criou: termina sem resultado.
+- Se alguém está atrasando, a mesa mostra “Esperando Fulano”.
 - Os tempos estão em `T` (`table.js`) e em `PACE` (`mesa.js`).
 
 ## Lista de amigos

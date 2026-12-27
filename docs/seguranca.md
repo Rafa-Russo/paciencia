@@ -93,7 +93,42 @@ O agente mediu 19 estratégias nos dois papéis com bots de mesma velocidade, ro
 
 **Conclusão:** contra um app modificado, o limite é inerente a um jogo de reflexo sem servidor. Um robô honesto já vence 99%. O que o protocolo impede de fato resistiu em todas as rodadas: jogada ilegal, jogada em nome do outro, resultado forjado, estados diferentes nos dois aparelhos e escuta ou adulteração da conexão.
 
+## Mesa com amigos, lista de amigos e 21 a dois (dezembro de 2026)
+
+Agentes independentes, um ataque por agente, só com o código e tudo local. Todo achado precisou de prova que roda. Cada um virou teste em `tests/net/test-table.js` ou `tests/net/test-friends.js`, salvo os do código Java, que não roda nos testes.
+
+### Achados graves, corrigidos
+
+| Problema | Correção |
+| --- | --- |
+| Espiar a carta de outro e pedir revanche antes da conferência apagava a prova | A revanche espera todos abrirem as sementes |
+| Uma queixa sobre o baralho fazia todos abrirem as cartas, e a mão podia seguir | Cartas abertas cancelam a mão. Exceção: poker sem mais nenhuma aposta a decidir |
+| Mão de onze com parceiro robô mandava as cartas da pessoa a quem criou a mesa | Só vai para quem é da mesma dupla |
+| Segurar a chave de alguém fazia essa pessoa perder a vez e ser tirada | Cada obrigação tem prazo próprio, e o tempo de quem espera não corre |
+| Cúmplice que já tinha desistido saía para cancelar uma aposta perdida | Desistir entrega junto as chaves da mesa, e a saída não cancela a mão |
+
+### Outros pontos corrigidos
+
+- **Inocente acusado:** mensagens honestas que cruzavam com o fim da mão ou da partida viravam trapaça.
+- **Mesa travada:** pontos a mais no baralho, queixa no fim, etiquetas não enviadas e duas quedas juntas.
+- **Jogada segurada:** quem criou a mesa podia soltá-la quando o valor já tinha mudado. Jogada feita antes da última mudança não vale mais.
+- **Link de grupo:** entupir a sala, reabri-la no lugar do dono, voltar depois de ser tirado.
+- **Rede ruim:** 20 s sem conexão não tiram ninguém, e o app em segundo plano não é cobrado pelo tempo parado.
+- **Perto:** um vizinho fazia a sala sumir da busca. O plugin voltou a anunciar em todos os casos.
+- **21:** aviso de "ficou parado" não chegava, e um engasgo de 7 s encerrava a partida.
+
+### Limites aceitos
+
+- Combinar cartas por fora.
+- Quem cria a mesa vê as cartas dos robôs, decide por eles, pode encerrar a mesa e pode tirar alguém. Se disser que a pessoa trapaceou ou travou, a tela mostra que é a palavra dele.
+- Trapaça no embaralhamento que não estraga cartas só aparece na conferência do fim da partida.
+- Um cúmplice pode estragar o baralho para cancelar uma mão, mas é identificado e sai.
+- Quem sai no meio da mão, sem ter desistido, cancela aquela mão no poker e perde o que apostou.
+- No 21, um app modificado pode largar a partida ao ver que perdeu. A tela diz que ele saiu antes de mostrar a banca.
+- Quem tem o link, ou está por perto com rádio, consegue atrapalhar a entrada enquanto continuar tentando.
+- O operador do Worker vê endereços IP e horários e pode negar o serviço. Não lê convites nem nomes.
+
 ## 21 a dois
 
-O 21 usa o mesmo pareamento, canal e sessão das rodadas acima, com um protocolo de jogo novo (`www/net/21-net.js`). Ele **não** passou por uma rodada de invasão com agentes independentes. O que existe são testes automáticos das trapaças previstas (`tests/net/test-21-net.js`): elo inventado, repetido ou adiantado, compromisso copiado, jogada ilegal ou fora de ordem, aposta inválida, trocar a aposta depois das cartas, abrir a banca antes da hora, mesa adulterada e segurar a partida.
+O 21 usa o mesmo pareamento, canal e sessão das rodadas acima, com um protocolo de jogo novo (`www/net/21-net.js`). Passou pela rodada de dezembro de 2026, acima, sem achado de carta vista antes da hora ou jogada ilegal. Há também testes automáticos das trapaças previstas (`tests/net/test-21-net.js`): elo inventado, repetido ou adiantado, compromisso copiado, jogada ilegal ou fora de ordem, aposta inválida, trocar a aposta depois das cartas, abrir a banca antes da hora, mesa adulterada e segurar a partida.
 A sessão mudou em um ponto: o convidado que aceita mais de um jogo espera a apresentação do anfitrião antes de mandar a dele.
