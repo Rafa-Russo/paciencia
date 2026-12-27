@@ -312,6 +312,30 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
   #bar button{font-size:12px}
   #toast{bottom:14px!important}
 }
+#talk{display:none!important}
+.emrede #undo,.emrede #hintBtn{display:none!important}
+.emrede #talk{display:flex!important}
+.emrede #bar{grid-template-columns:repeat(3,1fr)}
+#mpBody .btn[disabled]{opacity:.5;cursor:default}
+#mpBody .seg.fino button{height:44px;padding:0}
+#mpBody .row .btn,#mpBody .row .btn.main{margin-top:0}
+#mpBody .gente{display:grid;gap:6px;margin:6px 0}
+#mpBody .pessoa{display:flex;align-items:center;gap:10px;min-height:48px;box-sizing:border-box;padding:6px 8px 6px 14px;border-radius:12px;background:var(--btn)}
+#mpBody .pessoa b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:16px}
+#mpBody .pessoa small{color:var(--ink2);font-size:13px}
+#mpBody .pessoa.vaga{background:none;box-shadow:inset 0 0 0 2px var(--btn)}
+#mpBody .pessoa.vaga b{font-weight:500;color:var(--ink2);font-size:15px}
+#mpBody .pessoa.alta{display:block;padding:12px 14px}
+#mpBody .pessoa.alta .sas{font-size:34px;margin:10px 0;justify-content:center}
+#mpBody .mini-bt{flex:none;height:44px;min-width:76px;padding:0 14px;border:0;border-radius:10px;background:var(--bar);color:var(--ink);font:inherit;font-size:14px;font-weight:600;cursor:pointer}
+#mpBody .mini-bt[disabled]{opacity:.55}
+#mpBody .duplas{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#mpBody .duplas>div{display:grid;gap:6px;min-width:0;align-content:start}
+#mpBody .duplas .lbl{margin:0}
+#mpBody .duplas .pessoa{padding-left:12px;flex-wrap:wrap}
+#mpBody .falas{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#mpBody .qrbox{display:flex;justify-content:center;min-height:min(64vw,260px)}
+#mpBody .qr{width:min(64vw,260px);height:min(64vw,260px);border-radius:12px;image-rendering:pixelated}
 #mpBody .note{font-size:12px;color:var(--ink2);margin-top:14px;line-height:1.4}
 #winLeave{display:none;width:100%;margin-top:8px}
 #win.net #winLeave{display:block}
@@ -340,6 +364,7 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
     <button id="new"><svg viewBox="0 0 48 48"><rect x="17" y="6" width="24" height="34" rx="4" fill="#6f6bd6" transform="rotate(12 29 23)"/><rect x="6" y="8" width="24" height="34" rx="4" fill="#fff"/><path d="M18 34 C8 27 8 18 13 17 C16 16.5 18 18.5 18 20 C18 18.5 20 16.5 23 17 C28 18 28 27 18 34 Z" fill="#e5484d"/></svg>Novo jogo</button>
     <button id="hintBtn"><svg viewBox="0 0 48 48"><path d="M24 4 C14 4 9 11 9 18 C9 24 13 27 15 31 L33 31 C35 27 39 24 39 18 C39 11 34 4 24 4 Z" fill="#ffd23f"/><rect x="16" y="33" width="16" height="5" rx="2.5" fill="#b9a8e8"/><rect x="19" y="40" width="10" height="5" rx="2.5" fill="#9d8ad6"/></svg>Dica</button>
     <button id="undo"><svg viewBox="0 0 48 48"><path d="M20 8 L5 21 L20 34 L20 26 C30 26 37 29 42 40 C41 27 34 15 20 15 Z" fill="#ef4b4b"/></svg>Desfazer</button>
+    <button id="talk"><svg viewBox="0 0 48 48"><path d="M8 7h32a5 5 0 0 1 5 5v18a5 5 0 0 1-5 5H24L12 44v-9H8a5 5 0 0 1-5-5V12a5 5 0 0 1 5-5Z" fill="#7fd1a8"/><g style="fill:var(--bar)"><circle cx="15" cy="21" r="3.200"/><circle cx="24" cy="21" r="3.200"/><circle cx="33" cy="21" r="3.200"/></g></svg>Falar</button>
   </div>
 </div>
 <div id="toast"></div>
@@ -351,6 +376,7 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
     <div class="lbl" style="margin-top:0">Dificuldade</div>
     <div id="tierRow"></div>
     <div class="games" id="newList"></div>
+    <button class="btn" id="friends" style="width:100%;margin-top:12px">Amigos</button>
   </div>
 </div>
 <div class="ov" id="sheetCfg">
@@ -427,7 +453,13 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 <script src="net/box-url.js"></script>
 <script src="net/box.js"></script>
 <script src="net/21-net.js"></script>
+<script src="net/deck.js"></script>
+<script src="net/table.js"></script>
+<script src="net/truco-net.js"></script>
+<script src="net/poker-net.js"></script>
+<script src="net/friends.js"></script>
 <script src="net/mp.js"></script>
+<script src="amigos.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

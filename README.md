@@ -55,6 +55,7 @@ Para os testes, use `npm install` e depois `npm test`.
 - [21](docs/21.md): regras, dica e por que essa biblioteca
 - [Truco](docs/truco.md) e [poker](docs/poker.md): regras e robôs
 - [Mesas](docs/mesa.md): telas e estilo do truco e do poker
+- [Mesa com amigos](docs/mesa-em-rede.md): truco e poker em rede, baralho secreto e lista de amigos
 - [Ícones dos jogos](docs/icones.md): estilos, cores e como desenhar o de um jogo novo
 - [Versão web](docs/web.md): site, uso offline e convites no navegador
 - [Lançamento](docs/lancamento.md): build do APK, assinatura e verificação de atualização

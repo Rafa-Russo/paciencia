@@ -9,7 +9,7 @@ s = open('www/index.html').read()
 # a página de teste injeta scripts inline; a CSP de produção (sem inline) é testada à parte em tests/net/browser-rtc.js
 import re
 s = re.sub(r'<meta http-equiv="Content-Security-Policy"[^>]*>', '', s)
-for f in ('speed.js', '21.js', 'truco.js', 'poker.js', 'robos.js', 'mesa.js', 'app.js'):
+for f in ('speed.js', '21.js', 'truco.js', 'poker.js', 'robos.js', 'mesa.js', 'amigos.js', 'app.js'):
     s = s.replace('<script src="%s"></script>' % f, '<script>' + open('www/' + f).read().replace('</script', '<\\/script') + '</script>')
 s = s.replace('</body>', '<script src="test.js"></script></body>')
 open('www/test.html', 'w').write(s)

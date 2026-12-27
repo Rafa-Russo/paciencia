@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const android = /Android/i.test(navigator.userAgent), ios = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const LINK = /^#(PAC1\.[A-Za-z0-9_-]{20,6000})(?:\.z)?(\.w)?$/;
+  const LINK = /^#(PAC[123]\.[A-Za-z0-9_-]{20,6000})(?:\.z)?(\.w)?$/;
   const KEY = 'pac2.answer', ANSWER_MS = 10 * 60 * 1000;
   window.PAC_WEB = true;
   window.PAC_SITE = location.origin + location.pathname.replace(/index\.html$/, '');

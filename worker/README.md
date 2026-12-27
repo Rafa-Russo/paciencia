@@ -1,7 +1,8 @@
 # Caixa do convite
 
 Cloudflare Worker que leva a resposta do convidado ao anfitrião, para o Speed a dois precisar de um link só.
-A partida continua direta entre os celulares. O Worker guarda uma resposta cifrada por até 10 minutos e não tem a chave para abri-la.
+Também guarda a sala do link de grupo (até 5 pedidos de entrada por vez, 10 minutos) e o correio da lista de amigos (convites por 10 minutos, cartões de amizade por 7 dias; some depois de 6 meses sem uso).
+A partida continua direta entre os celulares. Tudo que ele guarda chega cifrado, e ele não tem a chave.
 
 ## Publicar pela primeira vez
 
