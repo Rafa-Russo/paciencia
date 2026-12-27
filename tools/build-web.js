@@ -38,7 +38,7 @@ function build(out = path.join(root, 'dist-web'), src = path.join(root, 'www')) 
   return out;
 }
 
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.png': 'image/png', '.webp': 'image/webp', '.css': 'text/css; charset=utf-8', '.woff2': 'font/woff2', '.webmanifest': 'application/manifest+json' };
 /** Servidor local só para testes. base imita o endereço do GitHub Pages. */
 function serve(dir, port, base = '/') {
   return new Promise(r => {

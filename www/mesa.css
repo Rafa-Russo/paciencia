@@ -1,0 +1,68 @@
+/* Mesas do truco e do poker (www/mesa.js). Estilo em docs/mesa.md: o tema fica na mesa e no placar, e o botão é liso. */
+@font-face{font-family:Placa;src:url(fonts/placa.woff2) format('woff2');font-weight:100 900;font-display:block}
+#mesaBoard{position:absolute;inset:0;display:none;overflow:hidden;touch-action:manipulation}
+#board.mesamode>*:not(#mesaBoard){display:none!important}
+#board.mesamode #mesaBoard{display:block}
+#app.mesa{background:radial-gradient(ellipse 95% 70% at 50% 40%,rgba(255,207,138,.13),rgba(0,0,0,.12) 55%,rgba(0,0,0,.74)),url(img/madeira.webp) center top/392px 800px}
+#app.mesa #hud{display:none}
+#app.mesa #board{margin-top:env(safe-area-inset-top)}
+#app.mesa #bar{--bar:#101216;--ink:#f2ead8}
+#mesaBoard .stage{position:absolute;left:0;top:0;transform-origin:0 0;font-family:Placa,"Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:#f4f1e6;
+  --cw:108px;--card:#fcf6e8;--edge:#d8cba8;--inner:transparent;--blk:#1a1d24;--red:#b3262e;--c0:#1a1d24;--c1:#b3262e;--c2:#b3262e;--c3:#1a1d24;--font:system-ui,-apple-system,Roboto,sans-serif}
+#mesaBoard [hidden]{display:none!important}
+#mesaBoard .stage>*{position:absolute;left:0;top:0}
+#mesaBoard .card{cursor:default;transition:transform .32s cubic-bezier(.2,.8,.2,1),opacity .25s,filter .2s;will-change:auto;pointer-events:none;box-shadow:0 5px 9px rgba(0,0,0,.45)}
+#mesaBoard .card.mine{pointer-events:auto;cursor:pointer}
+#mesaBoard .card.lit{box-shadow:0 0 0 5px #ffc93c,0 5px 12px rgba(0,0,0,.5)}
+#mesaBoard .card.dim{filter:brightness(.6)}
+#mesaBoard .card.hint{outline:5px solid #ffd76e;outline-offset:2px;animation:none}
+#mesaBoard .proprio .card.down{background:#fcf6e8;border-color:#fcf6e8}
+#mesaBoard .proprio .card.down::after{visibility:visible;inset:8px;border:0;border-radius:6px;background:
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-30 -35 160 170'%3E%3Cpath fill='%237c2029' d='M50 4C92 38 102 62 80 77 67 86 54 80 50 70 51 84 57 92 66 97H34C43 92 49 84 50 70 46 80 33 86 20 77-2 62 8 38 50 4Z'/%3E%3C/svg%3E") center/42px 44px no-repeat,
+  radial-gradient(circle,#fcf6e8 0 21px,transparent 22px),
+  repeating-linear-gradient(45deg,#b0525a 0 2.5px,transparent 2.5px 13px),repeating-linear-gradient(-45deg,#b0525a 0 2.5px,transparent 2.5px 13px),#7c2029}
+#mesaBoard .lousa{width:178px;height:84px;border-radius:7px;background:linear-gradient(#a06a3d,#6d4122);box-shadow:0 5px 8px rgba(0,0,0,.55)}
+#mesaBoard .lousa::before{content:'';position:absolute;inset:6px;border-radius:3px;background:radial-gradient(circle at 40% 30%,#39423f,#232a28);box-shadow:inset 0 2px 5px rgba(0,0,0,.7)}
+#mesaBoard .lousa b{position:absolute;left:17px;top:10px;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:27px;line-height:30px}
+#mesaBoard .lousa.nos b{color:#a9d3ff}#mesaBoard .lousa.eles b{color:#ffb0a4}
+#mesaBoard .lousa em{position:absolute;right:17px;top:8px;font-style:normal;font-size:42px;line-height:36px}
+#mesaBoard .lousa i{position:absolute;right:66px;top:18px;display:flex;gap:4px}
+#mesaBoard .lousa i u{width:9px;height:9px;border-radius:50%;background:#ffd45c}
+#mesaBoard .lousa i u.t{background:none;border:2px solid #b9b7ab}
+#mesaBoard .lousa svg{position:absolute;left:15px;top:43px;width:150px;height:36px;overflow:visible}
+#mesaBoard .papel{min-width:74px;padding:3px 9px;box-sizing:border-box;text-align:center;white-space:nowrap;background:#efe0bd;color:#3a1d10;border-radius:2px;box-shadow:0 3px 4px rgba(0,0,0,.5);font-size:20px;line-height:22px;transition:background .15s,opacity .2s}
+#mesaBoard .papel small{display:block;font-size:19px;line-height:20px;color:#7a2a14}
+#mesaBoard .papel.vez{background:#ffd45c}
+#mesaBoard .papel.fora{opacity:.4}
+#mesaBoard .bolacha{width:120px;height:120px;pointer-events:none}
+#mesaBoard .bolacha svg{display:block;width:100%;height:100%;overflow:visible}
+#mesaBoard .bolacha text{font-family:Placa,sans-serif}
+#mesaBoard .balao{padding:7px 20px 8px;border-radius:12px;background:#efe0bd;color:#a5262a;font-size:28px;line-height:32px;white-space:nowrap;box-shadow:0 4px 7px rgba(0,0,0,.5);pointer-events:none;z-index:70}
+#mesaBoard .balao.grande{font-size:42px;line-height:46px;padding:7px 38px 9px}
+#mesaBoard .balao::after{content:'';position:absolute;width:20px;height:20px;background:inherit;transform:rotate(45deg);border-radius:3px}
+#mesaBoard .balao.d2::after{left:calc(50% - 10px);top:-8px}
+#mesaBoard .balao.d1::after{right:-7px;top:calc(50% - 10px)}
+#mesaBoard .balao.d3::after{left:-7px;top:calc(50% - 10px)}
+#mesaBoard .balao.d0::after{left:calc(50% - 10px);bottom:-8px}
+#mesaBoard .aviso{z-index:60;padding:7px 20px;border-radius:7px;background:#232a28;border:5px solid #8a5a34;color:#f4f1e6;font-size:26px;line-height:30px;text-align:center;box-shadow:0 5px 10px rgba(0,0,0,.6);pointer-events:none}
+#mesaBoard .aviso small{display:block;font-size:19px;line-height:23px;color:#ffd45c}
+#mesaBoard .nota{white-space:nowrap;text-align:center;font-size:19px;line-height:24px;color:#ffdf8c;pointer-events:none;text-shadow:0 1px 3px #000;z-index:40}
+#mesaBoard .bt{z-index:50;border:0;margin:0;padding:0 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:5px;font:inherit;font-size:26px;line-height:28px;color:#fbf3dd;background:#a12d28;box-shadow:0 3px 6px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.2);cursor:pointer;touch-action:manipulation;transition:opacity .15s,filter .15s}
+#mesaBoard .bt small{font-size:18px;line-height:20px;opacity:.85}
+#mesaBoard .bt.claro{background:#efe0bd;color:#3a1d10}
+#mesaBoard .bt.verde{background:#2f6a4a}
+#mesaBoard .bt.on{background:#ffd45c;color:#3a1d10}
+#mesaBoard .bt.fino{background:rgba(0,0,0,.4);color:#e9e0cd;box-shadow:none;font-size:20px}
+#mesaBoard .bt.fino.on{background:#efe0bd;color:#3a1d10}
+#mesaBoard .bt:active{filter:brightness(1.2)}
+#mesaBoard .bt:disabled{opacity:.32;cursor:default}
+#mesaBoard .bt.hint{box-shadow:0 0 0 4px #ffd76e}
+#mesaBoard .pano{border-radius:4px;background:radial-gradient(circle at 50% 45%,#2f7f5a,#124a31);box-shadow:0 6px 10px rgba(0,0,0,.55);pointer-events:none}
+#mesaBoard .pano::before{content:'';position:absolute;inset:7px;border:2px dashed rgba(239,224,189,.6)}
+#mesaBoard .vaga{box-sizing:border-box;border:2px dashed rgba(239,227,192,.55);border-radius:6px;pointer-events:none}
+#mesaBoard .fichas{display:flex;align-items:center;gap:5px;font-size:20px;line-height:24px;white-space:nowrap;pointer-events:none;text-shadow:0 1px 3px #000;z-index:20}
+#mesaBoard .fichas svg{width:22px;height:22px;filter:drop-shadow(0 2px 1px rgba(0,0,0,.5))}
+#mesaBoard .pote{padding:3px 17px 3px 9px;border-radius:18px;background:#14161c;font-size:25px;line-height:30px;text-shadow:none}
+#mesaBoard .pote svg{width:28px;height:28px}
+#mesaBoard .dealer{width:24px;height:24px;border-radius:50%;background:#fcf6e8;color:#3a1d10;font-size:16px;line-height:24px;text-align:center;box-shadow:0 2px 3px rgba(0,0,0,.5);z-index:22;pointer-events:none}
+#mesaBoard .valor{font-size:29px;line-height:36px;text-align:center;pointer-events:none}

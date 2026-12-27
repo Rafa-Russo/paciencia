@@ -431,6 +431,7 @@ function startTimer() { S.started = true; if (menuOpen() || document.hidden) ret
 const menuOpen = () => !!document.querySelector('.ov.on:not(#win)');
 /** Relógio das paciências só corre com o jogo começado, sem menu aberto e com o app na frente. */
 function syncPause() {
+  if (MS) MS.resume();
   if (!S) return;
   if (menuOpen() || document.hidden || S.won) stopTimer();
   else if (S.started) startTimer();
@@ -445,7 +446,7 @@ function closeTop() {
 }
 function stopTimer() { if (timerId) { clearInterval(timerId); timerId = null; } }
 function startVariant(id, opts = {}) {
-  stop21(); stop21Net();
+  stopMesa(); stop21(); stop21Net();
   if (SPD) { stopSpeed(); $('#win h2').textContent = 'Você venceu!'; $('#winNew').textContent = 'Novo jogo'; }
   prefs.speed = false; busy = false; drag = null;
   const v = variantOf(id);
@@ -753,6 +754,8 @@ function renderRecords() {
   $('#recList').innerHTML = '<div class="rec h"><span>Jogo</span><span>Tempo</span><span>Jogadas</span><span>Vit.</span></div>' + rows.join('');
   const b = all.bj && typeof all.bj === 'object' ? all.bj : {}, n = v => (safeInt(v) === null ? '-' : money(safeInt(v)));
   $('#recList').insertAdjacentHTML('beforeend', `<div class="rec h"><span>Fichas</span><span>Saldo</span><span>Seguidas</span><span>Vit.</span></div><div class="rec"><span><b>21</b></span><span>${n(b.bestBank)}</span><span>${n(b.bestStreak)}</span><span>${safeInt(b.wins) || 0}</span></div>`);
+  const m = [['tr', 'Truco'], ['pk', 'Poker']].map(([k, name]) => { const r = all[k] && typeof all[k] === 'object' ? all[k] : {}; return `<div class="rec"><span><b>${name}</b></span><span>${safeInt(r.games) || 0}</span><span>${safeInt(r.best) || 0}</span><span>${safeInt(r.wins) || 0}</span></div>`; });
+  $('#recList').insertAdjacentHTML('beforeend', '<div class="rec h"><span>Mesas</span><span>Partidas</span><span>Seguidas</span><span>Vit.</span></div>' + m.join(''));
 }
 
 /* ---------- vitória ---------- */
@@ -817,6 +820,7 @@ function applyPrefs(rebuild) {
   document.querySelectorAll('#deckList .prev').forEach(p => p.classList.toggle('nochip', !prefs.chip));
   savePrefs();
   if (rebuild && S) { rebuildElements(); render({ instant: true }); }
+  if (MS) MS[rebuild ? 'rebuild' : 'render'](true);
   if (rebuild && TO) { clear21(); render21(true); }
   if (rebuild && TN) { clear21(); render21Net(true); }
   if (rebuild && SPD) { spEls.forEach((el, k) => { if (k[0] === 'c') { el.remove(); spEls.delete(k); } }); spEndDrags(); spRender(true); }
@@ -867,8 +871,10 @@ const FAMILIES = [
   { game: 'spider', name: 'Spider', sub: 'Sequências do rei ao ás', modes: [['s1', '1 naipe'], ['s2', '2 naipes'], ['s4', '4 naipes']], lead: 's1' },
   { game: 'speed', name: 'Speed', sub: 'Tempo real', modes: [['sp', 'Robô'], ['spmp', 'A dois']], lead: 'sp' },
   { game: '21', name: '21', sub: 'Blackjack contra a banca', modes: [['bj', 'Sozinho'], ['bjmp', 'A dois']], lead: 'bj' },
+  { game: 'truco', name: 'Truco', sub: 'Paulista, contra robôs', modes: [['tr2', '1 contra 1'], ['tr4', 'Em dupla']], lead: 'tr4' },
+  { game: 'poker', name: 'Poker', sub: "Texas Hold'em, contra robôs", modes: [['pk4', '4 na mesa'], ['pk6', '6 na mesa']], lead: 'pk4' },
 ];
-const currentMode = () => (TN ? 'bjmp' : TO ? 'bj' : SPD ? (SPD.net ? 'spmp' : 'sp') : S ? S.variant : null);
+const currentMode = () => (MS ? MS.id : TN ? 'bjmp' : TO ? 'bj' : SPD ? (SPD.net ? 'spmp' : 'sp') : S ? S.variant : null);
 
 function buildNewUi() {
   const tr = $('#tierRow'); tr.innerHTML = '';
@@ -1011,7 +1017,7 @@ function spLabels() {
 const oppName = () => (SPD && SPD.net ? SPD.opp : 'o robô');
 const oppLabel = () => (SPD && SPD.net ? [...SPD.opp.toUpperCase()].slice(0, 10).join('') : 'ROBÔ');
 function startSpeed(seedIn, o = {}) {
-  stop21(); stop21Net();
+  stopMesa(); stop21(); stop21Net();
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch && cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
@@ -1174,7 +1180,7 @@ function stop21() {
 }
 function start21() {
   if (TO) return;
-  stop21Net();
+  stopMesa(); stop21Net();
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch(); genToken++;
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on');
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = false; prefs.bj = true; savePrefs();
@@ -1394,6 +1400,35 @@ function hint21() {
   ui.note.textContent = `Com ${mine} contra ${up === 1 ? 'ás' : up}, ${SAY21[a]}`;      // debaixo das suas cartas: um aviso por cima taparia as jogadas
   ui.note.className = 'note tip';
   ui.ctl.querySelectorAll('[data-act]').forEach(b => b.classList.toggle('hint', b.dataset.act === a));
+}
+
+/* ---------- truco e poker: as mesas ficam em mesa.js; aqui, só a ligação com o resto do app ---------- */
+let MS = null, mesaToken = 0, pokerLib = null;
+/** A tabela de força do poker é grande: só carrega quando alguém abre o poker. */
+const loadPoker = () => pokerLib || (pokerLib = window.PokerForca ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/poker-forca.js'; s.onload = ok; s.onerror = () => { pokerLib = null; s.remove(); no(new Error('poker')); }; document.head.append(s); }));
+function stopMesa() {
+  mesaToken++; if (!MS) return;
+  const m = MS; MS = null; m.stop(); board.classList.remove('mesamode'); $('#app').classList.remove('mesa'); prefs.mesa = null;
+}
+/** resume: volta para a partida gravada (ao abrir o app). Pelo menu, começa sempre uma nova. */
+async function startMesa(id, resume) {
+  const token = ++mesaToken; if (id[0] === 'p') try { await loadPoker(); } catch (e) { toast('Não deu para abrir o poker. Tente de novo.'); return; }
+  if (token !== mesaToken) return;
+  stopMesa(); stop21(); stop21Net(); stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch(); genToken++;
+  $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on'); $('#finish').classList.remove('on'); $('#undo').disabled = true;
+  clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = false; prefs.bj = false; prefs.mesa = id; savePrefs();
+  let saved = null; if (resume && !hashParams.has('fresh')) try { saved = JSON.parse(lsGet('pac2.mesa')); } catch (e) { /* gravação quebrada: começa de novo */ }
+  board.classList.add('mesamode'); $('#app').classList.add('mesa');
+  let live = true;
+  MS = Mesa.start(id, {
+    board, root: $('#mesaBoard'), card: n => buildCardEl(n), ratio: () => DECKS[prefs.deck].ratio, ownBack: () => prefs.back === 'tema', rnd, calm: toCalm, toast, money,
+    paused: () => menuOpen() || document.hidden, level: () => prefs.tier || 'any', keep: o => { live = !!o; lsSet('pac2.mesa', o ? JSON.stringify(o) : ''); },
+    stat(game, won) {
+      const all = loadStats(), r = all[game] && typeof all[game] === 'object' ? all[game] : {}, streak = won ? (safeInt(r.streak) || 0) + 1 : 0;
+      all[game] = { games: (safeInt(r.games) || 0) + 1, wins: (safeInt(r.wins) || 0) + (won ? 1 : 0), streak, best: Math.max(safeInt(r.best) || 0, streak) }; lsSet('pac2.stats', JSON.stringify(all));
+    },
+  }, saved);
+  MS.going = () => live && (MS.g.hand > 1 || MS.g.score && MS.g.score.some(x => x > 0));
 }
 
 /* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
@@ -1663,7 +1698,7 @@ function spNetAdapter(ctl) {
   };
 }
 function startSpeedNet(m, ctl, name) {
-  stop21(); stop21Net();
+  stopMesa(); stop21(); stop21Net();
   stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch();
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on'); $('#sheetMp').classList.remove('on'); $('#sheetNew').classList.remove('on');
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = true; savePrefs();
@@ -1744,7 +1779,7 @@ function stop21Net() {
 /** Sai da partida a dois e volta para o mesmo jogo, sozinho. */
 function leaveNet() { if (TN) { stop21Net(); start21(); } else { stopSpeed(); startSpeed(); } }
 function start21Net(m, ctl, name) {
-  stop21(); stop21Net(); stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch(); genToken++;
+  stopMesa(); stop21(); stop21Net(); stopSpeed(); stopTimer(); clearFx(); clearHint(); cancelSearch(); genToken++;
   ['win', 'sheetDead', 'sheetMp', 'sheetNew'].forEach(id => $('#' + id).classList.remove('on'));
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = false; prefs.bj = true; savePrefs();
   TN = { mp: m, ctl, opp: name, bet: 0, over: false, closed: false, wait: false, shown: false };
@@ -1901,6 +1936,7 @@ let prepTimer = null, preparing = false;
 async function newGame(id) {
   if (id === 'sp') { startSpeed(); return; }
   if (id === 'bj') { start21(); return; }
+  if (Mesa.MODES.includes(id)) { startMesa(id); return; }
   if (id === 'spmp' || id === 'bjmp') { if (TN || (SPD && SPD.net)) leaveNet(); openMp(id === 'bjmp' ? '21' : 'speed'); return; }
   if (preparing) return;
   const v = variantOf(id), want = prefs.tier || 'any';
@@ -1940,6 +1976,7 @@ function requestNew(id) {
   $('#sheetNew').classList.remove('on');
   if (inNet()) { confirmBox(`Sair da partida com ${netOpp()}?`, () => newGame(id), 'Sair'); return; }
   if (id === 'spmp' || id === 'bjmp') { newGame(id); return; }
+  if (MS && MS.going()) { confirmBox('Começar um novo jogo? A partida atual será perdida.', () => newGame(id), 'Novo jogo'); return; }
   if (SPD && !SPD.over && SPD.m.s.plays[0] + SPD.m.s.plays[1] > 0) confirmBox('Começar um novo jogo? A partida atual será perdida.', () => newGame(id), 'Novo jogo');
   else if (S && !S.won && !S.lost && S.moves > 0) confirmBox('Começar um novo jogo? O jogo atual será perdido.', () => newGame(id), 'Novo jogo');
   else newGame(id);
@@ -2132,14 +2169,14 @@ function openSheet() {
 }
 function init() {
   try { Object.assign(prefs, JSON.parse(lsGet('pac2.prefs') || '{}')); } catch (e) {}
-  ['theme', 'deck', 'variant', 'back', 'icons'].forEach(k => { if (hashParams.get(k) && hashParams.get(k) !== 'bj') prefs[k] = hashParams.get(k); });
+  ['theme', 'deck', 'variant', 'back', 'icons'].forEach(k => { if (hashParams.get(k) && !['bj', ...Mesa.MODES].includes(hashParams.get(k))) prefs[k] = hashParams.get(k); });
   if (hashParams.has('nochip')) prefs.chip = false;
   if (!DECKS[prefs.deck]) prefs.deck = 'indice';
   if (!Object.keys(GameIcons.STYLES).includes(prefs.icons)) prefs.icons = 'carta';
   buildConfigUi();
   applyPrefs(false);
   $('#undo').onclick = undo;
-  $('#hintBtn').onclick = () => (TO || TN ? hint21() : SPD ? speedHint() : showHint());
+  $('#hintBtn').onclick = () => (MS ? MS.hint() : TO || TN ? hint21() : SPD ? speedHint() : showHint());
   $('#new').onclick = () => { buildNewUi(); $('#sheetNew').classList.add('on'); };
   $('#cfg').onclick = () => { renderRecords(); $('#sheetCfg').classList.add('on'); };
   $('#closeNew').onclick = () => $('#sheetNew').classList.remove('on');
@@ -2198,8 +2235,10 @@ function init() {
   }
   addEventListener('keydown', e => { if (e.key === 'Escape') closeTop(); });
   addEventListener('pagehide', () => save());
-  new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); else if (TO) render21(true); else if (TN) render21Net(true); }).observe(board);
+  new ResizeObserver(() => { if (S) render({ instant: true }); else if (SPD) spRender(true); else if (TO) render21(true); else if (TN) render21Net(true); else if (MS) MS.render(true); }).observe(board);
   const seed = hashParams.get('seed') ? parseInt(hashParams.get('seed'), 10) : 0;
+  const mesa = Mesa.MODES.includes(hashParams.get('variant')) ? hashParams.get('variant') : !seed && !hashParams.has('fresh') && !hashParams.get('variant') && Mesa.MODES.includes(prefs.mesa) ? prefs.mesa : null;
+  if (mesa) { startMesa(mesa, true); openSheet(); return; }
   if (hashParams.get('variant') === 'bj' || (!seed && !hashParams.has('fresh') && prefs.bj)) { start21(); openSheet(); return; }
   if (!seed && !hashParams.has('fresh') && prefs.speed) { startSpeed(); return; }
   if (!seed && !hashParams.has('fresh') && restore()) return;
@@ -2207,7 +2246,7 @@ function init() {
   openSheet();
 }
 
-window.__pac = { inNet, layout21, start21Net, net21Event, get TN() { return TN; }, stop21Net, leaveNet, render21Net, get TO() { return TO; }, start21, stop21, deal21, act21, bet21, render21, hint21, toEls: () => toEls, mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
+window.__pac = { get MS() { return MS; }, startMesa, stopMesa, inNet, layout21, start21Net, net21Event, get TN() { return TN; }, stop21Net, leaveNet, render21Net, get TO() { return TO; }, start21, stop21, deal21, act21, bet21, render21, hint21, toEls: () => toEls, mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
   get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, installUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;

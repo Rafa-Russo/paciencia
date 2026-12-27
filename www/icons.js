@@ -40,6 +40,8 @@
       + `<g transform="rotate(-5 54 58)"><rect x="15" y="7" width="78" height="102" rx="8" fill="${PAPER}" filter="url(#${id}s)"/><g clip-path="url(#${id}c)">${art}</g>`
       + `<rect x="22" y="15" width="64" height="86" rx="3" fill="none" stroke="${color}" stroke-width="1.4"/>${twice(corner)}</g>`);
   }
+  /** Feijões: os pontos do truco. */
+  const beans = (c, l) => [[38, 27, 20], [58, 25, -25], [72, 36, 50]].map(([x, y, r]) => `<g transform="translate(${x} ${y}) rotate(${r})"><path d="M-9 0C-9 -8 9 -8 9 0C9 7 3 6 0 4C-3 6 -9 7 -9 0Z" fill="${c}"/><path d="M-5 -3Q0 -6 5 -3" stroke="${l}" stroke-width="2" fill="none" stroke-linecap="round"/></g>`).join('');
   const fillArt = c => `<rect x="22" y="15" width="64" height="86" fill="${c}"/>`;
   const carta = {
     klondike: () => card('H', '#b3262e', fillArt('#f7dfc0')
@@ -52,6 +54,8 @@
     speed: () => card('D', '#c23b22', fillArt('#f0a02e') + '<path d="M22 15H80L45 62L63 54L28 101H22Z" fill="#c23b22"/>'
       + `<path d="M80 15L45 62L63 54L28 101" fill="none" stroke="${PAPER}" stroke-width="4"/>` + suit('D', 27, 36, 17, PAPER) + suit('D', 64, 63, 17, PAPER)),
     21: () => card('S', '#1f6b45', fillArt('#cfe6d6') + twice(`<circle cx="86" cy="15" r="21" fill="none" stroke="#8fc3a4" stroke-width="4"/>`) + chip(54, 58, 27, '#1f6b45', PAPER, '#1f6b45')),
+    truco: () => card('C', '#a02c63', fillArt('#f6d9e6') + twice(beans('#a02c63', '#e06a9f')) + suit('C', 37, 41, 34, '#a02c63')),
+    poker: () => card('H', '#12626b', fillArt('#cfe8ea') + twice('<path d="M22 15H86L54 58Z" fill="#12626b"/>' + suit('H', 45, 23, 18, PAPER)) + twice(suit('S', 24, 49, 18, '#12626b'))),
   };
 
   /* ---------- emblema: um símbolo só, sobre a cor do jogo ---------- */
@@ -67,6 +71,8 @@
     spider: () => ground('#7a5cc0', '#38246e', spider(54, 60, 1.02, PAPER, '#38246e', true)),
     speed: () => ground('#f5ae3d', '#c8661a', [[-26, .22], [-13, .42], [0, 1]].map(([d, o]) => `<g transform="translate(${61 + d} 58) rotate(12)"><rect x="-23" y="-33" width="46" height="66" rx="7" fill="${PAPER}" fill-opacity="${o}"/>${o === 1 ? '<path d="M8 -34L-17 5H-2L-8 34L17 -7H2Z" transform="rotate(-6) scale(.78)" fill="#c8661a"/>' : ''}</g>`).join('')),
     21: () => ground('#3fae78', '#17603f', chip(54, 58, 40, PAPER, '#17603f', PAPER)),
+    truco: () => ground('#e06a9f', '#8f2657', `<path d="M20 26H88Q96 26 96 34V70Q96 78 88 78H56L38 96V78H20Q12 78 12 70V34Q12 26 20 26Z" fill="${PAPER}"/>${suit('C', 35, 33, 38, '#8f2657')}`),
+    poker: () => ground('#35b0b5', '#0f5a63', [[-13, -17, 'S'], [13, 17, 'H']].map(([r, d, s]) => `<g transform="translate(${54 + d} 60) rotate(${r})"><rect x="-23" y="-34" width="46" height="68" rx="7" fill="${PAPER}" stroke="#0f5a63" stroke-width="3"/>${suit(s, -15, -15, 30, '#0f5a63')}</g>`).join('')),
   };
 
   const STYLES = { carta: { name: 'Carta', draw: carta }, emblema: { name: 'Emblema', draw: emblema } };

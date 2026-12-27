@@ -1,0 +1,95 @@
+/* Telas do truco e do poker, jogadas só por toques. Uso: sh tests/run.sh tests/mesa.js 900000 */
+(async()=>{
+const out=[];const ok=(n,c,x)=>out.push((c?'PASS ':'FAIL ')+n+(c?'':' '+(x===undefined?'':typeof x==='string'?x:JSON.stringify(x))));
+try{
+const P=window.__pac,q=s=>document.querySelector(s),qa=s=>[...document.querySelectorAll(s)],wait=ms=>new Promise(r=>setTimeout(r,ms));
+const errs=[];addEventListener('error',e=>errs.push(String(e.message)));addEventListener('unhandledrejection',e=>errs.push('rej '+e.reason));
+let sr=4242;const R=()=>{sr=(sr*1103515245+12345)&0x7fffffff;return sr/0x7fffffff},pick=a=>a[Math.floor(R()*a.length)];
+/* toque de verdade: acerta o que estiver por cima naquele ponto */
+const tap=el=>{const r=el.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2,t=document.elementFromPoint(x,y);if(!t)return false;t.dispatchEvent(new MouseEvent('click',{bubbles:true,clientX:x,clientY:y}));return el===t||el.contains(t)};
+const bt=()=>qa('#mesaBoard .bt').filter(b=>!b.disabled&&!b.hidden),id=i=>q(`#mesaBoard .bt[data-id=${i}]`);
+const cards=()=>[...P.MS.S.cards];
+/* carta de outra pessoa só pode ter frente se já foi jogada ou aberta; e o verso não guarda nada */
+function leak(){const m=P.MS,g=m.g,bad=[];
+  for(const [k,c] of cards()){if(!/^[1-5]:/.test(k))continue;const [p,i]=k.split(':').map(Number);
+    const isT=m.id[0]==='t',open=isT?(g.used[p][i]?[...g.tricks.flatMap(t=>t.plays),...g.table].some(x=>x.p===p&&x.slot===i&&x.card!==null):g.phase==='eleven'&&g.eleven===0&&p===2):!g.folded[p]&&(g.phase==='show'||(g.result&&g.result.why==='show')||(g.phase==='board'&&g.dealt.filter((_,s)=>Poker.active(g,s)).length<=1));
+    if(!open&&(c.el.innerHTML||!c.el.classList.contains('down')||c.sig!=='?'||c.el.getAttribute('aria-label')))bad.push(k)}
+  if(m.id[0]==='t'&&g.iron)for(const [k,c] of cards())if(k[0]==='0'&&!g.used[0][+k[2]]&&c.el.innerHTML)bad.push('ferro '+k);
+  return bad}
+
+// menu
+q('#new').click();ok('menu tem truco e poker com os modos',['tr2','tr4','pk4','pk6'].every(i=>q(`#newList [data-id=${i}]`))&&!q('#newList [data-game=truco] .mini').innerHTML.includes('undefined'));
+q('#newList [data-id=tr2]').click();await wait(50);
+ok('abre pelo menu',P.MS&&P.MS.id==='tr2'&&q('#board.mesamode')&&q('#app.mesa')&&!q('#sheetNew.on'));
+ok('o placar das paciências some',getComputedStyle(q('#hud')).display==='none');
+
+// truco: partidas inteiras
+for(const mode of ['tr2','tr4']){
+  P.startMesa(mode);await wait(50);let over=0,bad=[],hands=0,down=0,ans=0,missed=0,idle=0;
+  for(let i=0;i<9000&&over<4&&bad.length<4;i++){
+    await wait(150);const m=P.MS,g=m.g;bad.push(...leak());
+    if(g.phase==='over'){hands+=g.hand;over++;await wait(1500);if(!id('again')||q('#mesaBoard .aviso').hidden){bad.push('sem fim');break}tap(id('again'));await wait(60);if(P.MS.g.score.join()!=='0,0')bad.push('não recomeçou');continue}
+    const r=R();
+    if(r<.02){P.prefs.deck=pick(['indice','ingles','realista']);P.applyPrefs(true)}
+    else if(r<.04){q('#cfg').click();const a=JSON.stringify([g.table,g.tricks,g.phase]);await wait(3000);if(JSON.stringify([m.g.table,m.g.tricks,m.g.phase])!==a)bad.push('jogou com o menu aberto');q('#closeCfg').click()}
+    else if(r<.08)tap(q('#hintBtn'));
+    const c=Truco.can(g,0);if(m.busy||!(c.play||c.answer)){idle++;if(idle>200)bad.push('parado '+g.phase);continue}idle=0;
+    if(R()<.4)continue;
+    if(c.answer){ans++;tap(pick(bt()));continue}
+    if(c.raise&&R()<.08){tap(id('truco'));continue}
+    if(c.down&&R()<.15){if(!tap(id('down')))missed++;down++;await wait(20)}
+    const mine=qa('#mesaBoard .card.mine'),n=g.used[0].filter(x=>x).length;if(mine.length!==3-n){bad.push('cartas na mão '+mine.length);break}
+    if(!tap(pick(mine)))missed++;else if(P.MS.g.used[0].filter(x=>x).length!==n+1)bad.push('toque não jogou');
+  }
+  ok(`${mode}: 4 partidas por toque (${hands} mãos, ${ans} respostas, ${down} cobertas)`,over===4&&!bad.length,bad.slice(0,4)+' fim '+over);ok(`${mode}: nada tapa o que se toca`,!missed,missed);
+}
+// gravar e voltar
+P.startMesa('tr4');await wait(50);for(let i=0;i<400&&!(P.MS.g.tricks.length===1&&!P.MS.busy&&Truco.can(P.MS.g,0).play);i++){await wait(150);const c=Truco.can(P.MS.g,0);if(!P.MS.busy&&c.answer)P.MS.act(0,{do:'accept'});if(!P.MS.busy&&c.play&&!P.MS.g.tricks.length)P.MS.act(0,{do:'play',slot:0})}
+{const snap=()=>JSON.stringify([P.MS.g,P.MS.H]),a=snap(),raw=localStorage.getItem('pac2.mesa');const h=location.hash;P.stopMesa();ok('sair limpa a mesa',!P.MS&&!q('#mesaBoard').children.length&&!q('#board.mesamode')&&!q('#app.mesa'));
+ const start=s=>{const S=Mesa.start('tr4',{board:q('#board'),root:q('#mesaBoard'),card:n=>document.createElement('div'),ratio:()=>1.4,ownBack:()=>true,rnd:Math.random,calm:()=>true,toast(){},money:String,paused:()=>true,level:()=>'any',keep(){},stat(){}},s);const r=JSON.stringify([S.g,S.H]);S.stop();return r};
+ ok('volta igual ao que estava',start(JSON.parse(raw))===a);
+ const o=JSON.parse(raw),trash=[null,5,'x',[],{},{...o,id:'tr2'},{...o,score:[12,0]},{...o,score:[-1,0]},{...o,score:['1',0]},{...o,dealer:9},{...o,deck:o.deck.slice(1)},{...o,deck:o.deck.map(()=>1)},{...o,deck:o.deck.map((c,i)=>i?c:7)},{...o,acts:[[0,'__proto__',0,false]]},{...o,acts:[[9,'play',0,false]]},{...o,acts:Array(99).fill(o.acts[0])},{...o,names:['<img>','Bia','Léo','Duda']},{...o,hand:1e99}];
+ ok('gravação estragada começa outra partida',trash.every(t=>{try{const r=JSON.parse(start(t))[0];return r.hand===1&&r.score.join()==='0,0'}catch(e){return false}}))}
+
+// poker: torneios inteiros
+for(const mode of ['pk4','pk6']){
+  await P.startMesa(mode);await wait(50);const n=+mode[2];let over=0,bad=[],hands=0,raises=0,missed=0,idle=0,watched=0;
+  for(let i=0;i<14000&&over<2&&bad.length<4;i++){
+    await wait(150);const m=P.MS,g=m.g;bad.push(...leak());
+    if(g.stacks.reduce((a,b)=>a+b,0)+(['done','over'].includes(g.phase)?0:Poker.pot(g))!==n*1500)bad.push('fichas');
+    if(g.phase==='over'){hands+=g.hand;over++;await wait(400);if(q('#mesaBoard .aviso[role=status]').hidden)bad.push('sem fim');tap(id('again'));await wait(60);if(P.MS.g.hand!==1)bad.push('não recomeçou');continue}
+    if(!g.dealt[0]){watched++;continue}
+    const r=R();if(r<.02){P.prefs.deck=pick(['indice','ingles','realista']);P.applyPrefs(true)}else if(r<.05)tap(q('#hintBtn'));
+    if(g.turn!==0){if(++idle>300)bad.push('parado '+g.phase);if(bt().some(b=>['fold','call','raise'].includes(b.dataset.id)))bad.push('botão fora da vez');continue}idle=0;
+    if(R()<.3)continue;const k=R(),c=Poker.can(g,0);
+    if(k<.3&&c.max){raises++;for(let j=0;j<3;j++){const b=pick(bt().filter(b=>/^s|less|more/.test(b.dataset.id)));if(b&&!tap(b))missed++;}
+      const v=+id('raise').lastChild.textContent.replace(/\D/g,'');if(v<c.min||v>c.max)bad.push('valor '+v+' fora de '+c.min+'-'+c.max);const b0=g.stacks[0]+g.bet[0];if(!tap(id('raise')))missed++;}
+    else if(!tap(id(k<.42&&!c.check?'fold':'call')))missed++;
+  }
+  ok(`${mode}: 2 torneios por toque (${hands} mãos, ${raises} aumentos, ${watched} vezes assistindo)`,over===2&&!bad.length,bad.slice(0,4)+' fim '+over);ok(`${mode}: nada tapa o que se toca`,!missed,missed);
+}
+// gravação do poker
+for(let i=0;i<300&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(150);if(P.MS.g.turn===0){const c=Poker.can(P.MS.g,0);P.MS.act(0,{do:c.check?'check':'call'})}}
+{const part=(g,H)=>JSON.stringify([g.stacks,g.total,g.folded,g.button,g.hand,g.out,H]),a=part(P.MS.g,P.MS.H),raw=JSON.parse(localStorage.getItem('pac2.mesa')),mk=s=>{const S=Mesa.start('pk6',{board:q('#board'),root:document.createElement('div'),card:()=>document.createElement('div'),ratio:()=>1.4,ownBack:()=>true,rnd:Math.random,calm:()=>true,toast(){},money:String,paused:()=>true,level:()=>'any',keep(){},stat(){}},s);const r=[part(S.g,S.H),S.g.hand];S.stop();return r};
+ ok('poker volta igual ao que estava',mk(raw)[0]===a);
+ ok('poker: gravação estragada começa outro torneio',[null,{},{...raw,stacks:[9000,0,0,0,0,0]},{...raw,stacks:[1e9,0,0,0,0,0]},{...raw,stacks:raw.stacks.map(String)},{...raw,out:[0]},{...raw,button:7},{...raw,deck:raw.deck.map(()=>3)},{...raw,acts:[[0,'raise',1e9]]},{...raw,acts:[null]}].every(t=>{try{return mk(t)[1]===1}catch(e){return false}}))}
+
+// medidas: nada fora da mesa nem botão em cima de botão ou das cartas da mão, em qualquer tamanho
+{const b=q('#board'),was=b.style.cssText,bad=[];
+ for(const mode of ['tr2','tr4','pk4','pk6']){await P.startMesa(mode);for(const [w,h] of [[300,440],[320,470],[360,530],[390,690],[430,820],[600,800],[690,370],[800,300],[1200,700]]){
+  b.style.cssText=`flex:none;width:${w}px;height:${h}px`;P.MS.render(true);const o=b.getBoundingClientRect(),B=qa('#mesaBoard .bt').filter(x=>!x.hidden).map(x=>x.getBoundingClientRect()),M=cards().filter(([k])=>k[0]==='0').map(([,c])=>c.el.getBoundingClientRect()),hit=(a,c)=>Math.min(a.right,c.right)-Math.max(a.left,c.left)>1&&Math.min(a.bottom,c.bottom)-Math.max(a.top,c.top)>1;
+  if(B.some(r=>r.left<o.left-1||r.right>o.right+1||r.bottom>o.bottom+1||r.top<o.top-1))bad.push(`${mode} ${w}x${h} botão fora`);
+  B.forEach((r,i)=>B.forEach((s,j)=>{if(i<j&&hit(r,s))bad.push(`${mode} ${w}x${h} botões juntos`)}));if(M.some(r=>B.some(s=>hit(r,s))))bad.push(`${mode} ${w}x${h} botão na carta`);
+  const N=qa('#mesaBoard .papel').filter(x=>!x.hidden).map(x=>x.getBoundingClientRect());if(N.some(r=>r.left<o.left-2||r.right>o.right+2||r.top<o.top-2))bad.push(`${mode} ${w}x${h} nome fora`);N.forEach((r,i)=>N.forEach((s,j)=>{if(i<j&&hit(r,s))bad.push(`${mode} ${w}x${h} nomes juntos`)}));}}
+ b.style.cssText=was;ok('cabe em todos os tamanhos',!bad.length,[...new Set(bad)].slice(0,8))}
+
+// convivência com os outros jogos
+P.startMesa('tr4');await wait(30);P.start21();ok('ir para o 21 fecha a mesa',!P.MS&&P.TO&&!q('#app.mesa'));P.startMesa('tr2');await wait(30);ok('voltar fecha o 21',P.MS&&!P.TO);
+P.startVariant('k1',{seed:3,noAnim:true});ok('ir para a paciência fecha a mesa',!P.MS&&P.S&&getComputedStyle(q('#hud')).display!=='none');
+P.startMesa('pk4');P.startVariant('k1',{seed:3,noAnim:true});await wait(200);ok('trocar enquanto o poker carrega não volta para ele',!P.MS);
+P.renderRecords();const rec=q('#recList').textContent;ok('recordes têm truco e poker',/Truco[1-9]/.test(rec)&&/Poker[1-9]/.test(rec),rec.slice(-90));
+P.startMesa('tr4');await wait(30);ok('partida no começo troca sem perguntar',!P.MS.going());P.MS.g.score[0]=3;P.requestNew('k1');ok('no meio, pergunta antes',q('#modal.on')&&P.MS);q('#modalNo').click();P.stopMesa();
+ok('sem erros de JavaScript',!errs.length,errs.slice(0,4));
+}catch(e){out.push('FAIL EXCEÇÃO '+e.stack)}
+document.body.insertAdjacentHTML('beforeend','<pre id="res">'+out.join('\n').replace(/</g,'&lt;')+'</pre>');
+})();

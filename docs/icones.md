@@ -22,6 +22,8 @@ Desenhe **o que só aquele jogo tem**, não "um jogo de cartas". Um teste rápid
 | Spider | a aranha do nome | aranha na teia | aranha pendurada no fio |
 | Speed | duelo e velocidade | carta partida por um raio | carta com raio e rastro |
 | 21 | as apostas | ficha sobre o feltro | ficha |
+| Truco | feijões marcam os pontos, e o pedido é gritado | paus (a manilha mais forte) entre feijões | balão de fala com o paus |
+| Poker | as duas cartas da mão | dois triângulos espelhados, com os quatro naipes | duas cartas lado a lado |
 
 A mesma ideia pode aparecer nos dois estilos (a aranha usa a mesma função `spider()`), e isso ajuda quem troca de estilo.
 
@@ -65,13 +67,15 @@ Use `ground(corClara, corEscura, arte)`. A função faz o fundo com luz vindo de
 | Spider | espadas `S` | `#2b2140` | `#7a5cc0` → `#38246e` |
 | Speed | ouros `D` | `#c23b22` | `#f5ae3d` → `#c8661a` |
 | 21 | espadas `S` (repetido) | `#1f6b45` | `#3fae78` → `#17603f` |
+| Truco | paus `C` (repetido) | `#a02c63` | `#e06a9f` → `#8f2657` |
+| Poker | copas `H` (repetido) | `#12626b` | `#35b0b5` → `#0f5a63` |
 
 **Próximos jogos:** os quatro naipes já têm dono, então do quinto em diante o naipe se repete e quem diferencia é a cor. Escolha o naipe que combina com o desenho e uma cor ainda livre. Sugestões, nesta ordem:
 
 | Cor | Na carta | Fundo do emblema |
 | --- | --- | --- |
-| Rosa | `#a02c63` | `#e06a9f` → `#8f2657` |
-| Turquesa | `#12626b` | `#35b0b5` → `#0f5a63` |
+| Marrom | `#6b3f26` | `#b07a4e` → `#5c341f` |
+| Cinza | `#3a4150` | `#8089a0` → `#30343e` |
 
 ## Adicionar um jogo
 
@@ -85,9 +89,9 @@ Esqueleto:
 
 ```js
 // carta: arte espelhada
-nome: () => card('H', '#a02c63', fillArt('#f6d9e6') + twice('<path d="..." fill="#a02c63"/>')),
+nome: () => card('H', '#6b3f26', fillArt('#ecd9c6') + twice('<path d="..." fill="#6b3f26"/>')),
 // emblema: um símbolo
-nome: () => ground('#e06a9f', '#8f2657', `<path d="..." fill="${PAPER}"/>`),
+nome: () => ground('#b07a4e', '#5c341f', `<path d="..." fill="${PAPER}"/>`),
 ```
 
 ## Antes de aprovar

@@ -8,6 +8,10 @@
 | `www/app.js` | Toda a lógica, em uma função autoexecutável |
 | `www/21.js` | Regras e banca do 21, sem tela. A mesa fica em `app.js`. Detalhes em [21.md](21.md) |
 | `www/21-art.js` | Artes da mesa do 21: cartas de jogada, medalhões, faixa e fichas |
+| `www/truco.js`, `www/poker.js` | Regras do truco e do poker, sem tela e sem conhecer as cartas escondidas. Detalhes em [truco.md](truco.md) e [poker.md](poker.md) |
+| `www/robos.js` | Decisões dos robôs das duas mesas |
+| `www/mesa.js`, `www/mesa.css` | Telas das duas mesas e o jogo sozinho. Detalhes em [mesa.md](mesa.md) |
+| `www/vendor/poker-forca.js` | Biblioteca `phe` empacotada: força da mão de poker. Só carrega ao abrir o poker |
 | `www/vendor/estrategia-21.js` | Biblioteca `blackjack-strategy` empacotada (gerada por `npm run build:vendor`): a dica do 21 |
 | `www/icons.js` | Ícones dos jogos no menu, em dois estilos (`carta` e `emblema`). Regras em [icones.md](icones.md) |
 | `www/version.js` | Define `window.APP_VERSION`. Vale `dev` no repositório e é reescrito no build |
@@ -45,6 +49,7 @@ Baralhos ilustrados usam a imagem da Toranpu com um índice grande por cima.
 | `pac2.save` | partida em andamento |
 | `pac2.stats` | recordes por modo |
 | `pac2.21` | fichas, monte e mão em andamento do 21 |
+| `pac2.mesa` | partida em andamento do truco ou do poker |
 | `pac2.upd` | controle da verificação de atualização |
 
 ## Android

@@ -316,6 +316,7 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 #winLeave{display:none;width:100%;margin-top:8px}
 #win.net #winLeave{display:block}
 </style>
+<link rel="stylesheet" href="mesa.css">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -333,7 +334,7 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 
 <div id="app">
   <div id="hud"><div class="st"><small>JOGO</small><b id="gname">Paciência</b></div><div class="st"><small id="timeLbl">TEMPO</small><b id="time">0:00</b></div><div class="st"><small id="movesLbl">JOGADAS</small><b id="moves">0</b></div></div>
-  <div id="board"><button id="finish">Finalizar</button><div id="speedBoard"></div><div id="bjBoard"></div></div>
+  <div id="board"><button id="finish">Finalizar</button><div id="speedBoard"></div><div id="bjBoard"></div><div id="mesaBoard"></div></div>
   <div id="bar">
     <button id="cfg"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17" fill="none" stroke="#9aa3e6" stroke-width="7" stroke-dasharray="6.7 6.65" transform="rotate(-10 24 24)"/><circle cx="24" cy="24" r="14.5" fill="#9aa3e6"/><circle cx="24" cy="24" r="6" style="fill:var(--bar)"/></svg>Config.</button>
     <button id="new"><svg viewBox="0 0 48 48"><rect x="17" y="6" width="24" height="34" rx="4" fill="#6f6bd6" transform="rotate(12 29 23)"/><rect x="6" y="8" width="24" height="34" rx="4" fill="#fff"/><path d="M18 34 C8 27 8 18 13 17 C16 16.5 18 18.5 18 20 C18 18.5 20 16.5 23 17 C28 18 28 27 18 34 Z" fill="#e5484d"/></svg>Novo jogo</button>
@@ -413,6 +414,10 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 <script src="vendor/estrategia-21.js"></script>
 <script src="21.js"></script>
 <script src="21-art.js"></script>
+<script src="truco.js"></script>
+<script src="poker.js"></script>
+<script src="robos.js"></script>
+<script src="mesa.js"></script>
 <script src="net/core.js"></script>
 <script src="net/secure.js"></script>
 <script src="net/session.js"></script>

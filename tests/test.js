@@ -238,7 +238,7 @@ const saved=localStorage.getItem('pac2.save');ok('saved',!!saved&&JSON.parse(sav
   const st=P.loadStats().fc;
   ok('recorde: vitória real é registrada e aparece na tela',P.S.won&&st&&st.wins===1&&st.bestMoves===P.S.moves&&/recorde|Primeira/.test(document.querySelector('#winStats').textContent),document.querySelector('#winStats').textContent);
   P.renderRecords();
-  ok('recorde: lista nas configurações',document.querySelectorAll('#recList .rec').length===9&&document.querySelector('#recList').textContent.includes('FreeCell'));
+  ok('recorde: lista nas configurações',document.querySelectorAll('#recList .rec').length===12&&document.querySelector('#recList').textContent.includes('FreeCell'));
   ok('recorde: não existe botão de zerar',!document.querySelector('#recReset')&&!/zerar/i.test(document.querySelector('#sheetCfg').textContent));
   localStorage.setItem('pac2.stats','{}');
 }
@@ -332,7 +332,7 @@ P.showDead();
   ok('speed: jogada ilegal é recusada, legal é aceita',(lg.length?!!E.play(d,0,lg[0].slot,lg[0].pile):true)&&(E.near(d.hand[0][0],E.top(d,0))?true:ill===null));
   // interface
   document.querySelector('#new').click();await wait(30);
-  ok('menu: todos os modos, um botão cada',[...document.querySelectorAll('#newList .play')].map(b=>b.dataset.id).join()===[...P.VARIANTS.map(v=>v.id),'sp','spmp','bj','bjmp'].join());
+  ok('menu: todos os modos, um botão cada',[...document.querySelectorAll('#newList .play')].map(b=>b.dataset.id).join()===[...P.VARIANTS.map(v=>v.id),'sp','spmp','bj','bjmp',...Mesa.MODES].join());
   {const pics=()=>[...document.querySelectorAll('#newList .gicon')].map(e=>e.innerHTML.replace(/gi\d+/g,''));
   const a=pics();document.querySelector('#iconList [data-id=emblema]').click();document.querySelector('#new').click();const b=pics();
   const games=[...document.querySelectorAll('#newList .game')].map(e=>e.dataset.game);
@@ -455,7 +455,7 @@ P.showDead();
   await wait(1500);ok('21: banca mostra as cartas e perde ou ganha',!hole.isConnected&&P.TO.s.dealer.length===3&&q('#bjBoard .msg').textContent==='Perdeu 100'&&q('#time').textContent==='900',q('#bjBoard .msg').textContent);
   btn('Repetir 100').click();ok('21: repetir começa outra mão com a mesma aposta',P.TO.s.phase!=='bet'&&P.TO.s.bet===100);
   localStorage.setItem('pac2.21','{"v":1,"bank":"<img>"}');P.TO.s.bank=1;P.stop21();localStorage.setItem('pac2.21','{"v":1,"bank":"<img>"}');P.start21();ok('21: gravação quebrada vira jogo novo',P.TO.s.bank===1000);
-  P.renderRecords();ok('21: aparece nos recordes',/21/.test(q('#recList').lastChild.textContent));
+  P.renderRecords();ok('21: aparece nos recordes',[...document.querySelectorAll('#recList .rec b')].some(b=>b.textContent==='21'));
   P.startVariant('k1',{seed:7,noAnim:true});ok('21: trocar de jogo limpa a mesa',!P.TO&&!document.querySelectorAll('#bjBoard .card').length&&P.S.game==='klondike'&&!q('#board').classList.contains('bjmode')&&q('#timeLbl').textContent==='TEMPO');
 }
 document.title='DONE '+out.filter(x=>x.startsWith('FAIL')).length+' fails';
