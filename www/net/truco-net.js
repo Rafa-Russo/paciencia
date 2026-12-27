@@ -46,13 +46,13 @@
     async _showMate() {
       const g = this.g; if (g.phase !== 'eleven' || this.n !== 4 || !this.cur) return;
       for (const p of [g.eleven, g.eleven + 2]) {
-        const q = (p + 2) % 4, to = this.keeper(q); if (this.keeper(p) !== this.me || to === this.me) continue;
+        const q = (p + 2) % 4, to = this.keeper(q); if (this.keeper(p) !== this.me || to === this.me || T.team(to) !== g.eleven) continue;      // robô do outro lado da mesa: quem guarda as cartas dele é adversário
         const ks = []; for (const j of this.holes(p)) ks.push(await this.cur.key(j));
         this.send({ t: 'dp', d: this.cur.id, p, v: b64u(await this.sealTo(to, C.concat(...ks))) }, `dp${this.cur.id}:${p}`);
       }
     }
     async _mate(f, m) {
-      const d = this.cur, q = (m.p + 2) % 4; if (!d || d.id !== m.d || this.keeper(m.p) !== f || this.keeper(q) !== this.me || f === this.me || this.g.phase !== 'eleven' || T.team(m.p) !== this.g.eleven) return;
+      const d = this.cur, q = (m.p + 2) % 4; if (!d || d.id !== m.d || this.keeper(m.p) !== f || this.keeper(q) !== this.me || T.team(this.me) !== this.g.eleven || f === this.me || this.g.phase !== 'eleven' || T.team(m.p) !== this.g.eleven) return;
       try {                                                   // não muda a partida: se vier estragado, só não aparece
         const b = await this.openFrom(f, m.v), out = []; if (b.length !== 96) return;
         for (const [i, j] of this.holes(m.p).entries()) { const c = await d.card(j, true, { [f]: await d.checkKey(f, j, b.slice(i * 32, i * 32 + 32)) }); if (c === undefined || c === null) return; out.push(c); }
@@ -65,6 +65,7 @@
       const g = this.g;
       if (m.t === 'dp') { await this._mate(f, m); return; }
       if (m.p >= this.n || this.keeper(m.p) !== f) throw new NetError('cheat', 'jogada em nome de outro');
+      if (stale) return;                                        // feita antes de ver a última mudança: não vale para a situação nova (nem se alguém segurou a mensagem de propósito)
       const c = this.actors().length ? T.can(g, m.p) : { play: false, down: false, raise: 0, answer: false }, p = m.p;
       if (m.k === 'play') {
         if (!c.play || g.used[p][m.s]) { this._late(stale, 'carta fora da vez'); return; }

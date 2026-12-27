@@ -95,7 +95,7 @@
     /** Recebe um pedaço do trabalho da cadeira da vez. Só avança quando chegou inteiro. */
     addPoints(seat, bytes) {
       const total = (this.shuffling ? this.D : this.K) * PT, have = this.part.reduce((a, b) => a + b.length, 0);
-      if (seat !== this.turn) throw new NetError('protocol', 'baralho fora da vez');
+      if (seat !== this.turn || this.held) throw new NetError('protocol', 'baralho fora da vez');
       if (!bytes.length || bytes.length % PT || have + bytes.length > total) throw new NetError('protocol', 'pedaço do baralho com tamanho errado');
       if (have + bytes.length < total) { this.part.push(bytes); return; }
       const list = slices(concat(...this.part, bytes), PT);
@@ -106,7 +106,7 @@
       this.held = list;                                                                  // espera os compromissos da mesma parte
     }
     addCommits(seat, bytes) {
-      if (seat !== this.turn || this.shuffling || !this.held) throw new NetError('protocol', 'compromissos fora da vez');
+      if (seat !== this.turn || this.shuffling || !this.held || this.part.length) throw new NetError('protocol', 'compromissos fora da vez');
       if (bytes.length !== (this.K + 1) * 32) throw new NetError('protocol', 'compromissos com tamanho errado');
       this.commits[this.stage - this.m] = slices(bytes, 32); this.out[this.stage++] = this.held; this.held = null;
     }
@@ -145,25 +145,27 @@
       this.seeds[x] = seed;
     }
     get audited() { return this.seeds.every(Boolean); }
-    /** Com todas as sementes: cadeira de quem não seguiu o combinado, ou -1. O caminho comum refaz só o resultado final. */
+    /** Cadeira de quem não seguiu o combinado, ou -1. Com todas as sementes, refaz só o resultado final; faltando alguma
+        (alguém saiu), refaz os passos de cada um dos outros, porque cada passo só depende da semente de quem o fez. */
     async audit() {
-      const F = lib().Fn, all = []; for (const s of this.seeds) all.push(await derive(s, this.D, this.K));
-      for (let x = 0; x < this.m; x++) for (let j = 0; j < this.K; j++) if (!C.equalBytes(await this._commit(x, j, F.toBytes(all[x].k[j])), this.commits[x][j + 1])) return this.parties[x];
-      let ok = true; const last = this.out[2 * this.m - 1];
-      for (let j = 0; j < this.K && ok; j++) {
-        let i = j, k = 1n; for (let x = this.m - 1; x >= 0; x--) { i = all[x].perm[i]; k = F.mul(k, all[x].k[j]); }
-        ok = C.equalBytes(cards().pt[this.pool[i]].multiply(k).toBytes(), last[j]); if (j % EVERY === EVERY - 1) await breathe();
+      const F = lib().Fn, all = []; for (const s of this.seeds) all.push(s && await derive(s, this.D, this.K));
+      for (let x = 0; x < this.m; x++) for (let j = 0; all[x] && j < this.K; j++) if (!C.equalBytes(await this._commit(x, j, F.toBytes(all[x].k[j])), this.commits[x][j + 1])) return this.parties[x];
+      if (this.audited) {
+        let ok = true; const last = this.out[2 * this.m - 1];
+        for (let j = 0; j < this.K && ok; j++) {
+          let i = j, k = 1n; for (let x = this.m - 1; x >= 0; x--) { i = all[x].perm[i]; k = F.mul(k, all[x].k[j]); }
+          ok = C.equalBytes(cards().pt[this.pool[i]].multiply(k).toBytes(), last[j]); if (j % EVERY === EVERY - 1) await breathe();
+        }
+        if (ok) return -1;
       }
-      if (ok) return -1;
       let src = this.pool.map(c => cards().pt[c].toBytes());
-      for (let st = 0; st < 2 * this.m; st++) {                                          // não bateu: refaz passo a passo até achar quem foi
-        const x = st % this.m, w = all[x], sh = st < this.m, inv = sh ? 0n : F.inv(w.s);
+      for (let st = 0; st < 2 * this.m; src = this.out[st++]) {
+        const x = st % this.m, w = all[x], sh = st < this.m, inv = w && !sh ? F.inv(w.s) : 0n; if (!w) continue;
         for (let i = 0; i < (sh ? this.D : this.K); i++) {
           let p; try { p = point(src[sh ? w.perm[i] : i]); } catch (e) { return this.parties[(st - 1) % this.m]; }
           if (!C.equalBytes(p.multiply(sh ? w.s : F.mul(inv, w.k[i])).toBytes(), this.out[st][i])) return this.parties[x];
           if (i % EVERY === EVERY - 1) await breathe();
         }
-        src = this.out[st];
       }
       return -1;
     }

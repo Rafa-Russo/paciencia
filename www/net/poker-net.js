@@ -43,9 +43,17 @@
       }
       return false;
     }
+    /** Quem desistiu entrega logo as chaves da mesa: as dos que ainda jogam continuam escondendo as cartas, e assim a saída dele não cancela a mão. */
+    early(f) {
+      const g = this.g, o = []; if (!g.dealt || !['bet', 'board', 'show'].includes(g.phase)) return o;
+      for (let p = 0; p < this.n; p++) if (this.keeper(p) === f && P.live(g, p)) return o;
+      for (let j = g.table.length; j < 5; j++) o.push(j); return o;
+    }
+    spare(p) { const g = this.g, d = this.cur; if (!d.ready || !g.dealt || !g.folded[p] || !['bet', 'board', 'show'].includes(g.phase)) return false; for (let j = 0; j < this.K; j++) if ((j < 5 ? j >= g.table.length : g.dealt[(j - 5) >> 1] && !g.folded[(j - 5) >> 1]) && !d.has(p, j)) return false; return true; }
     actors() { return this.g && this.g.phase === 'bet' ? [this.g.turn] : []; }
     async onMove(f, m, stale) {
       if (m.p >= this.n || this.keeper(m.p) !== f) throw new NetError('cheat', 'jogada em nome de outro');
+      if (stale) return;                                        // feita antes de ver a última mudança: não vale para a situação nova
       if (!this.actors().includes(m.p)) { this._late(stale, 'aposta fora da vez'); return; }
       if (m.k !== 'raise' && m.v) throw new NetError('protocol', 'aposta mal formada');
       if (!P.act(this.g, m.p, { do: m.k, to: m.v })) throw new NetError('cheat', 'aposta inválida');

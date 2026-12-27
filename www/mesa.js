@@ -94,7 +94,7 @@
 
   /* ---------- em rede: o jogo vem de net/truco-net.js ou net/poker-net.js, e a mesa só mostra ----------
      `net` é o objeto da mesa. A tela não guarda nada do jogo: olha net.g e net.hand(p), e anima pelos avisos dele. */
-  const netNames = net => net.names().map((m, p) => (p === net.me ? 'Você' : m));
+  const netNames = net => net.names().map((m, p) => (p === net.me ? 'Você' : net.isBot(p) ? 'Robô ' + m : m));
   const secs = net => Math.ceil(net.timeLeft() / 1000);
   /** Fim da partida em rede: revanche quando todos aceitam. */
   const netActs = (net, host, extra) => [{ id: 'again', t: net.again.has(net.me) || net.sent.has('ag' + net.round) ? `Esperando (${net.again.size} de ${net.here.filter(Boolean).length})` : net.again.size ? `Revanche (${net.again.size} já ${net.again.size > 1 ? 'pediram' : 'pediu'})` : 'Revanche', cls: 'verde', off: net.dead || net.sent.has('ag' + net.round), on: () => net.wantAgain() }, ...(extra || []), { id: 'menu', t: 'Sair da mesa', cls: 'claro', on: host.leave }];
@@ -280,7 +280,7 @@
     }
     /** Avisos da mesa em rede. As pausas daqui são só da tela: o jogo dos outros não espera. */
     function onNet(e) {
-      if (dead) return;
+      if (dead) return; names = netNames(net);
       if (e.type === 'match') { counted = ended = false; S.unfinish(); }
       else if (e.type === 'hand') { score = net.g.score.slice(); }
       else if (e.type === 'dealt') {
@@ -439,7 +439,7 @@
       if (m.do === 'raise') { raiseTo = m.to; pickSize = -1; } render();
     }
     function onNet(e) {
-      if (dead) return;
+      if (dead) return; names = netNames(net);
       if (e.type === 'match') { counted = ended = watching = false; S.unfinish(); }
       else if (e.type === 'dealt') {
         if (ended) { ended = false; watching = true; } clock.clear(); start = true; tip = null; raiseTo = 0; S.clear(); fresh = dealing = true; render(); fresh = false;

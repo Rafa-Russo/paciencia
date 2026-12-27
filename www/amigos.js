@@ -81,9 +81,9 @@ window.Amigos = { create(A) {
       case 'oks': L.oks = e.oks; if (A.state() === 'code') A.show('code'); break;
       case 'match': if (!L.on) { L.on = true; A.startNet(L.m, c, L.game); } else A.board(e); break;
       case 'say': A.talk(e.p, SAY[L.game][e.c]); break;
-      case 'gone': if (e.p !== c.me) toast({ left: `${name(e.p)} caiu. Um robô assume o lugar.`, stall: `${name(e.p)} parou de responder. Um robô assume o lugar.`, kick: `${name(e.p)} foi tirado por quem criou a mesa.`, cheat: `${name(e.p)} saiu da mesa: o app dele mandou algo que não vale.` }[e.why], 4500); A.board(e); break;
+      case 'gone': if (e.p !== c.me) toast({ left: `${name(e.p)} caiu. Um robô assume o lugar.`, stall: `${name(e.p)} parou de responder. Um robô assume o lugar.`, kick: `${name(e.p)} foi tirado por quem criou a mesa.`, cheat: e.proven ? `${name(e.p)} saiu: mexeu no baralho.` : `Quem criou a mesa tirou ${name(e.p)}, dizendo que o app dele mandou algo inválido.` }[e.why], 4500); A.board(e); break;
       case 'again': if (e.p !== c.me) toast(`${name(e.p)} quer revanche.`, 2200); A.board(e); break;
-      case 'audit': if (e.bad.length) toast(`Conferência do baralho: ${e.bad.map(name).join(' e ')} mexeu nas cartas.`, 8000); A.board(e); break;
+      case 'audit': if (e.bad.length) toast(`Conferência do baralho: ${e.bad.map(name).join(' e ')} mexeu nas cartas.`, 8000); else if (!e.all) toast('Alguém saiu antes do fim: parte do baralho ficou sem conferência.', 4000); A.board(e); break;
       case 'auto': toast('Seu tempo acabou: o app jogou por você.', 2500); break;
       default: A.board(e);
     }

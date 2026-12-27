@@ -34,7 +34,7 @@
     next: 3200,            // resultado da mão na tela
   });
   /** Limites da conexão: o baralho vai em muitas mensagens, e quem cai tem 25 s para voltar. */
-  const LIMITS = Object.freeze({ rate: 80, burst: 200, deadMs: 25000 });
+  const LIMITS = Object.freeze({ rate: 80, burst: 200, deadMs: 25000, seatRate: 8, seatBurst: 30 });
   const CHUNK = 18,                    // pontos, chaves ou sementes por mensagem: com a assinatura, cabe em 1 KB
     MAXN = 6, TAGS = 60, SAYS = 8;
   const sha = async b => new Uint8Array(await root.crypto.subtle.digest('SHA-256', b));
@@ -61,7 +61,7 @@
     dk: { d: did, j: V.list(V.int(0, 17), 18), v: V.blob(18 * 32, 32) },   // chaves de cartas
     dx: { d: did },                                                   // uma carta minha abriu errada
     sb: { d: did, v: V.bytes(32) },                                   // semente do baralho em questão
-    sd: { i: did, v: V.blob(CHUNK * 32, 32) },                           // sementes dos baralhos da partida, na ordem
+    sd: { i: did, v: V.blob(CHUNK * 32, 32) },                           // sementes dos baralhos da partida que faltam, na ordem; i = o primeiro
     nx: {},                                                           // próxima mão (só o centro)
     dr: { p: seat, w: V.oneOf('left', 'stall', 'cheat', 'kick') },    // alguém saiu (só o centro)
     ag: {},                                                           // quero revanche
@@ -184,7 +184,7 @@
         this._reset(); this.phase = 'lobby'; this.n = m.n; this.me = m.me; this.seats = m.s; this._lobby(); return;
       }
       if (m.t === 'tg') {
-        if (this.phase !== 'lobby' || m.s.length !== this.n || !this.constructor.sizes.includes(this.n) || m.me < 1 || m.me >= this.n || m.s[0].k !== KINDS.host || m.s[m.me].k !== KINDS.human || m.s.filter(s => s.k === KINDS.host).length !== 1) throw new NetError('protocol', 'começo inválido');
+        if (this.phase !== 'lobby' || m.s.length !== this.n || !this.constructor.sizes.includes(this.n) || m.me < 1 || m.me >= this.n || m.s[0].k !== KINDS.host || m.s[m.me].k !== KINDS.human || m.s.filter(s => s.k === KINDS.host).length !== 1 || !this._myName(m.s[m.me].m)) throw new NetError('protocol', 'começo inválido');
         this._reset(); this.phase = 'setup'; this.since = this.t.now(); this.tid = m.id; this.me = m.me; this.seats = m.s;
         const c = await this._promise(); this.promise = c; this._raw(this.up, { t: 'tc', id: b64u(this.tid), c: b64u(c) }); this._emit('setup'); return;
       }
@@ -200,6 +200,8 @@
         this.rows[m.p] = m; if (this.humans.every(q => this.rows[q])) await this._code();
       } else throw new NetError('protocol', 'fora de hora');
     }
+    /** Quem criou a mesa não pode me apresentar aos outros com outro nome: só acrescentar um número, se havia repetido. */
+    _myName(m) { const n = this.o.name; return m === n || new RegExp(' \\d$').test(m) && m.slice(0, -2) === [...n].slice(0, 17).join(''); }
     async _code() {
       const parts = [utf8(`pac-mesa/1 mesa ${this.game.id} ${this.n} `), this.tid];
       for (let p = 0; p < this.n; p++) { const m = utf8(this.seats[p].m), r = this.rows[p]; parts.push(new Uint8Array([p, this.seats[p].k, m.length]), m); if (r) parts.push(r.k, r.d, r.r); }
@@ -243,6 +245,8 @@
           if (m.t !== 'tb') { await this._onSetup(from, m); return; }
           const env = { t: 'tb', f: m.f, n: m.n, i: m.i, h: b64u(m.h), b: m.b, s: b64u(m.s) };
           if (this.phase !== 'code' && this.phase !== 'play') { if (this.host) return; throw new NetError('protocol', 'mensagem antes do código'); }
+          // ninguém consegue usar o centro para afogar os outros: folga grande para o baralho, nenhuma para enxurrada
+          if (this.host && !(from.flow = from.flow || C.bucket(LIMITS.seatRate, LIMITS.seatBurst, this.t.now)).take()) throw new NetError('cheat', 'mensagens demais');
           if (this.host && m.f !== from.seat) throw new NetError('cheat', 'mensagem em nome de outro');
           await this._apply(m, env);
         } catch (e) {
@@ -287,30 +291,29 @@
         case 'ds': case 'dc': {
           const d = deckOf(m.d); if (!d) { this._late(m.d <= this.deckId, 'baralho que não existe'); return; }
           if (this.blame) return;
-          if (m.t === 'dc') d.addCommits(f, m.v); else { if (this.host && f !== 0) await d.validate(m.v); d.addPoints(f, m.v); }
+          if (m.t === 'dc') d.addCommits(f, m.v); else { if (this.host ? f !== 0 : f === 0) await d.validate(m.v); d.addPoints(f, m.v); }
           return;
         }
         case 'dk': {
           const d = this.cur; if (!d || d.id !== m.d || this.blame) { this._late(m.d <= this.deckId, 'chave de outro baralho'); return; }
           if (!m.j.length || new Set(m.j).size !== m.j.length || m.v.length !== m.j.length * 32) throw new NetError('protocol', 'chaves mal formadas');
-          const owed = this._owedKeys(f); if (!m.j.every(j => owed.includes(j))) throw new NetError('cheat', 'chave fora de hora');
-          const ks = m.j.map((j, i) => m.v.slice(i * 32, i * 32 + 32)); for (let i = 0; i < ks.length; i++) await d.checkKey(f, m.j[i], ks[i]);
+          const owed = this._owedKeys(f), at = m.j.map((j, i) => i).filter(i => owed.includes(m.j[i])); if (at.length < m.j.length) this._late(stale, 'chave fora de hora');       // a mão pode ter acabado com a chave a caminho
+          const ks = at.map(i => m.v.slice(i * 32, i * 32 + 32)); m.j = at.map(i => m.j[i]); for (let i = 0; i < ks.length; i++) await d.checkKey(f, m.j[i], ks[i]);
           for (let i = 0; i < ks.length; i++) await d.addKey(f, m.j[i], ks[i]);
           return;
         }
         case 'dx': {
-          const d = this.cur; if (!d || d.id !== m.d || this.blame) { this._late(m.d <= this.deckId, 'queixa sobre outro baralho'); return; }
+          const d = this.cur; if (!d || d.id !== m.d || this.blame || this.over()) { this._late(m.d <= this.deckId, 'queixa sobre outro baralho'); return; }      // no fim, a conferência já cobre
           if (!d.ready || !d.parties.includes(f)) throw new NetError('cheat', 'queixa inválida'); this._accuse(d, f); return;
         }
         case 'sb': {
           const b = this.blame; if (!b || b.deck.id !== m.d) { this._late(m.d <= this.deckId && stale, 'semente fora de hora'); return; }
-          await b.deck.addSeed(f, m.v); if (!b.deck.audited) return;
-          const who = await b.deck.audit(); this.blame = null; await this._gone(who < 0 ? b.by : who, 'cheat'); return;
+          await b.deck.addSeed(f, m.v); await this._judge(); return;
         }
         case 'sd': {
           if (!this.over()) throw new NetError('cheat', 'semente antes do fim');
-          const own = this.used.filter(d => d.parties.includes(f)), k = m.v.length / 32; if (m.i !== own.filter(d => d.seeds[d.parties.indexOf(f)]).length || m.i + k > own.length) throw new NetError('protocol', 'sementes fora de ordem');
-          for (let q = 0; q < k; q++) await own[m.i + q].addSeed(f, m.v.slice(q * 32, q * 32 + 32));
+          const own = this._unseeded(f), k = m.v.length / 32; if (!own.length || m.i !== own[0].id || k > own.length) throw new NetError('protocol', 'sementes fora de ordem');
+          for (let q = 0; q < k; q++) await own[q].addSeed(f, m.v.slice(q * 32, q * 32 + 32));
           return;
         }
         case 'nx': center(); if (!this.between()) throw new NetError('cheat', 'próxima mão fora de hora'); this.nextHand(); this.moved(); return;
@@ -321,10 +324,12 @@
       }
     }
     async _recognize() {
+      const who = new Map();                                    // cada amigo vale por uma cadeira só: ele não apresenta um segundo aparelho como se fosse ele
       for (const [p, v] of this.ids) {
         if (p === this.me) { this.verified[p] = true; continue; }
-        for (const f of this.friends) { const t = await this._tag(f.key, p); for (let i = 0; i < v.length; i += 8) if (equalBytes(v.slice(i, i + 8), t)) this.verified[p] = true; if (this.verified[p]) break; }
+        for (const f of this.friends) { const t = await this._tag(f.key, p); for (let i = 0; i < v.length; i += 8) if (equalBytes(v.slice(i, i + 8), t)) { who.set(f.id, [...(who.get(f.id) || []), p]); break; } }
       }
+      for (const l of who.values()) if (l.length === 1) this.verified[l[0]] = true;
       const all = this.humans.every(p => this.verified[p]); this._emit('friends', { verified: this.verified.slice(), all });
       if (all) { const R = this.R; this._later(0, () => { if (this.R === R) this.confirm(); }); }
     }
@@ -359,7 +364,11 @@
     }
     /** Libera posições: `to` é a cadeira dona, ou null para todos. ms: pausa antes de cada um mandar a chave (ritmo da mesa). */
     release(js, to, ms) { for (const j of js) { this.released.set(j, to === null || to === undefined ? null : this.keeper(to)); this.delays.set(j, this.t.now() + (ms || 0)); } }
-    _owedKeys(f) { const d = this.cur, o = []; if (!d || !d.ready || !d.parties.includes(f)) return o; for (const [j, to] of this.released) if (to !== f && !d.has(f, j)) o.push(j); return o; }
+    _owedKeys(f) { const d = this.cur, o = []; if (!d || !d.ready || !d.parties.includes(f)) return o; for (const [j, to] of this.released) if (to !== f && !d.has(f, j)) o.push(j); for (const j of this.early(f)) if (!this.released.has(j) && !d.has(f, j)) o.push(j); return o; }
+    /** Posições cuja chave a cadeira já pode entregar antes da hora, sem ajudar ninguém. */
+    early() { return []; }
+    /** A mão segue sem essa cadeira? */
+    spare() { return false; }
     /** Vira carta o que já tem chaves suficientes. open: públicas, iguais em todos os aparelhos. known: só as minhas. */
     async _reveal() {
       const d = this.cur; if (!d || !d.ready) return; const bad = () => { if (d.x >= 0) this.send({ t: 'dx', d: d.id }, 'dx' + d.id); };
@@ -383,46 +392,57 @@
 
     _drop(p, why) { this._run(() => this._sayDrop(p, why)); }
     async _sayDrop(p, why) { if (this.phase === 'play' && this.here[p]) await this._say({ t: 'dr', p, w: why }); }
-    async _gone(p, why) {
+    /** Quem ainda está na mesa já abriu a semente? Então dá para apontar o culpado. Se alguém saiu no meio, só quem ficou é julgado. */
+    async _judge() {
+      const b = this.blame; if (!b || b.deck.parties.some((p, x) => this.here[p] && !b.deck.seeds[x])) return;
+      const who = await b.deck.audit(); this.blame = null; this.moved();
+      if (who >= 0 && this.here[who]) await this._gone(who, 'cheat', true); else if (who < 0 && b.deck.audited && this.here[b.by]) await this._gone(b.by, 'cheat', true);
+    }
+    /** proven: este aparelho conferiu a trapaça; sem isso, é só o que quem criou a mesa disse. */
+    async _gone(p, why, proven) {
       if (p === 0) throw new NetError('cheat', 'quem criou a mesa trapaceou');
       if (!this.here[p]) return;
       if (p === this.me) throw new NetError(why === 'cheat' ? 'cheat' : why === 'kick' ? 'kicked' : 'timeout', 'fui tirado da mesa');
-      this.here[p] = false; this.again.delete(p); this.blame = null;
+      this.here[p] = false; this.again.delete(p);
       if (this.host) { const e = [...this.peers].find(([, x]) => x.seat === p); if (e) { this.peers.delete(e[0]); e[1].api.close(why === 'kick' ? 'user' : 'closed'); } }
-      this._emit('gone', { p, why });
+      this._emit('gone', { p, why, proven: !!proven });
       if (this.n === 2) throw new NetError(why === 'cheat' ? 'cheat' : 'peer-left', 'mesa de dois terminou');
       if (this.over()) return;
       if (this.nxt && this.nxt.parties.includes(p)) this.nxt = null;
-      if (this.cur && this.cur.parties.includes(p)) {
-        if (this.waitingDeal()) this.cur = null; else if (!this.between()) { this.used.pop(); this.forfeit(p); if (this.waitingDeal()) this.cur = null; }
+      if (this.cur && this.cur.parties.includes(p) && !this.spare(p)) {
+        if (this.waitingDeal()) this.cur = null; else if (!this.between()) { this.forfeit(p); if (this.waitingDeal()) this.cur = null; }
         this.released.clear(); this.pending = null;
       }
-      this.moved();
+      this.moved(); await this._judge();
     }
     /** Fim da mão: o baralho sai de cena. Chamar em nextHand(). */
     dropDeck() { this.cur = null; this._clear(); }
     _clear() { this.released.clear(); this.known.clear(); this.open.clear(); this.delays.clear(); }
 
     async _over() {
-      if (this.again.size && this.here.every((h, p) => !h || this.again.has(p))) { this._match(); await this._advance(); return; }
-      if (this.audited || this.checking) return;
-      const full = this.used.filter(d => d.audited), wait = this.used.some(d => d.parties.some((p, x) => this.here[p] && !d.seeds[x])); if (wait) return;
-      this.checking = true; const round = this.round, list = this.used, all = full.length === list.length;
+      const wait = this.used.some(d => d.parties.some((p, x) => this.here[p] && !d.seeds[x])); if (wait) return;                    // a revanche também espera: sem as sementes de todos, uma trapaça ficaria sem conferência
+      if (!this.audited && !this.checking) this._audit();
+      if (this.again.size && this.here.every((h, p) => !h || this.again.has(p))) { this._match(); await this._advance(); }
+    }
+    _audit() {
+      this.checking = true; const round = this.round, list = this.used, all = list.every(d => d.audited);
       // fora da fila: conferir muitas mãos demora, e a revanche não precisa esperar
-      (async () => { const bad = new Set(); for (const d of full) { const w = await d.audit(); if (w >= 0) bad.add(w); } return [...bad]; })()
-        .then(bad => { this.checking = false; if (this.dead) return; if (this.round === round) this.audited = { bad, all }; this._emit('audit', { bad, all, hands: full.length }); }, e => { this.checking = false; this._kill('protocol', e); });
+      (async () => { const bad = new Set(); for (const d of list) { const w = await d.audit(); if (w >= 0) bad.add(w); } return [...bad]; })()
+        .then(bad => { this.checking = false; if (this.dead) return; if (this.round === round) this.audited = { bad, all }; this._emit('audit', { bad, all, hands: list.length }); }, e => { this.checking = false; this._kill('protocol', e); });
     }
     wantAgain() { if (this.phase !== 'play' || !this.over() || this.sent.has('ag' + this.round)) return false; this.send({ t: 'ag' }, 'ag' + this.round); return true; }
     say(c) { const now = this.t.now(); if (this.phase !== 'play' || (this.lastSay && now - this.lastSay < 1500)) return false; this.lastSay = now; this.send({ t: 'sy', c }); return true; }
 
     /* ---------- o que cada um deve agora ---------- */
+    /** Baralhos da partida de que a cadeira ainda não abriu a semente. */
+    _unseeded(p) { return this.used.filter(d => d.parties.includes(p) && !d.seeds[d.parties.indexOf(p)]); }
     /** Obrigação da cadeira p, em texto, ou ''. Muda o texto, recomeça o prazo. */
     owing(p) {
       if (!this.here[p] || this.phase !== 'play') return '';
       if (this.blame) { const x = this.blame.deck.parties.indexOf(p); return x >= 0 && !this.blame.deck.seeds[x] ? 'sb' + this.blame.deck.id : ''; }
-      if (this.over()) { const own = this.used.filter(d => d.parties.includes(p) && !d.seeds[d.parties.indexOf(p)]); return own.length ? 'sd' + own.length : ''; }
-      for (const d of [this.cur, this.nxt]) if (d && d.turn === p) return 'ds' + d.id + ':' + d.stage + ':' + d.part.length;
-      const k = this._owedKeys(p); if (k.length) return 'dk' + this.cur.id + ':' + k.join();
+      if (this.over()) { return this._unseeded(p).length ? 'sd' + this.round : ''; }
+      for (const d of [this.cur, this.nxt]) if (d && d.turn === p) return 'ds' + d.id + ':' + d.stage;                  // o prazo é da etapa inteira: mandar aos pedaços não ganha tempo
+      const k = this._owedKeys(p); if (k.length) return 'dk' + this.cur.id + ':' + this.lastMove;
       if (p === 0 && this.between()) return 'nx' + this.lastMove;
       const a = this.actors(); if (a.includes(p) || (p === 0 && a.length && a.every(q => this.isBot(q)))) return 'mv' + this.lastMove;
       return '';
@@ -432,8 +452,8 @@
       if (this.dead || this.phase !== 'play') return;
       if (this.blame) { const d = this.blame.deck; if (d.x >= 0 && !d.seeds[d.x]) this.send({ t: 'sb', d: d.id, v: b64u(d.seed) }, 'sb' + d.id); return; }
       if (this.over()) {
-        const own = this.used.filter(d => d.x >= 0), i = own.filter(d => d.seeds[d.x]).length;
-        if (i < own.length) this.send({ t: 'sd', i, v: b64u(concat(...own.slice(i, i + CHUNK).map(d => d.seed))) }, `sd${this.round}:${i}`); return;
+        const own = this._unseeded(this.me);
+        if (own.length) this.send({ t: 'sd', i: own[0].id, v: b64u(concat(...own.slice(0, CHUNK).map(d => d.seed))) }, 'sd' + own[0].id); return;
       }
       for (const d of [this.cur, this.nxt]) if (d && d.turn === this.me && d.part.length === 0 && !d.held && !this.sent.has(`ds${d.id}:${d.stage}`)) { this.sent.add(`ds${d.id}:${d.stage}`); this._work(d); break; }
       this._keys();
@@ -450,7 +470,7 @@
     }
     _keys() {
       const d = this.cur, now = this.t.now(), o = this._owedKeys(this.me).filter(j => !this.sent.has(`dk${d.id}:${j}`)); if (!o.length) return;
-      const js = o.filter(j => this.delays.get(j) <= now);
+      const js = o.filter(j => (this.delays.get(j) || 0) <= now);
       if (js.length < o.length) this._later(Math.max(10, Math.min(...o.filter(j => !js.includes(j)).map(j => this.delays.get(j) - now))), () => this._run(() => this._keys()));
       if (!js.length) return; js.forEach(j => this.sent.add(`dk${d.id}:${j}`));
       this._run(async () => { const ks = []; for (const j of js) ks.push(await d.key(j)); if (this.cur === d && !this.blame && js.every(j => this._owedKeys(this.me).includes(j))) await this._say({ t: 'dk', d: d.id, j: js, v: b64u(concat(...ks)) }); });
@@ -470,7 +490,7 @@
       if (this.phase === 'code' && now - this.since > T.code) { this._kill('timeout'); return; }
       if (this.phase !== 'play') return;
       if (this.waiting.length && now - this.waiting[0] > T.echo) { this._kill('unstable'); return; }
-      if (!this.blame && this.actors().includes(this.me) && this.timeLeft() === 0 && !this.sent.has('auto' + this.lastMove)) { const k = 'auto' + this.lastMove; this.sent.add(k); this._run(async () => { if ('auto' + this.lastMove !== k) return; const m = await this.autoMove(); if (m) { this._emit('auto'); await this._say(m); } }); }
+      if (!this.blame && this.actors().includes(this.me) && this.timeLeft() === 0 && !this.sending && !this.sent.has('auto' + this.lastMove)) { const k = 'auto' + this.lastMove; this.sent.add(k); this._run(async () => { if ('auto' + this.lastMove !== k) return; const m = await this.autoMove(); if (m) { this._emit('auto'); await this._say(m); } }); }
       for (let p = 0; p < this.n; p++) {
         const o = p === this.me ? '' : this.owing(p), d = this.duty[p]; if (!o) { this.duty[p] = null; continue; } if (!d || d.o !== o) { this.duty[p] = { o, at: now }; continue; }
         const max = (o.startsWith('mv') ? T.act + (this.grace || 0) + T.slack : o.startsWith('nx') ? 12000 : T.deck) + (this.host ? 0 : T.guest);

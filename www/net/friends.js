@@ -23,7 +23,7 @@
   const now = () => Math.floor(Date.now() / 1000), rnd = n => b64u(randomBytes(n));
   const card = { n: V.str(20), b: V.str(22, /^[A-Za-z0-9_-]{22}$/), k: V.str(22, /^[A-Za-z0-9_-]{22}$/), t: V.str(43, /^[A-Za-z0-9_-]{43}$/) };
   const CARD_B = V.obj(card), CARD_A = V.obj({ ...card, r: V.bytes(16) });
-  const INVITE = V.obj({ g: V.oneOf('speed', '21', 'truco', 'poker'), c: V.str(2400, /^PAC[12]\.[A-Za-z0-9_-]+$/), s: V.int(0, 2 ** 40) });
+  const INVITE = V.obj({ g: V.oneOf('speed', '21', 'truco', 'poker'), c: V.str(2400, /^PAC[12]\.[A-Za-z0-9_-]+$/), s: V.int(0, 2 ** 40), q: V.str(11, /^[A-Za-z0-9_-]{11}$/) });
   const clean = s => SES.cleanName(s);
 
   async function derive(K, info, n) { const k = await S().importKey('raw', K, 'HKDF', false, ['deriveBits']); return new Uint8Array(await S().deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: utf8(L + info) }, k, (n || 32) * 8)); }
@@ -103,7 +103,7 @@
 
     /** Convida um amigo: `code` é o convite que iria no link. */
     invite(id, game, code) {
-      return this.q(async () => { const f = this.d.list.find(x => x.id === id && x.st === 'ok'); if (!f) throw new NetError('gone', 'não é amigo'); await this._post(f, await seal(await aes(unb64u(f.key), 'convite ' + this.d.box), f.box, { g: game, c: code, s: now() })); });
+      return this.q(async () => { const f = this.d.list.find(x => x.id === id && x.st === 'ok'); if (!f) throw new NetError('gone', 'não é amigo'); await this._post(f, await seal(await aes(unb64u(f.key), 'convite ' + this.d.box), f.box, { g: game, c: code, s: now(), q: rnd(8) })); });
     }
     /** Chaves para os amigos se reconhecerem na mesa. */
     async keys() { const out = []; for (const f of this.d.list) if (f.st === 'ok') out.push({ id: f.id, key: await derive(unb64u(f.key), 'mesa') }); return out; }
@@ -138,6 +138,7 @@
       }
       if (f.st !== 'ok') return;
       const v = INVITE(await open(await aes(K, 'convite ' + f.box), this.d.box, b)); if (Math.abs(now() - v.s) > INVITE_S) return;
+      const old = Array.isArray(f.old) ? f.old : []; if (old.includes(v.q)) return; f.old = [...old, v.q].slice(-20); this._save();      // o servidor não consegue repetir um convite já visto, nem depois de reabrir o app
       this._emit({ type: 'invite', id: f.id, name: f.name, game: v.g, code: v.c });
     }
   }
