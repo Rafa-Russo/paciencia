@@ -104,7 +104,7 @@
     mv: { p: V.int(0, 3), k: V.oneOf('play', 'raise', 'accept', 'run'), s: V.int(0, 2), c: V.bool(), v: key },
     dp: { d: V.int(0, 1e6), p: V.int(0, 3), v: V.blob(124) },
   };
-  TrucoTable.GAME = Object.freeze({ id: 'truco', players: Object.freeze({ min: 2, max: 4 }), schemas: TB.SCHEMAS });
+  TrucoTable.GAME = Object.freeze({ id: 'truco', players: Object.freeze({ min: 2, max: 4 }), schemas: TB.SCHEMAS, limits: TB.LIMITS });
 
   root.PacTrucoNet = Object.freeze({ GAME: TrucoTable.GAME, Table: TrucoTable, table: true });
   if (typeof module !== 'undefined') module.exports = root.PacTrucoNet;

@@ -61,7 +61,7 @@
   }
   PokerTable.sizes = [2, 3, 4, 5, 6];
   PokerTable.moves = { mv: { p: V.int(0, 5), k: V.oneOf('fold', 'check', 'call', 'raise'), v: V.int(0, 6 * P.START) } };
-  PokerTable.GAME = Object.freeze({ id: 'poker', players: Object.freeze({ min: 2, max: 6 }), schemas: TB.SCHEMAS });
+  PokerTable.GAME = Object.freeze({ id: 'poker', players: Object.freeze({ min: 2, max: 6 }), schemas: TB.SCHEMAS, limits: TB.LIMITS });
 
   root.PacPokerNet = Object.freeze({ GAME: PokerTable.GAME, Table: PokerTable, table: true });
   if (typeof module !== 'undefined') module.exports = root.PacPokerNet;

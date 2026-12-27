@@ -33,6 +33,8 @@
     code: 180000,          // conferir os emojis
     next: 3200,            // resultado da mão na tela
   });
+  /** Limites da conexão: o baralho vai em muitas mensagens, e quem cai tem 25 s para voltar. */
+  const LIMITS = Object.freeze({ rate: 80, burst: 200, deadMs: 25000 });
   const CHUNK = 18,                    // pontos, chaves ou sementes por mensagem: com a assinatura, cabe em 1 KB
     MAXN = 6, TAGS = 60, SAYS = 8;
   const sha = async b => new Uint8Array(await root.crypto.subtle.digest('SHA-256', b));
@@ -494,6 +496,6 @@
   }
   const SCHEMA = C.registry(SCHEMAS);
 
-  root.PacTable = Object.freeze({ Table, SCHEMAS, KINDS, TIMES: T, SAYS });
+  root.PacTable = Object.freeze({ Table, LIMITS, SCHEMAS, KINDS, TIMES: T, SAYS });
   if (typeof module !== 'undefined') module.exports = root.PacTable;
 })(typeof window !== 'undefined' ? window : globalThis);

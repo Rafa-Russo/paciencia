@@ -62,6 +62,7 @@ import java.util.regex.Pattern;
  * Este plugin é só um cano de bytes com porteiro. A segurança de verdade (pareamento, cifra, emojis) fica no JavaScript
  * (www/net/secure.js), que trata tudo que vem daqui como vindo de um desconhecido. O porteiro garante:
  *  - o anfitrião aceita no máximo maxPeers conexões (o jogo diz quantas; Speed = 1) e para de anunciar quando lota;
+ *    numa mesa (group), volta a anunciar se alguém sair antes de a partida começar;
  *  - o convidado só aceita a conexão que ele mesmo pediu, nunca uma que chega;
  *  - só payloads BYTES de até MAX_BYTES, de quem está conectado; arquivo ou stream derruba a conexão;
  *  - nomes vindos de fora são limpos e cortados antes de chegarem à página.
@@ -83,6 +84,7 @@ public class NearbyPlugin extends Plugin {
     private static final int MAX_NAME = 24;
     private static final int MAX_FOUND = 32;
     private static final long PENDING_MS = 15000;      // conexão aceita que não completa nisso perde a vaga
+    private static final int RATE_GROUP = 200;          // idem numa mesa: o baralho vai em muitas mensagens
     private static final int RATE_PER_SEC = 60;         // payloads por segundo de um aparelho antes de derrubar
     private static final Pattern B64URL = Pattern.compile("^[A-Za-z0-9_-]{1,5462}$");
     // controles, formatação, marcas combinantes (Zalgo) e caracteres "invisíveis" (preenchedores Hangul, braille vazio)
@@ -94,6 +96,10 @@ public class NearbyPlugin extends Plugin {
     private ConnectionsClient client;
     private Mode mode = Mode.NONE;
     private int maxPeers = 1;
+    /** mesa de várias pessoas: usa a estratégia em estrela para anunciar E procurar (quem usa estratégias diferentes não se acha) */
+    private boolean group = false;
+    /** a mesa aceita gente agora? */
+    private boolean door = true;
     private String myName = "Jogador";
     private boolean advertising = false;
     /** endpoint -> "pending" | "connected" */
@@ -256,12 +262,12 @@ public class NearbyPlugin extends Plugin {
             stopAllLocked();
             mode = Mode.HOST;
             maxPeers = mp;
+            group = Boolean.TRUE.equals(call.getBoolean("group", false));
+            door = true;
             myName = name;
             g = gen;
         }
-        Strategy strategy = mp == 1 ? Strategy.P2P_POINT_TO_POINT : Strategy.P2P_STAR;
-        AdvertisingOptions opts = new AdvertisingOptions.Builder().setStrategy(strategy).build();
-        client.startAdvertising(name, SERVICE_ID, lifecycle, opts)
+        client.startAdvertising(name, SERVICE_ID, lifecycle, advertisingOptions())
             .addOnSuccessListener(v -> {
                 boolean stale;
                 synchronized (lock) { stale = gen != g; if (!stale) advertising = true; }
@@ -269,6 +275,42 @@ public class NearbyPlugin extends Plugin {
                 call.resolve();
             })
             .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) mode = Mode.NONE; } call.reject("não deu para anunciar", codeOf(e)); });
+    }
+
+    private AdvertisingOptions advertisingOptions() {
+        return new AdvertisingOptions.Builder().setStrategy(group ? Strategy.P2P_STAR : Strategy.P2P_POINT_TO_POINT).build();
+    }
+
+    /** Mesa: fecha a porta quando a partida começa e abre de novo se ela voltar para a sala. */
+    @PluginMethod
+    public void setDoor(PluginCall call) {
+        boolean open = Boolean.TRUE.equals(call.getBoolean("open", false));
+        boolean stopAdv = false;
+        synchronized (lock) {
+            if (mode != Mode.HOST || !group) { call.reject("não é uma mesa", "BAD_STATE"); return; }
+            door = open;
+            if (!open && advertising) { advertising = false; stopAdv = true; }
+        }
+        if (stopAdv) client.stopAdvertising();
+        if (open) readvertise();
+        call.resolve();
+    }
+
+    /** Alguém saiu da sala da mesa: volta a anunciar, se há lugar e a porta está aberta. */
+    private void readvertise() {
+        final long g;
+        final String name;
+        synchronized (lock) {
+            if (mode != Mode.HOST || !group || !door || advertising || peers.size() >= maxPeers) return;
+            advertising = true; g = gen; name = myName;
+        }
+        client.startAdvertising(name, SERVICE_ID, lifecycle, advertisingOptions())
+            .addOnSuccessListener(v -> {
+                boolean stale;
+                synchronized (lock) { stale = gen != g || !advertising; }
+                if (stale) client.stopAdvertising();
+            })
+            .addOnFailureListener(e -> { synchronized (lock) { if (gen == g) advertising = false; } });
     }
 
     /* ---------------- convidado ---------------- */
@@ -281,11 +323,12 @@ public class NearbyPlugin extends Plugin {
         synchronized (lock) {
             stopAllLocked();
             mode = Mode.GUEST;
+            group = Boolean.TRUE.equals(call.getBoolean("group", false));
             maxPeers = 1;
             myName = name;
             g = gen;
         }
-        DiscoveryOptions opts = new DiscoveryOptions.Builder().setStrategy(Strategy.P2P_POINT_TO_POINT).build();
+        DiscoveryOptions opts = new DiscoveryOptions.Builder().setStrategy(group ? Strategy.P2P_STAR : Strategy.P2P_POINT_TO_POINT).build();
         client.startDiscovery(SERVICE_ID, discovery, opts)
             .addOnSuccessListener(v -> {
                 boolean stale;
@@ -342,7 +385,7 @@ public class NearbyPlugin extends Plugin {
         if (id == null) { call.reject("id", "BAD_ARGS"); return; }
         boolean known;
         synchronized (lock) { known = peers.containsKey(id); dropLocked(id); }
-        if (known) client.disconnectFromEndpoint(id);
+        if (known) { client.disconnectFromEndpoint(id); readvertise(); }
         call.resolve();
     }
 
@@ -360,6 +403,8 @@ public class NearbyPlugin extends Plugin {
             client.stopAllEndpoints();
         }
         advertising = false;
+        group = false;
+        door = true;
         gen++;
         main.removeCallbacksAndMessages(null);
         rate.clear();
@@ -437,7 +482,7 @@ public class NearbyPlugin extends Plugin {
             synchronized (lock) {
                 if (mode == Mode.HOST) {
                     // anfitrião só recebe; e só até lotar
-                    accept = info.isIncomingConnection() && !peers.containsKey(id) && peers.size() < maxPeers;
+                    accept = door && info.isIncomingConnection() && !peers.containsKey(id) && peers.size() < maxPeers;
                 } else if (mode == Mode.GUEST) {
                     // convidado só aceita a conexão que pediu
                     accept = !info.isIncomingConnection() && id.equals(guestTarget) && peers.isEmpty();
@@ -493,6 +538,7 @@ public class NearbyPlugin extends Plugin {
                 dropLocked(id);
                 if (!known) return;
             }
+            readvertise();
             JSObject e = new JSObject();
             e.put("type", "disconnected"); e.put("id", id);
             notifyListeners("nearby", e);
@@ -508,7 +554,7 @@ public class NearbyPlugin extends Plugin {
                 long now = SystemClock.elapsedRealtime();
                 long[] w = rate.get(id);
                 if (w == null || now - w[0] >= 1000) { w = new long[] { now, 0 }; rate.put(id, w); }
-                if (++w[1] > RATE_PER_SEC) flood = true;
+                if (++w[1] > (group ? RATE_GROUP : RATE_PER_SEC)) flood = true;
             }
             byte[] b = p.getType() == Payload.Type.BYTES ? p.asBytes() : null;
             if (flood || !connected || b == null || b.length == 0 || b.length > MAX_BYTES) {

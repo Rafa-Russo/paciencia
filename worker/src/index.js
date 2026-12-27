@@ -1,4 +1,7 @@
-/* Caixa de correio do convite: guarda por até 10 minutos UMA resposta cifrada, para o anfitrião buscar.
+/* Entrada do Worker. Três serviços independentes, todos com conteúdo cifrado: a caixa do convite para uma pessoa (aqui),
+   a sala do link de grupo (room.js) e o correio dos amigos (mail.js).
+
+   Caixa de correio do convite: guarda por até 10 minutos UMA resposta cifrada, para o anfitrião buscar.
    O Worker nunca vê o segredo do convite nem abre a resposta, e a partida não passa por aqui.
 
    PUT    /v1/box/<id>          cria        corpo {"r": sha256(chave de leitura), "w": sha256(chave de resposta)}
@@ -6,17 +9,16 @@
    GET    /v1/box/<id>          lê          Authorization: Bearer <chave de leitura>; 204 enquanto está vazia
    DELETE /v1/box/<id>          apaga       Authorization: Bearer <chave de leitura> */
 import { DurableObject } from 'cloudflare:workers';
+import { ID, KEY, b64, sha256 } from './store.js';
+import { Room } from './room.js';
+import { Mail } from './mail.js';
+export { Room, Mail };
 
 const TTL_MS = 10 * 60 * 1000;
 const MAX_ANSWER = 5000;          // bytes
 const MAX_CREATE = 200;
 const PATH = /^\/v1\/box\/([A-Za-z0-9_-]{22})(\/answer)?$/;
-const KEY = /^[A-Za-z0-9_-]{43}$/;   // 32 bytes em base64url
 
-async function sha256(text) {
-  const h = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text)));
-  return btoa(String.fromCharCode(...h)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
 /** Lê o corpo sem passar do limite; null se passar. */
 async function readBody(req, max) {
   if (!req.body) return new Uint8Array(0);
@@ -69,6 +71,39 @@ export class Box extends DurableObject {
   async alarm() { await this.wipe(); }
 }
 
+const GROUP = /^\/v1\/(room|mail)\/([A-Za-z0-9_-]{22})(?:\/(ask|reply|key|msg)\/([A-Za-z0-9_-]{1,22}))?$/;
+const MAX_MAIL = 3000;
+/** Salas e correios. Toda operação leva a chave no cabeçalho; aqui só chega e se guarda o resumo dela. */
+async function group(req, env, url, [, kind, id, what, sub], reply) {
+  const M = req.method, json = v => reply(200, JSON.stringify(v), { 'Content-Type': 'application/json' });
+  const auth = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.get('Authorization') || ''); if (!auth) return reply(401);
+  const key = await sha256(auth[1]), stub = (ns => ns.get(ns.idFromName(id)))(kind === 'room' ? env.ROOM : env.MAIL);
+  const read = async (min, max) => { const b = await readBody(req, max); return !b ? reply(413) : b.length < min ? reply(400) : b; };
+  const obj = async () => { const b = await readBody(req, MAX_CREATE); if (!b) return null; try { const v = JSON.parse(new TextDecoder().decode(b)); return v && typeof v === 'object' && typeof v.w === 'string' && KEY.test(v.w) ? v : null; } catch { return null; } };
+  if (kind === 'room') {
+    if (!what) {
+      if (M === 'PUT') { const v = await obj(); return v ? reply(await stub.create(key, v.w)) : reply(400); }
+      if (M === 'GET') { const l = await stub.list(key); return l ? json(l.map(x => ({ s: x.s, d: b64(x.d) }))) : reply(404); }
+      if (M === 'DELETE') return reply(await stub.remove(key));
+    } else if (!ID.test(sub)) return reply(404);
+    else if (what === 'ask' && M === 'GET') { const a = await stub.answer(key, sub); return reply(a.status, a.data || null, a.data ? { 'Content-Type': 'application/octet-stream' } : {}); }
+    else if ((what === 'ask' || what === 'reply') && M === 'PUT') { const b = await read(29, MAX_ANSWER); return b instanceof Response ? b : reply(await stub[what](key, sub, b)); }
+    return reply(405);
+  }
+  if (!what) {
+    if (M === 'PUT') return reply(await stub.create(key));
+    if (M === 'GET') { const l = await stub.list(key); return l ? json(l.map(x => ({ i: x.i, k: x.k, d: b64(x.d) }))) : reply(404); }
+    if (M === 'DELETE') return reply(await stub.remove(key));
+  } else if (what === 'key' && ID.test(sub)) {
+    if (M === 'PUT') { const v = await obj(); return v ? reply(await stub.allow(key, sub, v.w, v.once === true)) : reply(400); }
+    if (M === 'DELETE') return reply(await stub.revoke(key, sub));
+  } else if (what === 'msg') {
+    if (M === 'PUT' && ID.test(sub)) { const b = await read(29, MAX_MAIL); return b instanceof Response ? b : reply(await stub.post(sub, key, b, url.searchParams.get('t') === 'c')); }
+    if (M === 'DELETE' && /^\d{1,9}$/.test(sub)) return reply(await stub.read(key, +sub));
+  }
+  return reply(405);
+}
+
 export default {
   async fetch(req, env) {
     const origin = req.headers.get('Origin');
@@ -76,19 +111,20 @@ export default {
     const reply = (status, body = null, extra = {}) => new Response(body, {
       status, headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', Vary: 'Origin', ...(allowed ? { 'Access-Control-Allow-Origin': origin } : {}), ...extra },
     });
-    const m = PATH.exec(new URL(req.url).pathname);
-    if (!m) return reply(404);
+    const url = new URL(req.url), m = PATH.exec(url.pathname), g = m ? null : GROUP.exec(url.pathname);
+    if (!m && !g) return reply(404);
     if (!allowed) return reply(403);
     if (req.method === 'OPTIONS') {
       return reply(204, null, { 'Access-Control-Allow-Methods': 'GET, PUT, DELETE', 'Access-Control-Allow-Headers': 'Authorization, Content-Type', 'Access-Control-Max-Age': '7200' });
     }
-    const isAnswer = !!m[2];
-    if (!(req.method === 'PUT' || (!isAnswer && (req.method === 'GET' || req.method === 'DELETE')))) return reply(405);
+    const isAnswer = !!m && !!m[2];
+    if (m && !(req.method === 'PUT' || (!isAnswer && (req.method === 'GET' || req.method === 'DELETE')))) return reply(405);
 
     const ip = req.headers.get('CF-Connecting-IP') || 'local';
     const { success } = await (req.method === 'PUT' ? env.WRITE_LIMIT : env.READ_LIMIT).limit({ key: ip });
     if (!success) return reply(429);
 
+    if (g) return group(req, env, url, g, reply);
     const box = () => env.BOX.get(env.BOX.idFromName(m[1]));
     if (req.method === 'PUT' && !isAnswer) {
       const body = await readBody(req, MAX_CREATE);

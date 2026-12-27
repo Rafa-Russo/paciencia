@@ -118,9 +118,9 @@
       const P = getPlugin(); if (!P) throw new NetError('unsupported', 'Nearby indisponível');
       await listen();
       const r = makeRouter(o.onLink, null, null); r.onStopped = o.onStopped; r.maxLinks = o.maxPeers; current = r;
-      try { await P.startHost({ name: o.name, maxPeers: o.maxPeers }); }
+      try { await P.startHost({ name: o.name, maxPeers: o.maxPeers, group: !!o.group }); }
       catch (e) { if (current === r) { current = null; handler = null; } throw pluginError(e); }
-      return { stop: () => stop(r) };
+      return { stop: () => stop(r), door: open => queued(async () => { if (current === r) await P.setDoor({ open }).catch(() => {}); }) };
     });
   }
   function discover(o) {
@@ -128,7 +128,7 @@
       const P = getPlugin(); if (!P) throw new NetError('unsupported', 'Nearby indisponível');
       await listen();
       const r = makeRouter(o.onLink, o.onRooms, o.onFailed); r.onStopped = o.onStopped; current = r;
-      try { await P.startDiscovery({ name: o.name }); }
+      try { await P.startDiscovery({ name: o.name, group: !!o.group }); }
       catch (e) { if (current === r) { current = null; handler = null; } throw pluginError(e); }
       return {
         stop: () => stop(r),

@@ -33,21 +33,73 @@
     catch (e) { throw new NetError('crypto', 'resposta da caixa não abre'); }
   }
 
+  /* Link de grupo: "PAC2." + base64url( 02 | id(16) | psk(32) | hora(4) ). Não leva endereço de rede de ninguém. */
+  const ROOM_MS = 2500, GROUP_AGE_S = 60 * 60;
+  function groupCode(id, psk) { const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, Math.floor(Date.now() / 1000)); return 'PAC2.' + b64u(concat(new Uint8Array([2]), id, psk, t)); }
+  function readGroup(text) {
+    const all = (typeof text === 'string' && text.length < 9000 && text.match(/PAC2\.[A-Za-z0-9_-]+/g)) || []; if (all.length !== 1) throw new NetError('protocol', 'nenhum convite de mesa no texto');
+    const b = C.unb64u(all[0].slice(5), 53); if (b.length !== 53 || b[0] !== 2) throw new NetError('version', 'convite de outra versão');
+    const age = Date.now() / 1000 - new DataView(b.buffer, 49, 4).getUint32(0); if (age > GROUP_AGE_S || age < -600) throw new NetError('expired', 'convite vencido');
+    return { id: b.slice(1, 17), psk: b.slice(17, 49) };
+  }
+
   /** o.url: endereço do Worker ('' desliga); o.fetch e o.timers: injetáveis nos testes. */
   function create(o) {
     const url = o.url || '', doFetch = o.fetch || ((...a) => root.fetch(...a)), T = o.timers || {};
     const setT = T.setTimeout || ((f, ms) => setTimeout(f, ms)), clearT = T.clearTimeout || (t => clearTimeout(t)), now = T.now || (() => Date.now());
-    async function call(method, path, bearer, body) {
+    const call = (method, path, bearer, body) => ask(method, 'box/' + path, bearer, body);
+    async function ask(method, path, bearer, body) {
       const ac = new AbortController(), t = setTimeout(() => ac.abort(), REQ_MS);
       try {
-        const r = await doFetch(url + '/v1/box/' + path, { method, body, signal: ac.signal, headers: bearer ? { Authorization: 'Bearer ' + bearer } : {}, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
+        const r = await doFetch(url + '/v1/' + path, { method, body, signal: ac.signal, headers: bearer ? { Authorization: 'Bearer ' + bearer } : {}, credentials: 'omit', cache: 'no-store', redirect: 'error', referrerPolicy: 'no-referrer' });
         const data = r.status === 200 ? new Uint8Array(await r.arrayBuffer()) : null;
         return { status: r.status, data };
       } catch (e) { throw new NetError('transport', 'caixa fora do ar'); }
       finally { clearTimeout(t); }
     }
     return {
-      enabled: !!url,
+      enabled: !!url, ask,
+      /** Dono da mesa: abre a sala do link de grupo. */
+      async openRoom(psk, id) {
+        const k = await keys(psk, id), own = b64u(C.randomBytes(32)), w = await hash(k.write), make = () => ask('PUT', 'room/' + k.box, own, JSON.stringify({ w }));
+        const r = await make(); if (r.status !== 201) throw new NetError('transport', 'sala não criada: ' + r.status);
+        let stopped = false, paused = false, timer = null, born = now(), fails = 0, on = null, lost = null; const seen = new Set();
+        const next = () => { if (!stopped && !paused && timer === null) timer = setT(look, ROOM_MS * Math.min(4, 1 + fails)); };
+        const look = async () => {
+          timer = null; if (stopped || paused) return; let g = { status: 0 };
+          try { if (now() - born > 4 * 60 * 1000) { await make(); born = now(); } g = await ask('GET', 'room/' + k.box, own); } catch (e) { /* sem rede: tenta de novo */ }
+          if (stopped) return;
+          if (g.status === 404) { h.stop(); lost(); return; }
+          fails = g.status === 200 ? 0 : fails + 1; if (fails > 8) { h.stop(); lost(); return; }
+          if (g.status === 200) {
+            let l = []; try { l = JSON.parse(C.fromUtf8(g.data)); } catch (e) { /* resposta estranha: ignora */ }
+            for (const x of Array.isArray(l) ? l.slice(0, 8) : []) {
+              if (!x || typeof x.s !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(x.s) || typeof x.d !== 'string' || seen.has(x.s)) continue; seen.add(x.s);
+              let text; try { text = await unseal(k, C.unb64u(x.d, MAX_ANSWER)); } catch (e) { continue; }                                     // pedido de quem não tem o link
+              on(text, async code => (await ask('PUT', `room/${k.box}/reply/${x.s}`, own, await seal(k, code))).status === 201);
+            }
+          }
+          next();
+        };
+        const h = {
+          watch(onAsk, onLost) { on = onAsk; lost = onLost; next(); },
+          /** Fecha a porta por um tempo (a partida vai começar), ou abre de novo. */
+          pause(p) { paused = p; if (p) { if (timer !== null) { clearT(timer); timer = null; } } else { fails = 0; next(); } },
+          stop() { if (stopped) return; stopped = true; if (timer !== null) clearT(timer); timer = null; ask('DELETE', 'room/' + k.box, own).catch(() => {}); },
+        };
+        return h;
+      },
+      /** Convidado: deixa o pedido na sala e espera a resposta. token.cancel desiste. */
+      async askRoom(psk, id, code, token) {
+        const k = await keys(psk, id), slot = b64u(C.randomBytes(16)), path = `room/${k.box}/ask/${slot}`, r = await ask('PUT', path, k.write, await seal(k, code));
+        if (r.status === 429) throw new NetError('full', 'sala cheia'); if (r.status === 404) throw new NetError('expired', 'a mesa fechou'); if (r.status !== 201) throw new NetError('transport', 'pedido recusado: ' + r.status);
+        const end = now() + 60000; let off = false; if (token) token.cancel = () => { off = true; };
+        while (!off && now() < end) {
+          await new Promise(ok => setT(ok, 1500)); let g; try { g = await ask('GET', path, k.write); } catch (e) { continue; }
+          if (g.status === 200) return unseal(k, g.data); if (g.status === 404) throw new NetError('expired', 'a mesa fechou');
+        }
+        throw new NetError(off ? 'closed' : 'timeout', 'sem resposta da mesa');
+      },
       /** Anfitrião: cria a caixa. Lança se não der. */
       async open(psk, id) {
         const k = await keys(psk, id), read = b64u(C.randomBytes(32));
@@ -96,6 +148,6 @@
     };
   }
 
-  root.PacBox = Object.freeze({ create, keys, seal, unseal });
+  root.PacBox = Object.freeze({ create, keys, seal, unseal, groupCode, readGroup });
   if (typeof module !== 'undefined') module.exports = root.PacBox;
 })(typeof window !== 'undefined' ? window : globalThis);

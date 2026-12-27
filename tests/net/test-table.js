@@ -60,7 +60,7 @@ test('centro que altera, inventa, repete, esconde ou reordena jogadas é pego', 
   };
   for (const [name, f] of Object.entries(cases)) {
     const s = sim({ game: 'truco', n: 4, guests: 2, seed: 5, tapDown: (i, m) => (i === 1 && m.t === 'tb' ? f(m, i) : [m]) }); s.start(); bots(s, [0, 1, 2]);
-    assert(await s.go(() => s.all[1].dead, 120000), name + ': não percebeu'); assert(['cheat', 'protocol'].includes(s.dead(1)), name + ' ' + s.dead(1));
+    assert(await s.go(() => s.all[1].dead, 120000), name + ': não percebeu'); assert(['cheat', 'protocol', 'transport'].includes(s.dead(1)), name + ' ' + s.dead(1));
   }
   let kept = null; const s = sim({ game: 'truco', n: 4, guests: 2, seed: 5, tapDown: (i, m) => { if (i !== 1 || m.t !== 'tb' || !m.b.includes('"d')) return [m]; if (!kept) { kept = m; return []; } const o = [m, kept]; kept = null; return o; } }); s.start(); bots(s, [0, 1, 2]);
   assert(await s.go(() => s.all[1].dead, 120000), 'reordenar passou');

@@ -78,7 +78,11 @@
       this.closed = false; this.listeners = {};
       this.hb = this.t.setInterval(() => this._beat(), 250);
     }
-    _setGame(g) { this.game = g; this.reg = C.registry(Object.assign({}, SESSION_MSGS, g.schemas || {})); }
+    /** O jogo pode pedir outros limites (mesa: mais mensagens, e mais paciência com quem caiu). Valem também para quem já está pareando. */
+    _setGame(g) {
+      this.game = g; if (g.limits) { Object.assign(this.limits, g.limits); for (const p of this.peers ? this.peers.values() : []) p.bucket = C.bucket(this.limits.rate, this.limits.burst, this.t.now); }
+      this.reg = C.registry(Object.assign({}, SESSION_MSGS, g.schemas || {}));
+    }
     on(ev, fn) { (this.listeners[ev] = this.listeners[ev] || []).push(fn); return this; }
     _emit(ev, ...a) {
       for (const fn of this.listeners[ev] || []) {
