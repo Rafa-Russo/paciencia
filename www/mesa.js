@@ -331,6 +331,7 @@
         // fichas de posição: a dois, quem dá as cartas também paga a menor
         const mk = won && won[p] > 0 ? [] : [g.button === p && 'D', g.sbAt === p && 'SB', g.bbAt === p && 'BB'].filter(Boolean), say = mk.length && g.folded[p] ? '' : txt;
         const key = mk.join() + '|' + say + (g.bet[p] > 0); if (f.dataset.k !== key) { f.dataset.k = key; f.innerHTML = mk.map(x => `<i class="pos ${x}" role="img" aria-label="${POS[x]}">${x}</i>`).join('') + (!mk.length && (g.bet[p] || (won && won[p])) ? chip(g.bet[p] || won[p]) : '') + '<b></b>'; f.lastChild.textContent = say; }
+        f.classList.toggle('justo', mk.length > 0 && say.length > 4);                          // ficha e texto juntos, entre duas plaquinhas
         if (say || mk.length) S.at(f, x, mineP ? y - 41 : y + 37); else f.hidden = true;
         if (!g.dealt[p]) continue;
         const face = !g.folded[p] && show, delay = fresh ? (((p - g.button - 1 + n) % n)) * PACE.card : 0;
