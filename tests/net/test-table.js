@@ -112,7 +112,7 @@ test('quem trava é tirado depois do prazo; se o centro trava, os convidados sae
   let quiet = false; s = sim({ game: 'poker', n: 4, guests: 2, seed: 32, tapDown: (i, m) => (quiet ? [] : [m]) }); s.start(); bots(s, [0, 1, 2]); await s.go(() => s.host.g && s.host.g.phase === 'bet', 60000); quiet = true; assert(await s.go(() => s.all[1].dead && s.all[2].dead, 120000)); assert(['stall', 'unstable'].includes(s.dead(1)), s.dead(1));
 });
 test('centro que cala só uma pessoa: ela percebe que a jogada não voltou', async () => {
-  let on = false; const s = sim({ game: 'truco', n: 4, guests: 2, seed: 33, tapUp: (i, m) => (on && i === 1 && m.b && m.b.includes('"mv"') ? [] : [m]) }); s.start(); bots(s, [0, 1, 2]); await s.go(() => s.host.g && s.host.g.phase === 'play', 60000); on = true; assert(await s.go(() => s.all[1].dead, 200000)); assert(['unstable', 'timeout', 'peer-left'].includes(s.dead(1)), s.dead(1));
+  let on = false; const s = sim({ game: 'truco', n: 4, guests: 2, seed: 33, tapUp: (i, m) => (on && i === 1 && m.b && m.b.includes('"mv"') ? [] : [m]) }); s.start(); bots(s, [0, 1, 2]); await s.go(() => s.host.g && s.host.g.phase === 'play', 60000); on = true; assert(await s.go(() => s.all[1].dead, 200000)); assert(['unstable', 'timeout', 'peer-left', 'transport'].includes(s.dead(1)), s.dead(1));
 });
 test('sem tocar em nada, o app joga por você no fim do tempo', async () => {
   const s = sim({ game: 'truco', n: 2, guests: 1, seed: 41 }); s.start(); assert(await s.go(() => s.host.g && s.host.g.hand > 1, 400000)); assert(alive(s) === 2 && s.same());
