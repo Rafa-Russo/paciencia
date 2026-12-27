@@ -1422,7 +1422,7 @@ async function startMesa(id, resume) {
   let live = true;
   MS = Mesa.start(id, {
     board, root: $('#mesaBoard'), card: n => buildCardEl(n), ratio: () => DECKS[prefs.deck].ratio, ownBack: () => prefs.back === 'tema', rnd, calm: toCalm, toast, money,
-    paused: () => menuOpen() || document.hidden, level: () => prefs.tier || 'any', keep: o => { live = !!o; lsSet('pac2.mesa', o ? JSON.stringify(o) : ''); },
+    menu: () => $('#new').click(), paused: () => menuOpen() || document.hidden, level: () => prefs.tier || 'any', keep: o => { live = !!o; lsSet('pac2.mesa', o ? JSON.stringify(o) : ''); },
     stat(game, won) {
       const all = loadStats(), r = all[game] && typeof all[game] === 'object' ? all[game] : {}, streak = won ? (safeInt(r.streak) || 0) + 1 : 0;
       all[game] = { games: (safeInt(r.games) || 0) + 1, wins: (safeInt(r.wins) || 0) + (won ? 1 : 0), streak, best: Math.max(safeInt(r.best) || 0, streak) }; lsSet('pac2.stats', JSON.stringify(all));

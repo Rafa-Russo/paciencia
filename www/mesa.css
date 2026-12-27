@@ -48,6 +48,11 @@
 #mesaBoard .balao.d0::after{left:calc(50% - 10px);bottom:-8px}
 #mesaBoard .aviso{z-index:60;padding:7px 20px;border-radius:7px;background:#232a28;border:5px solid #8a5a34;color:#f4f1e6;font-size:26px;line-height:30px;text-align:center;box-shadow:0 5px 10px rgba(0,0,0,.6);pointer-events:none}
 #mesaBoard .aviso small{display:block;font-size:19px;line-height:23px;color:#ffd45c}
+/* fim de partida */
+#mesaBoard .veu{background:rgba(8,5,3,.62);z-index:44;-webkit-mask-image:linear-gradient(#000 calc(100% - 70px),transparent);mask-image:linear-gradient(#000 calc(100% - 70px),transparent)}
+#mesaBoard .veu.lado{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 70px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 70px),transparent)}
+#mesaBoard .fim{z-index:45;box-sizing:border-box;padding-top:17px;font-size:36px;line-height:40px;pointer-events:auto}
+#mesaBoard .fim small{font-size:23px;line-height:28px}
 #mesaBoard .nota{white-space:nowrap;text-align:center;font-size:19px;line-height:24px;color:#ffdf8c;pointer-events:none;text-shadow:0 1px 3px #000;z-index:40}
 #mesaBoard .nota.vez{padding:2px 16px 3px;border-radius:14px;background:#ffd45c;color:#3a1d10;text-shadow:none;box-shadow:0 2px 5px rgba(0,0,0,.45)}
 #mesaBoard .bt{z-index:50;border:0;margin:0;padding:0 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:5px;font:inherit;font-size:26px;line-height:28px;color:#fbf3dd;background:#a12d28;box-shadow:0 3px 6px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.2);cursor:pointer;touch-action:manipulation;transition:opacity .15s,filter .15s}

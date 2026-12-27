@@ -10,6 +10,7 @@
 - **Pedido de truco:** um balão de papel que sai de quem pediu. Nunca cobre a vira nem a manilha, que são o que a pessoa precisa ver para responder.
 - **De quem é a vez:** três sinais juntos. A plaquinha da pessoa cresce e fica amarela, um texto diz "Vez de Bia" ou "Sua vez", e no truco as suas cartas ficam apagadas até chegar a sua vez.
 - **Posições no poker:** fichas `D` (dealer, clara), `SB` (azul) e `BB` (vermelha) ao lado da aposta de cada um. A dois, a mesma pessoa tem `D` e `SB`.
+- **Fim de partida:** quadro no centro, com a mesa escurecida. "Revanche" mantém as mesmas pessoas e "Novo jogo" abre a lista. No poker, quem cai antes do fim também pode assistir.
 - **Fonte:** Barlow Condensed (`fonts/placa.woff2`). Nada de letra à mão.
 - As mesas têm cores próprias e não mudam com o tema do app. As cartas seguem o baralho e o verso escolhidos nas configurações.
 

@@ -30,7 +30,9 @@ for(const mode of ['tr2','tr4']){
   P.startMesa(mode);await wait(50);let over=0,bad=[],hands=0,down=0,ans=0,missed=0;
   for(let i=0;i<40000&&over<4&&bad.length<4;i++){
     await wait(150);const m=P.MS,g=m.g;bad.push(...leak());
-    if(g.phase==='over'){hands+=g.hand;over++;await wait(2600);if(!id('again')||q('#mesaBoard .aviso').hidden){bad.push('sem fim');break}tap(id('again'));await wait(60);if(P.MS.g.score.join()!=='0,0')bad.push('não recomeçou');continue}
+    if(g.phase==='over'){hands+=g.hand;over++;await wait(4600);const f=q('#mesaBoard .fim'),who=JSON.stringify([...qa('#mesaBoard .papel')].map(x=>x.textContent));if(!id('again')||!f||f.hidden){bad.push('sem fim');break}
+      const r=f.getBoundingClientRect(),o=q('#board').getBoundingClientRect();if(Math.abs(r.left+r.right-o.left-o.right)>4||Math.abs(r.top+r.bottom-o.top-o.bottom)>6)bad.push('fim fora do centro');if(qa('#mesaBoard .bt').some(b=>{const z=b.getBoundingClientRect();return z.top<r.top||z.bottom>r.bottom}))bad.push('botão fora do fim');
+      if(!tap(id('menu'))||!q('#sheetNew.on'))bad.push('novo jogo não abre a lista');q('#closeNew').click();await wait(30);if(!tap(id('again')))missed++;await wait(60);if(P.MS.g.score.join()!=='0,0'||!f.hidden)bad.push('não recomeçou');if(who!==JSON.stringify(qa('#mesaBoard .papel').map(x=>x.textContent)))bad.push('revanche com outras pessoas');continue}
     const r=R();
     if(r<.02){P.prefs.deck=pick(['indice','ingles','realista']);P.applyPrefs(true)}
     else if(r<.04){q('#cfg').click();const a=JSON.stringify([g.table,g.tricks,g.phase]);await wait(3000);if(JSON.stringify([m.g.table,m.g.tricks,m.g.phase])!==a)bad.push('jogou com o menu aberto');q('#closeCfg').click()}
@@ -59,7 +61,8 @@ for(const mode of ['pk4','pk6']){
   for(let i=0;i<60000&&over<2&&bad.length<4;i++){
     await wait(150);const m=P.MS,g=m.g;bad.push(...leak());
     if(g.stacks.reduce((a,b)=>a+b,0)+(['done','over'].includes(g.phase)?0:Poker.pot(g))!==n*1500)bad.push('fichas');
-    if(g.phase==='over'){hands+=g.hand;over++;await wait(400);if(q('#mesaBoard .aviso[role=status]').hidden)bad.push('sem fim');tap(id('again'));await wait(60);if(P.MS.g.hand!==1)bad.push('não recomeçou');continue}
+    if(g.phase==='over'){hands+=g.hand;over++;await wait(5200);if(!q('#mesaBoard .fim')||q('#mesaBoard .fim').hidden)bad.push('sem fim');if(id('watch'))bad.push('assistir depois do fim');tap(id('again'));await wait(60);if(P.MS.g.hand!==1)bad.push('não recomeçou');continue}
+    if(id('watch')){if(!tap(id('watch')))missed++;await wait(50);continue}
     if(!g.dealt[0]){watched++;if(stuck(g))bad.push('parado sem mim');continue}
     const r=R();if(r<.02){P.prefs.deck=pick(['indice','ingles','realista']);P.applyPrefs(true)}else if(r<.05)tap(q('#hintBtn'));
     if(g.turn!==0){if(stuck(g))bad.push('parado '+g.phase);if(bt().some(b=>['fold','call','raise'].includes(b.dataset.id)))bad.push('botão fora da vez');continue}still=0;
@@ -71,10 +74,16 @@ for(const mode of ['pk4','pk6']){
   ok(`${mode}: 2 torneios por toque (${hands} mãos, ${raises} aumentos, ${watched} vezes assistindo)`,over===2&&!bad.length,bad.slice(0,4)+' fim '+over);ok(`${mode}: nada tapa o que se toca`,!missed,missed);
 }
 // gravação do poker
-for(let i=0;i<3000&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(150);if(!P.MS.g.dealt[0])await P.startMesa('pk6');if(P.MS.g.turn===0){const c=Poker.can(P.MS.g,0);P.MS.act(0,{do:c.check?'check':'call'})}}
+for(let i=0;i<3000&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(150);if(!P.MS.g.dealt[0]||id('watch'))await P.startMesa('pk6');if(P.MS.g.turn===0&&P.MS.g.table.length<3){const c=Poker.can(P.MS.g,0);P.MS.act(0,{do:c.check?'check':'call'})}}
 {const part=(g,H)=>JSON.stringify([g.stacks,g.total,g.folded,g.button,g.hand,g.out,H]),a=part(P.MS.g,P.MS.H),raw=JSON.parse(localStorage.getItem('pac2.mesa')),mk=s=>{const S=Mesa.start('pk6',{board:q('#board'),root:document.createElement('div'),card:()=>document.createElement('div'),ratio:()=>1.4,ownBack:()=>true,rnd:Math.random,calm:()=>true,toast(){},money:String,paused:()=>true,level:()=>'any',keep(){},stat(){}},s);const r=[part(S.g,S.H),S.g.hand];S.stop();return r};
- ok('poker volta igual ao que estava',mk(raw)[0]===a);
+ {const b=mk(raw)[0];ok('poker volta igual ao que estava',b===a,a+' >>> '+b+' '+JSON.stringify(raw.acts)+' '+P.MS.g.phase+' t'+P.MS.g.turn+' mesa '+P.MS.g.table.length);}
  ok('poker: gravação estragada começa outro torneio',[null,{},{...raw,stacks:[9000,0,0,0,0,0]},{...raw,stacks:[1e9,0,0,0,0,0]},{...raw,stacks:raw.stacks.map(String)},{...raw,out:[0]},{...raw,button:7},{...raw,deck:raw.deck.map(()=>3)},{...raw,acts:[[0,'raise',1e9]]},{...raw,acts:[null]}].every(t=>{try{return mk(t)[1]===1}catch(e){return false}}))}
+
+// perder tudo, fechar o app antes do próximo passo e voltar: a derrota conta uma vez só
+{const cs=s=>s.split(' ').map(x=>'SHDC'.indexOf(x.slice(-1))*13+({A:1,J:11,Q:12,K:13}[x.slice(0,-1)]||+x.slice(0,-1))-1);let losses=0,kept=null;
+ const saved={id:'pk4',names:['Você','Bia','Léo','Duda'],stacks:[200,1800,2000,2000],button:0,hand:9,out:[],deck:cs('10S JH QD 4C 4D 2H 7S 9S 8S AH KC AD AC'),acts:[[3,'raise',900],[0,'call'],[1,'fold'],[2,'fold']]};
+ const host={board:q('#board'),root:document.createElement('div'),card:()=>document.createElement('div'),ratio:()=>1.4,ownBack:()=>true,rnd:Math.random,calm:()=>true,toast(){},money:String,menu(){},paused:()=>false,level:()=>'any',keep:o=>{kept=JSON.parse(JSON.stringify(o))},stat:(k,w)=>{if(!w)losses++}};
+ let m=Mesa.start('pk4',host,saved);for(let i=0;i<400&&!losses;i++)await wait(100);await wait(200);m.stop();const once=losses;m=Mesa.start('pk4',host,kept);await wait(30000);m.stop();ok('perder e fechar o app conta uma derrota só',once===1&&losses===1,[once,losses])}
 
 // medidas: nada fora da mesa nem botão em cima de botão ou das cartas da mão, em qualquer tamanho
 {const b=q('#board'),was=b.style.cssText,bad=[];
@@ -92,7 +101,7 @@ for(let i=0;i<3000&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(1
 // a vez: uma plaquinha só, no lugar dela, e o texto diz quem é; ninguém joga antes de as cartas chegarem
 {const bad=[];for(const mode of ['tr2','tr4','pk6']){await P.startMesa(mode);const at0=JSON.stringify(P.MS.g.table||[])+P.MS.g.turn;let t=0;while(P.MS.busy&&t<9000){await wait(100);t+=100;if(P.MS.busy&&JSON.stringify(P.MS.g.table||[])+P.MS.g.turn!==at0)bad.push(mode+' jogou na distribuição')}if(t<1000)bad.push(mode+' começou cedo: '+t);
   let last='',since=0,quick=0,turns=0;for(let i=0;i<400;i++){await wait(100);const m=P.MS,g=m.g;if(!m.busy&&g.phase==='ask'&&Truco.can(g,0).answer){m.act(0,{do:'accept'});last='';continue}
-    if(g.dealt&&!g.dealt[0]){P.stopMesa();await P.startMesa(mode);last='';continue}
+    if(g.dealt&&(!g.dealt[0]||id('watch'))){P.stopMesa();await P.startMesa(mode);last='';continue}
     if(m.busy||!['bet','play'].includes(g.phase)){last='';continue}
     const who=g.turn,k=who+'/'+g.hand+'/'+(g.tricks?g.tricks.length:g.table.length)+'/'+JSON.stringify(g.bet||g.table.length)+(g.folded||'');if(k!==last){if(last&&since<900&&!quickMe)quick++;last=k;since=0;turns++}else since+=100;var quickMe=who===0;
     const on=qa('#mesaBoard .papel.vez').filter(x=>!x.hidden),note=qa('#mesaBoard .nota').filter(x=>!x.hidden).map(x=>x.textContent).join(' ');
