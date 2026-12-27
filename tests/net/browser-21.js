@@ -36,11 +36,11 @@ const shot = (p, n) => DIR && p.screenshot({ path: path.join(DIR, n + '.png') })
     await click(A, 'São iguais'); await click(B, 'São iguais');
     const bet = p => until(p, () => __pac.TN && __pac.TN.ctl.phase === 'bet' && !__pac.TN.ctl.bets[__pac.TN.ctl.me]);
     ok('mesa abre nos dois', await bet(A) && await bet(B));
-    ok('nome do outro entra como texto', await A.evaluate(() => !document.querySelector('#bjBoard b') && document.querySelector('#bjBoard .tot').textContent.startsWith('<b>Bia')));
+    ok('nome do outro entra como texto', await A.evaluate(() => !document.querySelector('#bjBoard .who *') && document.querySelector('#bjBoard .who').textContent.startsWith('<b>Bia')));
     await sleep(250); await shot(A, 'n1');
     await A.evaluate(() => document.querySelectorAll('#bjBoard .chip')[2].click()); await click(A, 'Apostar', '#bjBoard'); await sleep(200);
-    ok('avisa que espera o outro apostar', await A.evaluate(() => /Esperando .*apostar/.test(document.querySelector('#bjBoard .msg').textContent) && !document.querySelector('#bjBoard .ctl button')));
-    ok('B vê a aposta de A', await B.evaluate(() => /apostou 150/.test(document.querySelector('#bjBoard .tot').textContent)));
+    ok('avisa que espera o outro apostar', await A.evaluate(() => /Esperando .*apostar/.test(document.querySelector('#bjBoard .note').textContent) && !document.querySelector('#bjBoard .ctl button')));
+    ok('B vê a aposta de A', await B.evaluate(() => /apostou 150/.test(document.querySelector('#bjBoard .who').textContent)));
     const table = p => p.evaluate(() => JSON.stringify(__pac.TN.ctl.seats.map(s => [s.bank, s.shoe, s.dealer])));
     let hands = 0, same = true, peek = 0, domBad = 0, shots = { play: 0, wait: 0, done: 0 };
     const act = p => p.evaluate(() => {

@@ -1186,21 +1186,136 @@ function start21() {
   board.classList.add('bjmode');
   $('#gname').textContent = '21'; $('#timeLbl').textContent = 'FICHAS'; $('#movesLbl').textContent = 'APOSTA';
   $('#undo').disabled = true; $('#finish').classList.remove('on');
-  const mk = (cls, tag = 'div') => { const e = document.createElement(tag); e.className = cls; toBoard.append(e); return e; };
-  const spot = () => { const e = document.createElement('div'); e.className = 'slot'; toBoard.append(e); return e; };
-  TO.ui = { spots: [spot(), spot()], dealer: mk('tot'), hands: [mk('tot'), mk('tot')], msg: mk('msg'), ctl: mk('ctl') };
-  TO.ui.msg.setAttribute('role', 'status');
+  TO.ui = ui21(false);
   render21(true);
 }
-function layout21(n) {
-  const W = board.clientWidth || 360, H = board.clientHeight || 600, ratio = DECKS[prefs.deck].ratio;
-  const wide = W > H * 1.3, ctl = wide ? 64 : 128;                                     // deitado: os botões cabem em uma linha
-  const cw = Math.max(40, Math.min(120, Math.floor(W * .27), Math.floor((H - ctl - 118) / 2 / ratio))), ch = Math.round(cw * ratio);
-  const free = Math.max(0, H - ctl - 2 * ch - 118), yD = 32 + Math.round(free * .2), yP = yD + ch + 74 + Math.round(free * .4);
+/* ----- mesa: o mesmo desenho serve ao 21 sozinho e a dois (artes em 21-art.js) ----- */
+const div21 = (cls, html = '') => { const e = document.createElement('div'); e.className = cls; e.innerHTML = html; toBoard.append(e); return e; };   // html: só artes nossas
+function ui21(net) {
+  const medal = () => div21('tot', Art21.medal() + '<b></b><small></small>');
+  const ui = { sun: div21('sun', Art21.sun()), spots: [div21('slot'), div21('slot')] };
+  if (net) { ui.them = div21('who'); ui.theirBar = div21('tbar'); }
+  Object.assign(ui, { dealer: medal(), hands: [medal(), medal()], spot: div21('spot', Art21.spot() + '<div class="pile"></div><span></span>'), msg: div21('msg'), note: div21('note') });
+  if (net) ui.myBar = div21('tbar mine');
+  ui.ctl = div21('ctl'); ui.msg.setAttribute('role', 'status'); ui.note.setAttribute('role', 'status');
+  return ui;
+}
+/** Medidas da mesa. top: espaço do parceiro; bar: espaço da barra de tempo. */
+function layout21(n, top = 0, bar = 0) {
+  const W = board.clientWidth || 360, H = board.clientHeight || 600, ratio = DECKS[prefs.deck].ratio, lim = (v, a, b) => Math.max(a, Math.min(b, v));
+  const ctl = Math.round(lim(H * .275, 98, 172)), note = 26, room = H - top - ctl - note - bar - 8, gap = Math.round(lim(room * .25, 46, 106));
+  const cw = Math.floor(lim((room - gap) / 2 / ratio, 30, Math.min(116, W * .275))), ch = Math.round(cw * ratio);
+  const free = Math.max(0, room - gap - 2 * ch), yD = Math.round(top + 6 + free * .3), yP = yD + ch + gap + Math.round(free * .3);
   toBoard.style.setProperty('--cw', cw + 'px'); toBoard.style.setProperty('--ratio', ratio);
-  toBoard.classList.toggle('wide', wide);
   const area = n > 1 ? [{ x: 10, w: W / 2 - 16 }, { x: W / 2 + 6, w: W / 2 - 16 }] : [{ x: 10, w: W - 20 }];
-  return { W, H, cw, ch, yD, yP, area, all: { x: 10, w: W - 20 } };
+  const fw = Math.min(W, 460), aw = Math.floor(Math.min((ctl - 24) / 1.42, fw * .254, 116));      // cartas de jogada
+  return { W, H, cw, ch, yD, yP, ctl, aw, fw, cy: (yD + ch + yP) / 2, spot: Math.min(92, yP - yD - ch - 6), medal: Math.round(lim(cw * .74, 46, 80)), area, all: { x: 10, w: W - 20 } };
+}
+/** Onde ficam n cartas de largura w dentro da faixa a. */
+function span21(n, a, w) { const step = n > 1 ? Math.min(w * .54, (a.w - w) / (n - 1)) : 0, len = w + step * (n - 1); return { x: a.x + (a.w - len) / 2, step, len }; }
+const pop21 = (el, frames, ms, o) => { if (!toCalm() && el.animate) el.animate(frames, Object.assign({ duration: ms, easing: 'cubic-bezier(.2,.9,.3,1.2)' }, o)); };
+const POP = [{ scale: '1' }, { scale: '1.22' }, { scale: '1' }];
+/** Vira a carta no lugar. */
+function flip21(el, calm) {
+  if (calm || !el.animate) { el.classList.remove('down'); return; }
+  pop21(el, [{ scale: '1 1' }, { scale: '0 1' }, { scale: '1 1' }], 260, { easing: 'ease-in-out' }); setTimeout(() => el.classList.remove('down'), 130);
+}
+/** Medalhão: v = { n, label, cls, name } ou null. */
+function medal21(el, v, x, y, size) {
+  el.hidden = !v; if (!v) { el.dataset.n = ''; return; }
+  const n = String(v.n), changed = el.dataset.n && el.dataset.n !== n; el.dataset.n = n;
+  el.className = 'tot' + (v.cls ? ' ' + v.cls : ''); el.children[1].textContent = n; el.children[2].textContent = v.label; el.setAttribute('aria-label', `${v.name} ${n}`);
+  el.style.setProperty('--m', Math.round(size) + 'px'); el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px)`;
+  if (changed) pop21(el, POP, 280);
+}
+/** Troca os botões só quando muda o conjunto (key); senão atualiza os que estão lá. */
+function ctl21(ui, key, build, update) {
+  if (ui.key !== key) { ui.key = key; ui.ctl.className = 'ctl ' + key.split(' ')[0]; ui.ctl.replaceChildren(...build()); }
+  if (update) update(ui.ctl.children);
+}
+const btn21 = (cls, html, on) => { const b = document.createElement('button'); b.className = cls; b.innerHTML = html; b.onclick = on; return b; };
+/** Botão largo com cara de carta: [texto, valor] em cima da arte. */
+function wide21(g, w, kind, lines, on, tilt) {
+  const h = Math.round(Math.min(g.ctl * .62, 104)), b = btn21('wcard' + (lines[2] ? ' big' : ''), Art21.wide(w, h, kind) + (lines[1] ? Art21.chip(lines[1], true) : '') + '<span></span>', on);
+  b.style.cssText = `width:${w}px;height:${h}px;rotate:${tilt}deg;font-size:${Math.round(Math.max(13, Math.min(18, w / 8.6)))}px`; b.lastChild.textContent = lines[0]; if (lines[2]) { const v = document.createElement('b'); v.textContent = ' ' + lines[2]; b.lastChild.append(v); }
+  return b;
+}
+/** As quatro jogadas, em leque. */
+function fan21(ui, g, can, act) {
+  ctl21(ui, `fan ${g.W}x${g.H}`, () => ACTS21.map(([k, name], i) => {
+    const b = btn21('act', Art21.action(k, name), () => { pop21(b, [{ translate: '0 0' }, { translate: `0 ${-g.aw * .3}px` }, { translate: '0 0' }], 260); act(k); }), gap = Math.min(g.aw * .935, (g.fw - g.aw - 16) / 3), d = i - 1.5;
+    b.dataset.act = k; b.style.cssText = `width:${g.aw}px;height:${Math.round(g.aw * 1.42)}px;left:${Math.round(g.W / 2 + d * gap - g.aw / 2)}px;top:${Math.round(6 + Math.abs(d) * Math.abs(d) * g.aw * .055)}px;rotate:${d * 4.6}deg;animation-delay:${i * 45}ms`;
+    return b;
+  }), kids => { for (const b of kids) { b.disabled = !can[b.dataset.act]; b.classList.remove('hint'); } });
+}
+/** Fichas e os dois botões da aposta. */
+function bets21(ui, g, s, bet, set, name, go) {
+  const w = Math.min(g.fw - 24, 420), small = g.ctl < 130;
+  ctl21(ui, `bets ${g.W}x${g.H}`, () => {
+    const c = Math.round(Math.min(g.ctl * .4, 64)), h = Math.round(g.ctl - c - (small ? 14 : 26));
+    const chips = CHIPS.map(v => { const b = btn21('chip', Art21.chip(v), () => { fly21(ui, b, v); set(v); }); b.style.cssText = `width:${c}px;height:${c}px`; b.setAttribute('aria-label', `Somar ${v} à aposta`); return b; });
+    const mk = (part, kind, text, on) => { const x = wide21({ ctl: h / .62 }, Math.round((w - 10) * part), kind, [text], on, 0); return x; };
+    return [...chips, mk(.36, 'split', 'Limpar', () => set(0)), mk(.64, 'hit', name, go)];
+  }, kids => { CHIPS.forEach((v, i) => { kids[i].disabled = bet + v > s.bank; }); kids[4].disabled = !bet; kids[5].disabled = bet < T21.MIN; });
+}
+/** A ficha tocada voa até o círculo. */
+function fly21(ui, from, v) {
+  if (toCalm() || !from.animate) return;
+  const a = from.getBoundingClientRect(), b = ui.spot.getBoundingClientRect(), o = toBoard.getBoundingClientRect(), e = div21('fly', Art21.chip(v));
+  e.style.cssText = `left:${a.left - o.left}px;top:${a.top - o.top}px;width:${a.width}px;height:${a.height}px`;
+  const dx = b.left + b.width / 2 - a.left - a.width / 2, dy = b.top + b.height / 2 - a.top - a.height / 2;
+  const end = () => e.remove(); e.animate([{ transform: 'none' }, { transform: `translate(${dx}px,${dy}px) scale(.6) rotate(200deg)` }], { duration: 260, easing: 'cubic-bezier(.3,.7,.4,1)' }).onfinish = end; setTimeout(end, 500);
+}
+function burst21(ui, g) {
+  if (toCalm() || !ui.msg.animate) return;
+  for (let i = 0; i < 9; i++) {
+    const e = div21('fly', Art21.chip(CHIPS[i % 4], true)), z = 18 + (i * 7) % 16, a = Math.PI * (1.08 + .84 * i / 8), r = g.W * (.3 + (i % 3) * .08);
+    e.style.cssText = `left:${g.W / 2 - z / 2}px;top:${g.cy - z / 2}px;width:${z}px;height:${z}px`;
+    const x = Math.cos(a) * r, y = Math.sin(a) * r * .7, end = () => e.remove();
+    e.animate([{ transform: 'scale(.4)', opacity: 1 }, { transform: `translate(${x}px,${y}px) rotate(${200 + i * 40}deg)`, opacity: 1, offset: .45, easing: 'ease-in' }, { transform: `translate(${x * 1.25}px,${y + g.H * .3}px) rotate(${420 + i * 50}deg)`, opacity: 0 }], { duration: 900 + i * 25, easing: 'cubic-bezier(.1,.7,.3,1)' }).onfinish = end; setTimeout(end, 1500);
+  }
+}
+let count21 = 0;
+/** Saldo no placar: conta até o valor novo quando você ganha. */
+function bank21(to, up) {
+  const el = $('#time'), from = parseInt(el.textContent.replace(/\D/g, ''), 10); cancelAnimationFrame(count21);
+  if (!up || toCalm() || !(to > from)) { el.textContent = money(to); return; }
+  const t0 = performance.now(), step = t => { const k = Math.min(1, Math.max(0, (t - t0) / 600)); el.textContent = money(from + (to - from) * (1 - (1 - k) ** 3)); if (k < 1) count21 = requestAnimationFrame(step); };
+  count21 = requestAnimationFrame(step);
+}
+const say21 = v => (v.soft && v.t < 21 ? { n: v.t, label: `ou ${v.t - 10}` } : { n: v.t });
+/** Desenha a mesa. v: { s, over, bet: valor no círculo, betting, note, tip } */
+function paint21(ui, g, v) {
+  const s = v.s, over = v.over, two = s.hands.length > 1, m = g.medal;
+  ui.sun.style.transform = `translate(${g.W / 2}px,${g.cy}px) translate(-50%,-50%)`;
+  ui.spots.forEach((e, k) => { e.hidden = !v.betting; e.style.transform = `translate(${Math.round((g.W - g.cw) / 2)}px,${k ? g.yP : g.yD}px)`; });
+  // total ao lado das cartas; se elas ocupam a largura toda, desce para o canto de baixo, sem tapar o número
+  const place = (sp, y, right, size) => { const x = right ? Math.min(g.W - size - 7, sp.x + sp.len + 26) : Math.max(7, sp.x - size - 26), hit = right ? sp.x + sp.len > x - 2 : sp.x < x + size + 2; return [x, hit ? y + g.ch - size * .72 : y + (g.ch - size) / 2]; };
+  if (s.dealer.length) {
+    const n = over ? s.dealer.length : 2, t = T21.total(s, over ? s.dealer : [s.dealer[0]]), d = over ? { n: t.t } : say21(t), [x, y] = place(span21(n, g.all, g.cw), g.yD, true, m * .9);
+    medal21(ui.dealer, { n: d.n, label: over && t.t > 21 ? 'estourou' : d.label || 'banca', name: 'Banca', cls: over && t.t > 21 ? 'out' : '' }, x, y, m * .9);
+  } else medal21(ui.dealer, null);
+  ui.hands.forEach((el, k) => {
+    const h = s.hands[k]; if (!h) { medal21(el, null); return; }
+    const t = T21.total(s, h.cards), sp = span21(h.cards.length, g.area[k], g.cw), back = k === 0 ? s.back || 0 : 0, r = over && h.res ? h.res : t.t > 21 ? 'bust' : '', d = say21(t), size = two ? m * .84 : m;
+    const [x, y] = two ? [Math.max(2, sp.x - size * .3), g.yP + g.ch - size * .72] : place(sp, g.yP, false, size), cur = s.phase === 'play' && k === s.cur;
+    medal21(el, { n: r ? t.t : d.n, label: r ? RES21[r].toLowerCase() : d.label || (two ? (cur ? 'agora' : k > s.cur && s.cur >= 0 ? 'depois' : 'pronta') : 'você'), name: two ? `Mão ${k + 1}` : 'Você',
+      cls: r && h.pay > h.bet ? 'good' : r && h.pay + back < h.bet ? 'out' : two && cur ? 'cur' : '' }, x, y, size);
+    if (over && h.pay > h.bet) h.cards.forEach(i => { const c = toEls.get((v.tag || '') + i) || toEls.get(i); if (c) c.classList.add('lit'); });
+  });
+  // aposta no centro, ou a faixa do resultado
+  ui.spot.hidden = over; ui.spot.style.cssText = `--s:${g.spot}px;transform:translate(${Math.round((g.W - g.spot) / 2)}px,${Math.round(g.cy - g.spot / 2)}px)`;
+  const pile = ui.spot.children[1], key = String(v.bet);
+  if (pile.dataset.key !== key) { pile.dataset.key = key; pile.innerHTML = Art21.stack(v.bet, 5).reverse().map((c, i) => `<i style="bottom:${i * 11}%">${Art21.chip(c)}</i>`).join(''); pop21(pile, [{ scale: '1' }, { scale: '1.14' }, { scale: '1' }], 200); }
+  ui.spot.children[2].textContent = v.bet ? money(v.bet) : 'aposte';
+  const bj = over && s.net > 0 && s.hands.some(h => h.res === 'bj'), text = !over ? '' : s.net > 0 ? `${bj ? 'Blackjack! +' : 'Ganhou '}${money(s.net)}` : s.net < 0 ? `Perdeu ${money(-s.net)}` : 'Empate';
+  if (ui.msg.dataset.key !== text) {
+    ui.msg.dataset.key = text; ui.msg.innerHTML = text ? Art21.ribbon(s.net > 0 ? 'win' : s.net < 0 ? 'lose' : 'push', text) : '';
+    if (text && !v.instant) { pop21(ui.msg, [{ scale: '.3', opacity: 0 }, { scale: '1.08', opacity: 1, offset: .6 }, { scale: '1', opacity: 1 }], s.net > 0 ? 420 : 260); if (s.net > 0) burst21(ui, g); }
+  }
+  const mw = Math.min(g.W, 430, (g.yP - g.yD - g.ch + 10) * 4.24); ui.msg.style.cssText = `width:${mw}px;left:${(g.W - mw) / 2}px;top:${Math.round(g.cy - mw * .118)}px`;
+  ui.note.style.top = g.yP + g.ch + 4 + 'px'; ui.note.textContent = v.note || ''; ui.note.className = 'note' + (v.quiet ? ' quiet' : '');
+  ui.ctl.style.height = g.ctl + 'px';
 }
 /** instant: sem animação (abrir, girar a tela, trocar o baralho). */
 function render21(instant) {
@@ -1208,8 +1323,8 @@ function render21(instant) {
   const s = TO.s, g = layout21(s.hands.length), ui = TO.ui, over = s.phase === 'done', calm = instant || toCalm();
   const want = [], keep = new Set();
   const row = (cards, a, y, hidden, dim) => {
-    const step = cards.length > 1 ? Math.min(g.cw * .56, (a.w - g.cw) / (cards.length - 1)) : 0, x0 = a.x + (a.w - g.cw - step * (cards.length - 1)) / 2;
-    cards.forEach((i, k) => want.push({ i, x: Math.round(x0 + k * step), y, z: k + 1, down: hidden && k === 1, dim }));
+    const sp = span21(cards.length, a, g.cw);
+    cards.forEach((i, k) => want.push({ i, x: Math.round(sp.x + k * sp.step), y, z: k + 1, down: hidden && k === 1, dim }));
   };
   s.hands.forEach((h, k) => row(h.cards, g.area[k], g.yP, false, s.phase === 'play' && s.hands.length > 1 && k !== s.cur));
   if (s.dealer.length) row(s.dealer, g.all, g.yD, !over, false);
@@ -1228,48 +1343,31 @@ function render21(instant) {
     keep.add(c.i);
     el.style.transition = calm ? 'none' : '';
     el.style.transitionDelay = n < 0 ? '0ms' : (n + (reveal && s.dealer.length > 2 && !TO.dealt ? 1 : 0)) * STEP21 + 'ms';
-    if (flip) el.classList.remove('down');
+    if (flip) flip21(el, calm);
     el.style.transform = `translate3d(${c.x}px,${c.y}px,0)`; el.style.zIndex = c.z; el.classList.toggle('dim', c.dim);
   }
   toEls.forEach((el, i) => { if (!keep.has(i)) { el.remove(); toEls.delete(i); } });
   TO.dealt = false;
   const pause = reveal ? (fresh.length + 1) * STEP21 + 120 : 0;
   clearTimeout(toTimer);
-  if (over && !TO.shown && pause) { TO.wait = true; panel21(g); toTimer = setTimeout(() => { if (!TO) return; TO.wait = false; TO.shown = true; panel21(layout21(TO.s.hands.length)); }, pause); return; }
+  if (over && !TO.shown && pause) { TO.wait = true; panel21(g); toTimer = setTimeout(() => { if (!TO) return; TO.wait = false; TO.shown = true; panel21(layout21(TO.s.hands.length), false, true); }, pause); return; }
   TO.wait = false; if (over) TO.shown = true;
-  panel21(g);
+  panel21(g, calm);
 }
 /** Totais, mensagem, botões e placar. */
-function panel21(g) {
-  const s = TO.s, ui = TO.ui, wait = TO.wait, over = s.phase === 'done' && !wait;
-  const say = v => (v.soft && v.t < 21 ? `${v.t - 10} ou ${v.t}` : String(v.t));
-  const put = (el, text, x, y, cls) => { el.textContent = text; el.className = 'tot' + (cls ? ' ' + cls : ''); el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,0)`; el.hidden = !text; };
-  put(ui.dealer, s.dealer.length ? 'Banca ' + (over ? T21.total(s, s.dealer).t : say(T21.total(s, [s.dealer[0]]))) : '', g.W / 2, g.yD - 28);
-  ui.hands.forEach((el, k) => {
-    const h = s.hands[k]; if (!h) { put(el, '', 0, 0); return; }
-    const a = g.area[k], t = T21.total(s, h.cards), two = s.hands.length > 1;
-    put(el, (over ? RES21[h.res] + ' ' : two ? '' : 'Você ') + (over ? t.t : say(t)) + (two ? ` · ${money(h.bet)}` : ''), a.x + a.w / 2, g.yP - 28,
-      over ? (h.pay > h.bet ? 'good' : h.pay < h.bet ? 'bad' : '') : two && k === s.cur ? 'cur' : '');
-  });
-  ui.spots.forEach((e, k) => { e.hidden = s.phase !== 'bet'; e.style.transform = `translate(${Math.round((g.W - g.cw) / 2)}px,${k ? g.yP : g.yD}px)`; });
-  ui.msg.style.top = (g.yD + g.ch + (g.yP - 28 - g.yD - g.ch - 34) / 2) + 'px';
-  ui.msg.textContent = s.phase === 'bet' ? (T21.broke(s) ? 'Suas fichas acabaram' : TO.bet ? `Aposta ${money(TO.bet)}` : 'Faça sua aposta') : over ? (s.net > 0 ? `+${money(s.net)}` : s.net < 0 ? `−${money(-s.net)}` : 'Aposta devolvida') : '';
-  ui.msg.className = 'msg' + (over && s.net > 0 ? ' good' : '');
-  // placar: o saldo só muda depois que a banca mostra as cartas
-  $('#time').textContent = money(s.bank - (wait ? s.paid : 0));
-  $('#moves').textContent = money(s.phase === 'bet' ? TO.bet : s.hands.reduce((a, h) => a + h.bet, 0));
-  const btn = btn21;
-  let kids;
-  if (T21.broke(s) && !wait) kids = [btn('Recomeçar com 1.000', () => { T21.refill(s); clear21(); TO.bet = s.bet; TO.shown = false; save21(); render21(true); }, 'main full')];
-  else if (s.phase === 'bet') {
-    kids = chips21(s, TO.bet, b => { TO.bet = b; panel21(g); });
-    kids.push(btn('Limpar', () => { TO.bet = 0; panel21(g); }, 'half', !TO.bet), btn('Distribuir', () => deal21(TO.bet), 'main half', TO.bet < T21.MIN));
-  } else if (over) kids = [btn('Mudar aposta', bet21, 'half'), btn(`Repetir ${money(T21.clampBet(s, s.bet))}`, () => deal21(T21.clampBet(s, s.bet)), 'main half')];
-  else { const c = T21.can(s); kids = ACTS21.map(([k, name]) => { const b = btn(name, () => act21(k), k === 'hit' ? 'main' : '', wait || !c[k]); b.dataset.act = k; return b; }); }
-  ui.ctl.replaceChildren(...kids);
+function panel21(g, instant, up) {
+  const s = TO.s, ui = TO.ui, wait = TO.wait, over = s.phase === 'done' && !wait, betting = s.phase === 'bet', broke = T21.broke(s) && !wait;
+  const bet = betting ? TO.bet : s.hands.reduce((a, h) => a + h.bet, 0);
+  paint21(ui, g, { s, over, bet, betting, instant, note: broke ? 'Suas fichas acabaram' : '' });
+  bank21(s.bank - (wait ? s.paid : 0), up && s.net > 0);                                 // o saldo só muda depois que a banca mostra as cartas
+  $('#moves').textContent = money(bet);
+  if (broke) ctl21(ui, `end broke ${g.W}x${g.H}`, () => [wide21(g, Math.min(g.fw - 40, 300), 'hit', ['Recomeçar com', 1000, '1.000'], () => { T21.refill(s); clear21(); TO.bet = s.bet; TO.shown = false; save21(); render21(true); }, 0)]);
+  else if (betting) bets21(ui, g, s, TO.bet, v => { TO.bet = v ? T21.clampBet(s, TO.bet + v) : 0; panel21(g); }, 'Distribuir', () => deal21(TO.bet));
+  else if (over) {
+    const again = T21.clampBet(s, s.bet), w = Math.min(g.fw - 34, 420);
+    ctl21(ui, `end ${again} ${g.W}x${g.H}`, () => [wide21(g, Math.round(w * .42), 'split', ['Mudar aposta'], bet21, -2.5), wide21(g, Math.round(w * .56), 'hit', ['Repetir', 50, money(again)], () => deal21(again), 2)]);
+  } else { const c = T21.can(s); fan21(ui, g, wait ? {} : c, act21); }
 }
-const btn21 = (text, on, cls = '', off = false) => { const b = document.createElement('button'); b.className = 'btn ' + cls; b.textContent = text; b.onclick = on; b.disabled = off; return b; };
-const chips21 = (s, bet, set) => CHIPS.map(c => { const b = btn21(money(c), () => set(T21.clampBet(s, bet + c)), 'chip c' + c, bet + c > s.bank); b.setAttribute('aria-label', `Somar ${c} à aposta`); return b; });
 function deal21(bet) {
   if (!TO || TO.wait || !T21.deal(TO.s, bet, rnd)) return;
   clear21(); TO.shown = false; TO.dealt = true; end21(); save21(); render21(false);
@@ -1292,9 +1390,9 @@ function hint21() {
   if (!a) { toast(T21.broke(s) ? 'Toque em Recomeçar para ganhar fichas novas.' : s.phase === 'bet' ? 'Some fichas e confirme a aposta.' : 'A dica vale durante a mão.'); return; }
   const h = s.hands[s.cur], t = T21.total(s, h.cards), up = T21.value(s, s.dealer[0]), v = T21.value(s, h.cards[0]);
   const mine = a === 'split' ? `par de ${v === 1 ? 'ases' : v}` : t.t + (t.soft ? ' com ás' : '');
-  ui.msg.textContent = `Com ${mine} contra ${up === 1 ? 'ás' : up}, ${SAY21[a]}`;      // no meio da mesa: um aviso por cima taparia os botões
-  ui.msg.className = 'msg tip';
-  const b = ui.ctl.querySelector(`[data-act=${a}]`); if (b) b.classList.add('hint');
+  ui.note.textContent = `Com ${mine} contra ${up === 1 ? 'ás' : up}, ${SAY21[a]}`;      // debaixo das suas cartas: um aviso por cima taparia as jogadas
+  ui.note.className = 'note tip';
+  ui.ctl.querySelectorAll('[data-act]').forEach(b => b.classList.toggle('hint', b.dataset.act === a));
 }
 
 /* ---------- Speed a dois: telas de conexão e partida em rede (protocolo em net/) ----------
@@ -1638,7 +1736,7 @@ const netOpp = () => (TN ? TN.opp : SPD.opp);
 function stop21Net() {
   if (!TN) return;
   const m = TN.mp; if (m) { TN.mp = null; if (MPX === m) MPX = null; m.leave(); }
-  clearTimeout(toTimer); TN = null; clear21(); toBoard.replaceChildren(); toBoard.classList.remove('net', 'tight');
+  clearTimeout(toTimer); TN = null; clear21(); toBoard.replaceChildren(); toBoard.classList.remove('net');
   board.classList.remove('bjmode'); $('#win').classList.remove('net', 'on'); $('#winNew').disabled = false; prefs.bj = false;
   $('#timeLbl').textContent = 'TEMPO'; $('#movesLbl').textContent = 'JOGADAS';
 }
@@ -1652,27 +1750,19 @@ function start21Net(m, ctl, name) {
   board.classList.add('bjmode'); toBoard.classList.add('net');
   $('#timeLbl').textContent = 'VOCÊ'; $('#movesLbl').textContent = [...name.toUpperCase()].slice(0, 10).join('');
   $('#undo').disabled = true; $('#finish').classList.remove('on');
-  const mk = cls => { const e = document.createElement('div'); e.className = cls; toBoard.append(e); return e; };
-  TN.ui = { spots: [mk('slot'), mk('slot')], them: mk('tot'), theirBar: mk('tbar'), dealer: mk('tot'), hands: [mk('tot'), mk('tot')], msg: mk('msg'), myBar: mk('tbar mine'), ctl: mk('ctl') };
-  TN.ui.msg.setAttribute('role', 'status');
+  TN.ui = ui21(true);
 }
-function layout21Net(n, betting) {
-  const W = board.clientWidth || 360, H = board.clientHeight || 600, ratio = DECKS[prefs.deck].ratio;
-  const wide = W > H * 1.3, tight = !wide && H < 440, oneRow = wide || (tight && !betting), ctl = oneRow ? 60 : 124;
-  const pw = wide || tight ? 26 : 38, ph = Math.round(pw * ratio), top = 30 + ph;
-  const cw = Math.max(32, Math.min(108, Math.floor(W * .26), Math.floor((H - ctl - 22 - top - 88) / 2 / ratio))), ch = Math.round(cw * ratio);
-  const free = Math.max(0, H - ctl - 22 - top - 88 - 2 * ch), yD = top + 28 + Math.round(free * .3), yP = yD + ch + 58 + Math.round(free * .35);
-  toBoard.style.setProperty('--cw', cw + 'px'); toBoard.style.setProperty('--ratio', ratio);
-  toBoard.classList.toggle('wide', oneRow); toBoard.classList.toggle('tight', tight && oneRow);
-  const area = n > 1 ? [{ x: 10, w: W / 2 - 16 }, { x: W / 2 + 6, w: W / 2 - 16 }] : [{ x: 10, w: W - 20 }];
-  return { W, H, tight, cw, ch, pw, ph, yT: 28, yD, yP, ctl, area, all: { x: 10, w: W - 20 } };
+/** A mesa a dois é a mesma, com uma faixa em cima para o parceiro e a barra de tempo acima das jogadas. */
+function layout21Net(n) {
+  const H = board.clientHeight || 600, pw = Math.round(Math.max(22, Math.min(38, H * .062))), ph = Math.round(pw * DECKS[prefs.deck].ratio);
+  return Object.assign(layout21(n, 28 + ph, 12), { pw, ph, yT: 27 });
 }
 function render21Net(instant) {
   if (!TN) return;
-  const c = TN.ctl, s = c.mine, o = c.theirs, g = layout21Net(s.hands.length, c.phase === 'bet'), calm = instant || toCalm(), want = [];
+  const c = TN.ctl, s = c.mine, o = c.theirs, g = layout21Net(s.hands.length), calm = instant || toCalm(), want = [];
   const row = (st, tag, cards, a, y, w, dim) => {
-    const step = cards.length > 1 ? Math.min(w * .56, (a.w - w) / (cards.length - 1)) : 0, x0 = a.x + (a.w - w - step * (cards.length - 1)) / 2;
-    cards.forEach((i, k) => want.push({ key: tag + i, num: i < 0 ? 0 : st.shoe[i], x: Math.round(x0 + k * step), y, z: k + 1, w, dim, down: i < 0 }));
+    const sp = span21(cards.length, a, w);
+    cards.forEach((i, k) => want.push({ key: tag + i, num: i < 0 ? 0 : st.shoe[i], x: Math.round(sp.x + k * sp.step), y, z: k + 1, w, dim, down: i < 0 }));
   };
   const over = c.phase === 'done' || c.phase === 'over' || TN.closed;
   o.hands.forEach((h, k) => row(o, 'p', h.cards, o.hands.length > 1 ? { x: k ? g.W / 2 + 6 : 10, w: g.W / 2 - 16 } : g.all, g.yT, g.pw, false));
@@ -1687,6 +1777,7 @@ function render21Net(instant) {
     const flip = reveal && x.key === 'd' + s.dealer[1];                                  // vira no lugar da carta fechada
     el.style.transform = flip ? `translate3d(${x.x}px,${x.y}px,0)` : `translate3d(${g.W}px,${-g.ch - 20}px,0)`; if (calm) el.style.transition = 'none';
     toBoard.append(el); toEls.set(x.key, el);
+    if (flip && !calm) pop21(el, [{ scale: '0 1' }, { scale: '1 1' }], 180, { easing: 'ease-out' });
   }
   if (fresh.length && !calm) void toBoard.offsetWidth;
   const keep = new Set(); let n = 0;
@@ -1700,10 +1791,10 @@ function render21Net(instant) {
   if (over && !TN.shown) {
     clearTimeout(toTimer); const pause = calm ? 0 : n * STEP21 + 350, me = TN;
     TN.wait = pause > 0;
-    const done = () => { if (TN !== me) return; TN.wait = false; TN.shown = true; panel21Net(); if (c.phase === 'over' && !TN.closed) toTimer = setTimeout(() => { if (TN === me && TN.ctl.phase === 'over') end21Net(); }, 1600); };
+    const done = () => { if (TN !== me) return; TN.wait = false; TN.shown = true; panel21Net(null, calm, true); if (c.phase === 'over' && !TN.closed) toTimer = setTimeout(() => { if (TN === me && TN.ctl.phase === 'over') end21Net(); }, 1600); };
     if (pause) toTimer = setTimeout(done, pause); else { done(); return; }
   }
-  panel21Net(g);
+  panel21Net(g, calm);
 }
 /** Barra de tempo: uma animação de CSS só (transform), que o celular desenha sem acordar o JavaScript. */
 function bar21(el, on, since, ms) {
@@ -1713,41 +1804,28 @@ function bar21(el, on, since, ms) {
   if (!on) return;
   const i = document.createElement('i'); i.style.animationDuration = ms + 'ms'; i.style.animationDelay = -Math.max(0, TN.ctl.now() - since) + 'ms'; el.append(i);
 }
-function panel21Net(g) {
-  const c = TN.ctl, s = c.mine, o = c.theirs, ui = TN.ui, wait = TN.wait, bet = c.phase === 'bet', over = (c.phase === 'done' || c.phase === 'over') && !wait;
-  g = g || layout21Net(s.hands.length, bet);
-  const say = v => (v.soft && v.t < 21 ? `${v.t - 10} ou ${v.t}` : String(v.t)), sum = x => x.hands.reduce((a, h) => a + h.bet, 0);
-  const put = (el, text, x, y, cls) => { el.textContent = text; el.className = 'tot' + (cls ? ' ' + cls : ''); el.style.transform = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,0)`; el.hidden = !text; };
-  const net = n => (n > 0 ? `+${money(n)}` : n < 0 ? `−${money(-n)}` : 'empatou');
+function panel21Net(g, instant, up) {
+  const c = TN.ctl, s = c.mine, o = c.theirs, ui = TN.ui, wait = TN.wait, betting = c.phase === 'bet', over = (c.phase === 'done' || c.phase === 'over') && !wait;
+  g = g || layout21Net(s.hands.length);
+  const sum = x => x.hands.reduce((a, h) => a + h.bet, 0), net = n => (n > 0 ? `+${money(n)}` : n < 0 ? `−${money(-n)}` : 'empatou');
+  const mineOn = c.phase === 'play' && s.phase === 'play', sent = betting && c.bets[c.me], live = !TN.closed && !c.dead, done = over && s.hands.length > 0 && !!s.hands[0].res;
   // parceiro
-  const theirs = bet ? (c.bets[c.them] ? `apostou ${money(c.bets[c.them])}` : 'apostando…') : over ? net(o.net) : o.hands.length ? o.hands.map(h => T21.total(o, h.cards).t).map(t => (t > 21 ? 'estourou' : t)).join(' e ') + ` · ${money(sum(o))}` + (o.phase === 'wait' ? ' ✓' : '') : '';
-  put(ui.them, `${TN.opp} ${theirs}`.trim(), g.W / 2, 4, over && o.net > 0 ? 'good' : '');
-  // banca e eu
-  put(ui.dealer, s.dealer.length ? 'Banca ' + (over ? T21.total(s, s.dealer).t : say(T21.total(s, [s.dealer[0]]))) : '', g.W / 2, g.yD - 26);
-  ui.hands.forEach((el, k) => {
-    const h = s.hands[k]; if (!h) { put(el, '', 0, 0); return; }
-    const a = g.area[k], t = T21.total(s, h.cards), two = s.hands.length > 1, back = over && k === 0 ? s.back : 0;
-    put(el, (over && h.res ? RES21[h.res] + ' ' : t.t > 21 ? RES21.bust + ' ' : two ? '' : 'Você ') + (over ? t.t : say(t)) + ` · ${money(h.bet)}`, a.x + a.w / 2, g.yP - 26,
-      over ? (h.pay > h.bet ? 'good' : h.pay + back < h.bet ? 'bad' : '') : two && k === s.cur ? 'cur' : '');
-  });
-  ui.spots.forEach((e, k) => { e.hidden = !bet || g.tight; e.style.transform = `translate(${Math.round((g.W - g.cw) / 2)}px,${k ? g.yP : g.yD}px)`; });
-  const mineOn = c.phase === 'play' && s.phase === 'play', sent = bet && c.bets[c.me];
-  ui.msg.style.top = (g.yD + g.ch + (g.yP - 26 - g.yD - g.ch - 34) / 2) + 'px';
-  ui.msg.className = 'msg' + (over && s.net > 0 ? ' good' : over || (bet && !sent) ? '' : ' tip wait');
-  ui.msg.textContent = over ? net(s.net) : bet ? (sent ? `Esperando ${TN.opp} apostar…` : TN.bet ? `Aposta ${money(TN.bet)}` : 'Faça sua aposta') : !wait && c.phase === 'play' && s.phase === 'wait' ? `Esperando ${TN.opp} jogar…` : '';
+  const theirs = betting ? (c.bets[c.them] ? `apostou ${money(c.bets[c.them])}` : 'apostando…') : done ? net(o.net) : o.hands.length ? o.hands.map(h => T21.total(o, h.cards).t).map(t => (t > 21 ? 'estourou' : t)).join(' e ') + ` · ${money(sum(o))}` + (o.phase === 'wait' ? ' ✓' : '') : '';
+  ui.them.textContent = `${TN.opp} ${theirs}`.trim(); ui.them.className = 'who' + (done && o.net > 0 ? ' good' : '');
+  // mesa
+  const bet = betting ? sent || TN.bet : sum(s), note = sent ? `Esperando ${TN.opp} apostar…` : !wait && c.phase === 'play' && s.phase === 'wait' ? `Esperando ${TN.opp} jogar…` : done && c.phase === 'done' && live ? 'A próxima mão já vem' : '';
+  paint21(ui, g, { s, tag: 'm', over: done, bet, betting, instant, note, quiet: true });
   // tempo
-  const L = Pac21Net.LIMITS, live = !TN.closed && !c.dead;
-  bar21(ui.myBar, live && ((bet && !sent) || (mineOn && !c.pending)), bet ? c.since : c.turn[c.me], bet ? L.BET_MS : L.ACT_MS);
-  bar21(ui.theirBar, live && ((bet && !c.bets[c.them]) || (c.phase === 'play' && o.phase === 'play')), bet ? c.since : c.turn[c.them], bet ? L.BET_MS : L.ACT_MS);
-  ui.myBar.style.bottom = g.ctl + 10 + 'px';
+  const L = Pac21Net.LIMITS;
+  bar21(ui.myBar, live && ((betting && !sent) || (mineOn && !c.pending)), betting ? c.since : c.turn[c.me], betting ? L.BET_MS : L.ACT_MS);
+  bar21(ui.theirBar, live && ((betting && !c.bets[c.them]) || (c.phase === 'play' && o.phase === 'play')), betting ? c.since : c.turn[c.them], betting ? L.BET_MS : L.ACT_MS);
+  ui.myBar.style.bottom = g.ctl + 3 + 'px';
   // placar
   $('#gname').textContent = `21\u00a0· ${Math.max(1, c.hand)} de ${L.HANDS}`;
-  $('#time').textContent = money(s.bank - (wait ? s.paid : 0)); $('#moves').textContent = money(o.bank - (wait ? o.paid : 0));
-  let kids = [];
-  if (bet && !sent) kids = [...chips21(s, TN.bet, b => { TN.bet = b; panel21Net(); }), btn21('Limpar', () => { TN.bet = 0; panel21Net(); }, 'half', !TN.bet), btn21('Apostar', () => { if (TN) c.bet(TN.bet); }, 'main half', TN.bet < T21.MIN)];
-  else if (mineOn && live) { const k = c.can(); kids = ACTS21.map(([a, name]) => { const b = btn21(name, () => { if (TN) c.act(a); }, a === 'hit' ? 'main' : '', !k[a]); b.dataset.act = a; return b; }); }
-  else if (over && c.phase === 'done' && live) kids = [mpEl('div', { cls: 'soon', text: 'A próxima mão já vem' })];
-  ui.ctl.replaceChildren(...kids);
+  bank21(s.bank - (wait ? s.paid : 0), up && s.net > 0); $('#moves').textContent = money(o.bank - (wait ? o.paid : 0));
+  if (betting && !sent && live) bets21(ui, g, s, TN.bet, v => { if (!TN) return; TN.bet = v ? T21.clampBet(s, TN.bet + v) : 0; panel21Net(); }, 'Apostar', () => { if (TN) c.bet(TN.bet); });
+  else if (mineOn && live) fan21(ui, g, c.can(), a => { if (TN) TN.ctl.act(a); });
+  else ctl21(ui, 'none', () => []);
 }
 function net21Event(ev) {
   if (!TN) return;
@@ -2128,7 +2206,7 @@ function init() {
   openSheet();
 }
 
-window.__pac = { inNet, start21Net, net21Event, get TN() { return TN; }, stop21Net, leaveNet, render21Net, get TO() { return TO; }, start21, stop21, deal21, act21, bet21, render21, hint21, toEls: () => toEls, mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
+window.__pac = { inNet, layout21, start21Net, net21Event, get TN() { return TN; }, stop21Net, leaveNet, render21Net, get TO() { return TO; }, start21, stop21, deal21, act21, bet21, render21, hint21, toEls: () => toEls, mpOpenLink, get MPX() { return MPX; }, openMp, closeMp, mpShow, startSpeedNet, spNetEvent, get mpState() { return mpState; },
   get S() { return S; }, closeTop, syncPause, get busy() { return busy; }, startSpeed, stopSpeed, spStep, spTry, speedHint, get SPD() { return SPD; }, spEls: () => spEls, manualUpdate, installUpdate, newGame, toast, requestNew, doStock, findDeal, tierOf, TIERS, CUTS, poolOf, GAMES2: GAMES, get prefs() { return prefs; }, recordWin, loadStats, renderRecords, showWin, cmpVer, checkUpdate, renderUpdate, getUpd: () => upd, analyse, exactSearch, stateKey, checkStagnation, showDead, GAMES, VARIANTS, startVariant, applyMove, undo, hintMove, describeHint, showHint, render, rebuildElements,
   insts: () => insts, where: () => where, spots: () => spots, L: () => L, prefs, applyPrefs, pileInsts: () => pileInsts, T, doStock, runAuto, setS: v => { S = v; } };
 const hot = window.claude && window.claude.hot;

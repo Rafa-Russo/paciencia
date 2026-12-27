@@ -33,7 +33,7 @@ As regras das paciências, o solucionador e a arte das cartas vêm da biblioteca
 O Speed, com as regras e o robô, é código próprio (`www/speed.js`), e as regras do 21 também (`www/21.js`). A melhor jogada do 21 vem da biblioteca [blackjack-strategy](https://github.com/gsdriver/blackjack-strategy). O resto do projeto cuida do que fica em volta: interface, animações, dica, busca de jogos sem saída, dificuldade, recordes, temas e atualização.
 
 ```
-www/            o jogo (index.html, app.js, speed.js, 21.js, icons.js, vendor/toranpu.js)
+www/            o jogo (index.html, app.js, speed.js, 21.js, 21-art.js, icons.js, vendor/toranpu.js)
 web/            o que só a versão web usa (offline, instalação, links)
 worker/         caixa do convite do Speed a dois (Cloudflare Worker)
 android/        projeto Android gerado pelo Capacitor

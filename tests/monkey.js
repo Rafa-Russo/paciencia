@@ -148,7 +148,7 @@ for(let i=0;i<2600&&!h.dead&&!g.dead;i++){
   if(h.phase==='over'&&g.phase==='over'){over++;await wait(3500);const w=document.querySelector('#win.on.net');if(!w){bad.push('sem tela de fim');break}g.again();tapEl(document.querySelector('#winNew'));await wait(600)}
   if(h.phase==='done'&&g.phase==='done'&&h.round===g.round&&J.stringify(h.seats)!==J.stringify(g.seats))bad.push('mesas diferentes');
   if(h.phase==='play'&&!h.pending&&!document.querySelector('#bjBoard .card.down'))bad.push('sem carta fechada');
-  if(document.querySelector('#bjBoard .tot i'))bad.push('nome virou marcação');
+  if(document.querySelector('#bjBoard .who i'))bad.push('nome virou marcação');
   if(bad.length>4)break;
 }
 clearInterval(tk);ok('21 a dois: macaco sem travar ('+h.round+' mãos, '+over+' partidas)',!bad.length&&h.round>10,bad.slice(0,4).join(' | ')+' '+h.phase+'/'+g.phase);
