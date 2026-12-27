@@ -44,23 +44,31 @@
       }
       return false;
     }
-    /** Quem desistiu entrega logo as chaves da mesa: as dos que ainda jogam continuam escondendo as cartas, e assim a saída dele não cancela a mão. */
-    early(f) {
-      const g = this.g, o = []; if (!g.dealt || !['bet', 'board', 'show'].includes(g.phase)) return o;
-      for (let p = 0; p < this.n; p++) if (this.keeper(p) === f && P.live(g, p)) return o;
+    /** Chaves da mesa que vão junto com a desistência de p, se quem a guarda (f) não tem mais ninguém na mão. As dos que ainda jogam continuam
+        escondendo as cartas, e assim a saída de quem desistiu não cancela a mão dos outros. */
+    parting(f, p) {
+      const g = this.g, o = []; for (let q = 0; q < this.n; q++) if (q !== p && this.keeper(q) === f && P.live(g, q)) return o;
       for (let j = g.table.length; j < 5; j++) o.push(j); return o;
     }
     spare(p) { const g = this.g, d = this.cur; if (!d.ready || !g.dealt || !g.folded[p] || !['bet', 'board', 'show'].includes(g.phase)) return false; for (let j = 0; j < this.K; j++) if ((j < 5 ? j >= g.table.length : g.dealt[(j - 5) >> 1] && !g.folded[(j - 5) >> 1]) && !d.has(p, j)) return false; return true; }
+    settled() { const g = this.g; return g.phase === 'show' || (g.phase === 'board' && this._bare()); }
+    cancel() { P.cancel(this.g); this.grace = 0; }
     actors() { return this.g && this.g.phase === 'bet' ? [this.g.turn] : []; }
     async onMove(f, m, stale) {
       if (m.p >= this.n || this.keeper(m.p) !== f) throw new NetError('cheat', 'jogada em nome de outro');
       if (stale) return;                                        // feita antes de ver a última mudança: não vale para a situação nova
       if (!this.actors().includes(m.p)) { this._late(stale, 'aposta fora da vez'); return; }
       if (m.k !== 'raise' && m.v) throw new NetError('protocol', 'aposta mal formada');
+      const js = m.k === 'fold' ? this.parting(f, m.p) : [], b = m.b === '' ? new Uint8Array(0) : m.b; if (b.length !== js.length * 32) throw new NetError('protocol', 'desistência sem as chaves da mesa');
+      for (const [i, j] of js.entries()) await this.cur.checkKey(f, j, b.slice(i * 32, i * 32 + 32));
       if (!P.act(this.g, m.p, { do: m.k, to: m.v })) throw new NetError('cheat', 'aposta inválida');
+      for (const [i, j] of js.entries()) await this.cur.addKey(f, j, b.slice(i * 32, i * 32 + 32));
       this.grace = 0; this.moved(); this._emit('played', { p: m.p, k: m.k });
     }
-    async body(p, m) { return { t: 'mv', p, k: m.do, v: m.do === 'raise' ? m.to : 0 }; }
+    async body(p, m) {
+      const ks = []; if (m.do === 'fold') for (const j of this.parting(this.me, p)) ks.push(await this.cur.key(j));
+      return { t: 'mv', p, k: m.do, v: m.do === 'raise' ? m.to : 0, b: ks.length ? C.b64u(C.concat(...ks)) : '' };
+    }
     async autoMove() { return this.body(this.me, { do: P.can(this.g, this.me).check ? 'check' : 'fold' }); }
     async botMove(p) { return this.body(p, R.poker(this.g, p, this.hand(p), { rnd: this.rnd })); }
     botMs() { return this.grace + 1200 + this.rnd() * 1000; }
@@ -69,7 +77,7 @@
     nextHand() { P.next(this.g); this.dropDeck(); }
   }
   PokerTable.sizes = [2, 3, 4, 5, 6];
-  PokerTable.moves = { mv: { p: V.int(0, 5), k: V.oneOf('fold', 'check', 'call', 'raise'), v: V.int(0, 6 * P.START) } };
+  PokerTable.moves = { mv: { p: V.int(0, 5), k: V.oneOf('fold', 'check', 'call', 'raise'), v: V.int(0, 6 * P.START), b: v => (v === '' ? '' : V.blob(160, 32)(v)) } };
   PokerTable.GAME = Object.freeze({ id: 'poker', players: Object.freeze({ min: 2, max: 6 }), schemas: TB.SCHEMAS, limits: TB.LIMITS, extra: 4 });
 
   root.PacPokerNet = Object.freeze({ GAME: PokerTable.GAME, Table: PokerTable, table: true });

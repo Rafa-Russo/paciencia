@@ -144,8 +144,13 @@
     won.forEach((v, q) => { g.stacks[q] += v; });
     end(g, { why: 'left', won, pots: [], hands: null }); return true;
   }
+  /** Mão anulada: tudo volta para quem apostou. */
+  function cancel(g) {
+    if (!['bet', 'board', 'show'].includes(g.phase)) return false; const won = g.total.slice(); won.forEach((v, q) => { g.stacks[q] += v; });
+    end(g, { why: 'void', won, pots: [], hands: null }); return true;
+  }
   function next(g) { if (g.phase !== 'done') return false; g.button = after(g, g.button, p => g.stacks[p] > 0); g.phase = 'deal'; return true; }
 
-  root.Poker = Object.freeze({ START, LEVEL_HANDS, LEVELS, create, level, deal, can, act, board, show, forfeit, next, pots, pot, strength, handName, live, active });
+  root.Poker = Object.freeze({ START, LEVEL_HANDS, LEVELS, create, level, deal, can, act, board, show, forfeit, cancel, next, pots, pot, strength, handName, live, active });
   if (typeof module !== 'undefined') module.exports = root.Poker;
 })(typeof window !== 'undefined' ? window : globalThis);

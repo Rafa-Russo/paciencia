@@ -99,6 +99,7 @@
     botMs() { return this.grace + (this.g.phase === 'play' ? 1300 + this.rnd() * 900 : 2200 + this.rnd() * 1000); }
     restMs() { return TB.TIMES.next + (this.g.result.why === 'cards' ? HOLD : 0); }
     forfeit(p) { if (this.dealing) this.dealing = false; else T.forfeit(this.g, T.team(p)); this.grace = 0; }
+    cancel() { if (this.dealing) { this.dealing = false; this.cur = null; } else T.cancel(this.g); this.grace = 0; }
     nextHand() { T.next(this.g); this.dropDeck(); this.pending = null; }
   }
   TrucoTable.sizes = [2, 4];

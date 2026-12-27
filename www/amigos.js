@@ -16,6 +16,7 @@ window.Amigos = { create(A) {
     return F;
   }
   function onEvent(e) {
+    if (e.type === 'lost') toast('Sua lista de amigos venceu por falta de uso. Adicione as pessoas de novo.', 6000);
     if (e.type === 'invite') { invite(e); return; }
     if (e.type === 'check') toast(`${e.name} entrou na sua lista. Falta conferir os emojis.`, 4000);
     if (A.state() === 'friends') A.show('friends'); else if (A.state() === 'lobby') lobby();
@@ -30,7 +31,7 @@ window.Amigos = { create(A) {
   async function look() { clearTimeout(pollT); if (document.hidden) return; const f = friends(); if (f.active) { try { await f.poll(); } catch (e) { /* sem rede: tenta depois */ } } schedule(Date.now() - touched > 10 * 60 * 1000 || A.busy() ? SELDOM : OFTEN); }
   /** Quem nunca adicionou ninguém não faz pedido nenhum. */
   function start() { if (!window.PAC_BOX_URL) return; addEventListener('pointerdown', () => { const old = Date.now() - touched > 10 * 60 * 1000; touched = Date.now(); if (old) look(); }, { capture: true, passive: true }); document.addEventListener('visibilitychange', () => { if (!document.hidden) look(); }); schedule(1500); }
-  const errText = e => ({ expired: 'Esse link já foi usado ou venceu. Peça outro.', full: 'Sua lista está cheia.', user: 'Esse é o seu próprio link. Mande para a outra pessoa.', version: 'Esse link é de outra versão do app.', gone: 'Não chegou. Talvez a pessoa tenha tirado você da lista dela.', protocol: 'Não achei um convite de amizade nesse texto.', unsupported: 'A lista de amigos precisa de internet.' }[e.code] || 'Sem conexão agora. Tente de novo.');
+  const errText = e => ({ dup: 'Essa pessoa já está na sua lista. Tire e adicione de novo se precisar.', expired: 'Esse link já foi usado ou venceu. Peça outro.', full: 'Sua lista está cheia.', user: 'Esse é o seu próprio link. Mande para a outra pessoa.', version: 'Esse link é de outra versão do app.', gone: 'Não chegou. Talvez a pessoa tenha tirado você da lista dela.', protocol: 'Não achei um convite de amizade nesse texto.', unsupported: 'A lista de amigos precisa de internet.' }[e.code] || 'Sem conexão agora. Tente de novo.');
 
   async function addFriend() {
     A.show('wait', { text: 'Preparando o link…' });
@@ -74,9 +75,10 @@ window.Amigos = { create(A) {
   function onTable(e) {
     const c = L.ctl, name = p => c.names()[p];
     switch (e.type) {
-      case 'lobby': if (L.emojis) { L.emojis = null; toast('Alguém saiu antes de começar. A mesa voltou para a sala.', 3500); } L.seats = e.seats; L.me = e.me; L.oked = false; lobby(); break;
+      case 'lobby': if (L.emojis && !L.host) toast('Alguém saiu antes de começar. A mesa voltou para a sala.', 3500); L.emojis = null; L.all = false; L.seats = e.seats; L.me = e.me; L.oked = false; lobby(); break;
+      case 'aborted': if (e.name && e.why !== 'kick') toast(`${e.name} ${{ mute: 'não respondeu', cheat: 'mandou algo inválido' }[e.why] || 'saiu'} antes de começar. A mesa voltou para a sala.`, 5000); break;
       case 'setup': A.show('wait', { text: 'Preparando a mesa…' }); break;
-      case 'code': L.oks = []; L.emojis = e.emojis; L.seats = e.seats; L.me = e.me; A.show('code'); break;
+      case 'code': L.oks = []; L.all = false; L.emojis = e.emojis; L.seats = e.seats; L.me = e.me; A.show('code'); break;
       case 'friends': L.all = e.all; if (A.state() === 'code') A.show('code'); break;
       case 'oks': L.oks = e.oks; if (A.state() === 'code') A.show('code'); break;
       case 'match': if (!L.on) { L.on = true; A.startNet(L.m, c, L.game); } else A.board(e); break;
@@ -89,7 +91,8 @@ window.Amigos = { create(A) {
     }
   }
   /** Tirar alguém troca o link do grupo, para a pessoa não voltar por ele. */
-  async function kick(p) { const l = L; l.ctl.remove(p); if (!l.code) return; l.code = null; lobby(); const c = await l.m._openRoom().catch(() => null); if (L !== l) return; l.code = c; l.solo = !c; invited = new Set(); lobby(); }
+  async function kick(p) { L.ctl.remove(p); await relink(); }
+  async function relink() { const l = L; if (!l || !l.code) return; l.code = null; lobby(); const c = await l.m._openRoom().catch(() => null); if (L !== l) return; l.code = c; l.solo = !c; invited = new Set(); lobby(); }
   const lobby = () => { if (L && L.ctl.phase === 'lobby') A.show('lobby'); };
   const closed = () => { L = null; };
 
@@ -115,7 +118,7 @@ window.Amigos = { create(A) {
       if (free) {
         const code = L.code, list = code && callList(f => send(f, L.game, code));
         if (L.near) add(el('p', { text: `Nos outros celulares: ${L.game === 'truco' ? 'Truco' : 'Poker'} com amigos › Entrar numa mesa perto › “${c.names()[0]}”.` }));
-        else if (code) add(list && step('Chamar amigos'), list, el('div', { cls: 'row' }, [btn(list ? 'Mandar link' : 'Mandar o link', () => A.share(A.inviteText(code))), btn('Copiar link', () => A.copy(A.inviteText(code)))]), el('div', { cls: 'note', text: 'O mesmo link serve para todos. Vale enquanto esta tela estiver aberta.' }));
+        else if (code) add(list && step('Chamar amigos'), list, el('div', { cls: 'row' }, [btn(list ? 'Mandar link' : 'Mandar o link', () => A.share(A.inviteText(code))), btn('Copiar link', () => A.copy(A.inviteText(code)))]), el('div', { cls: 'note', text: 'O mesmo link serve para todos. Vale enquanto esta tela estiver aberta.' }), lnk('Trocar o link', () => { relink(); toast('Link novo criado. O antigo não funciona mais.', 3000); }));
         else if (L.solo) add(el('p', { text: 'O link de grupo está fora do ar. Mande um convite para cada pessoa: ela responde com outro link, e você toca nele.' }), btn('Convidar uma pessoa', one, 'main'), lnk('A resposta chegou e o link não abriu', () => A.show('pasteAnswer', {})));
         else add(wait('Criando o link…'));
       }

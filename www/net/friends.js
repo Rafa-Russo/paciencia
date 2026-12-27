@@ -53,9 +53,9 @@
   const s = (v, re, n) => typeof v === 'string' && v.length <= n && re.test(v), B = /^[A-Za-z0-9_-]+$/;
   function load(text) {
     let d = null; try { d = JSON.parse(text); } catch (e) { /* começa do zero */ }
-    if (!d || d.v !== 1 || !s(d.box, B, 22) || !s(d.own, B, 43)) return { v: 1, box: rnd(16), own: rnd(32), made: false, list: [], adds: [], cuts: [] };
+    if (!d || d.v !== 1 || !s(d.box, B, 22) || !s(d.own, B, 43)) return { v: 1, box: rnd(16), own: rnd(32), made: false, list: [], adds: [], cuts: [], redo: [] };
     const okF = f => f && s(f.id, B, 22) && typeof f.name === 'string' && s(f.key, B, 43) && ['wait', 'check', 'ok'].includes(f.st) && s(f.mine, B, 22) && s(f.mt, B, 43);
-    return { v: 1, box: d.box, own: d.own, made: d.made === true, list: (Array.isArray(d.list) ? d.list : []).filter(okF).slice(0, MAX), adds: (Array.isArray(d.adds) ? d.adds : []).filter(a => a && typeof a.jwk === 'object').slice(-5), cuts: (Array.isArray(d.cuts) ? d.cuts : []).filter(k => s(k, B, 22)).slice(0, 64) };
+    return { v: 1, box: d.box, own: d.own, made: d.made === true, list: (Array.isArray(d.list) ? d.list : []).filter(okF).slice(0, MAX), adds: (Array.isArray(d.adds) ? d.adds : []).filter(a => a && typeof a.jwk === 'object').slice(-5), cuts: (Array.isArray(d.cuts) ? d.cuts : []).filter(k => s(k, B, 22)).slice(0, 64), redo: (Array.isArray(d.redo) ? d.redo : []).filter(k => s(k, B, 22)).slice(0, 64) };
   }
 
   /** o: { box (PacBox.create), read() -> texto, write(texto), name() -> meu nome, onEvent(e) } */
@@ -64,8 +64,19 @@
     _emit(e) { try { this.o.onEvent(e); } catch (x) { if (typeof console !== 'undefined') console.error('[amigos]', x); } }
     _save() { this.o.write(JSON.stringify(this.d)); }
     _call(m, p, body, key) { return this.o.box.ask(m, p, key || this.d.own, body); }
-    async _mail() { if (!this.o.box.enabled) throw new NetError('unsupported', 'sem correio'); if (this.d.made) return; const r = await this._call('PUT', 'mail/' + this.d.box); if (r.status !== 201) throw new NetError('transport', 'correio não criado: ' + r.status); this.d.made = true; this._save(); }
-    async _allow(kid, tok, once) { const r = await this._call('PUT', `mail/${this.d.box}/key/${kid}`, JSON.stringify({ w: await hash(tok), once: !!once })); if (r.status !== 201) throw new NetError(r.status === 429 ? 'full' : 'transport', 'chave não criada: ' + r.status); }
+    async _mail() {
+      if (!this.o.box.enabled) throw new NetError('unsupported', 'sem correio'); if (this.d.made) return; const r = await this._call('PUT', 'mail/' + this.d.box);
+      if (r.status === 409) { Object.assign(this.d, { box: rnd(16), own: rnd(32), list: [], adds: [], cuts: [], redo: [] }); this._save(); this._emit({ type: 'list' }); this._emit({ type: 'lost' }); return this._mail(); }      // outro ficou com o endereço depois de meses sem uso
+      if (r.status !== 201) throw new NetError('transport', 'correio não criado: ' + r.status); this.d.made = true; this._save();
+    }
+    /** O correio sumiu por falta de uso: refaz, com as mesmas chaves dos amigos, uma a uma (o que falhar fica para a próxima). */
+    async _again() { this.d.made = false; this.d.redo = this.d.list.map(f => f.mine); this.seen.clear(); this._save(); await this._redo(); }
+    async _redo() { if (this.d.redo.length) await this._mail(); for (const k of this.d.redo.slice()) { const f = this.d.list.find(x => x.mine === k); if (f) await this._allow(k, f.mt); this.d.redo = this.d.redo.filter(x => x !== k); this._save(); } }
+    async _allow(kid, tok, once, last) {
+      const r = await this._call('PUT', `mail/${this.d.box}/key/${kid}`, JSON.stringify({ w: await hash(tok), once: !!once }));
+      if (r.status === 404 && !last) { this.d.made = false; this.d.redo = this.d.list.map(f => f.mine); this._save(); await this._mail(); return this._allow(kid, tok, once, true); }
+      if (r.status !== 201) throw new NetError(r.status === 413 ? 'full' : 'transport', 'chave não criada: ' + r.status);
+    }
     async _post(f, bytes, long) { const r = await this._call('PUT', `mail/${f.box}/msg/${f.kid}${long ? '?t=c' : ''}`, bytes, f.tok); if (r.status !== 201) throw new NetError(r.status === 404 ? 'gone' : 'transport', 'recado não entregue: ' + r.status); }
     get list() { return this.d.list.map(f => ({ id: f.id, name: f.name, st: f.st, emojis: f.sas ? f.sas.map(i => C.EMOJI[i]) : null })); }
     /** Precisa olhar o correio? Quem não tem amigo nem convite aberto não gasta pedido nenhum. */
@@ -85,7 +96,7 @@
     /** Abri o link de alguém. */
     accept(text) {
       return this.q(async () => {
-        const x = readLink(text); if (x.box === this.d.box) throw new NetError('user', 'é o seu próprio link'); if (this.d.list.length >= MAX) throw new NetError('full', 'lista cheia'); await this._mail();
+        const x = readLink(text); if (x.box === this.d.box) throw new NetError('user', 'é o seu próprio link'); if (this.d.list.some(f => f.box === x.box)) throw new NetError('dup', 'já está na lista'); if (this.d.list.length >= MAX) throw new NetError('full', 'lista cheia'); await this._mail();
         const kp = await S().generateKey({ name: 'ECDH', namedCurve: 'P-256' }, false, ['deriveBits']), eB = new Uint8Array(await S().exportKey('raw', kp.publicKey)), K = await pairKey(kp.privateKey, x.eA, x.raw), mine = rnd(16), mtok = rnd(32);
         await this._allow(mine, mtok);
         const body = concat(eB, await seal(await aes(K, 'B>A'), x.box, { n: clean(this.o.name()), b: this.d.box, k: mine, t: mtok }));
@@ -106,13 +117,14 @@
       return this.q(async () => { const f = this.d.list.find(x => x.id === id && x.st === 'ok'); if (!f) throw new NetError('gone', 'não é amigo'); await this._post(f, await seal(await aes(unb64u(f.key), 'convite ' + this.d.box), f.box, { g: game, c: code, s: now(), q: rnd(8) })); });
     }
     /** Chaves para os amigos se reconhecerem na mesa. */
-    async keys() { const out = []; for (const f of this.d.list) if (f.st === 'ok') out.push({ id: f.id, key: await derive(unb64u(f.key), 'mesa') }); return out; }
+    async keys() { const out = []; for (const f of this.d.list) if (f.st === 'ok') out.push({ id: f.box, key: await derive(unb64u(f.key), 'mesa') }); return out; }
 
     /** Olha o correio. */
     poll() {
       return this.q(async () => {
-        if (!this.active) return; if (this.d.cuts.length) await this._cut();
-        const r = await this._call('GET', 'mail/' + this.d.box); if (r.status === 404) { this.d.made = false; this._save(); await this._mail(); this.seen.clear(); for (const f of this.d.list) await this._allow(f.mine, f.mt); return; }      // sumiu por falta de uso: refaz com as mesmas chaves if (r.status !== 200) return;
+        if (!this.active) return; if (this.d.cuts.length) await this._cut(); if (this.d.redo.length) await this._redo();
+        const r = await this._call('GET', 'mail/' + this.d.box); if (r.status === 404) { await this._again(); return; }
+        if (r.status !== 200) return;
         let l = []; try { l = JSON.parse(C.fromUtf8(r.data)); } catch (e) { return; }
         for (const m of Array.isArray(l) ? l.slice(0, 200) : []) {
           if (!m || !Number.isInteger(m.i) || typeof m.k !== 'string' || typeof m.d !== 'string') continue; let done = true;

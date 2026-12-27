@@ -292,7 +292,7 @@ public class NearbyPlugin extends Plugin {
         synchronized (lock) {
             if (mode != Mode.HOST || !group) { call.reject("não é uma mesa", "BAD_STATE"); return; }
             door = open;
-            if (!open && advertising) { advertising = false; stopAdv = true; }
+            if (!open) { advertising = false; stopAdv = true; }      // para sempre que fecha: parar sem estar no ar não faz mal
         }
         if (stopAdv) client.stopAdvertising();
         if (open) readvertise();
@@ -474,7 +474,7 @@ public class NearbyPlugin extends Plugin {
         synchronized (lock) {
             front = false;
             if (mode != Mode.NONE && !peers.containsValue("connected")) { stopAllLocked(); stopped = true; }
-            else if (advertising) { advertising = false; client.stopAdvertising(); }      // mesa com gente: ela continua, só o nome sai do ar
+            else if (mode == Mode.HOST) { advertising = false; client.stopAdvertising(); }      // mesa com gente: ela continua, só o nome sai do ar
         }
         if (stopped) {
             JSObject e = new JSObject();

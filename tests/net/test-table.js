@@ -109,7 +109,7 @@ test('sair no meio da mão de truco dá os pontos ao outro lado; a dois, a parti
 test('quem trava é tirado depois do prazo; se o centro trava, os convidados saem com aviso', async () => {
   let mute = false; let s = sim({ game: 'truco', n: 4, guests: 2, seed: 31, tapUp: (i, m) => (mute && i === 1 ? [] : [m]) }); s.start(); bots(s, [0, 2]); await s.go(() => s.host.g && s.host.g.phase === 'play', 60000); mute = true;
   assert(await s.go(() => seen(s, 0, 'gone').length, 90000), 'ninguém tirou'); assert(['stall', 'left'].includes(seen(s, 0, 'gone')[0].why)); const h = s.host.g.hand; assert(await s.go(() => s.host.g.hand > h + 1, 300000));
-  let quiet = false; s = sim({ game: 'poker', n: 4, guests: 2, seed: 32, tapDown: (i, m) => (quiet ? [] : [m]) }); s.start(); bots(s, [0, 1, 2]); await s.go(() => s.host.g && s.host.g.phase === 'bet', 60000); quiet = true; assert(await s.go(() => s.all[1].dead && s.all[2].dead, 120000)); assert(['stall', 'unstable'].includes(s.dead(1)), s.dead(1));
+  let quiet = false; s = sim({ game: 'poker', n: 4, guests: 2, seed: 32, tapDown: (i, m) => (quiet ? [] : [m]) }); s.start(); bots(s, [0, 1, 2]); await s.go(() => s.host.g && s.host.g.phase === 'bet', 60000); quiet = true; assert(await s.go(() => s.all[1].dead && s.all[2].dead, 120000)); assert(['stall', 'unstable', 'transport'].includes(s.dead(1)), s.dead(1));
 });
 test('centro que cala só uma pessoa: ela percebe que a jogada não voltou', async () => {
   let on = false; const s = sim({ game: 'truco', n: 4, guests: 2, seed: 33, tapUp: (i, m) => (on && i === 1 && m.b && m.b.includes('"mv"') ? [] : [m]) }); s.start(); bots(s, [0, 1, 2]); await s.go(() => s.host.g && s.host.g.phase === 'play', 60000); on = true; assert(await s.go(() => s.all[1].dead, 200000)); assert(['unstable', 'timeout', 'peer-left', 'transport'].includes(s.dead(1)), s.dead(1));
@@ -195,7 +195,7 @@ test('mão de onze com parceiro robô: a pessoa não entrega as cartas a quem cr
   const s = sim({ game: 'truco', n: 4, guests: 1, seed: 12, patch: score(5, 11) }); s.start(); assert(await s.go(() => s.all[1].g && s.all[1].g.phase === 'eleven' && s.all[1].handsKnown(1), 60000)); await s.go(null, 2000); assert(s.host.hand(1).every(c => c === null) && !Object.keys(s.host.mate).length, 'centro viu'); s.all[1].move({ do: 'accept' }); assert(await s.go(() => s.host.g.phase === 'play', 5000)); assert(s.same());
 });
 test('jogada segurada pelo centro não vale depois que a mesa mudou, e a desistência automática não atropela uma jogada a caminho', async () => {
-  const s = sim({ game: 'truco', n: 2, guests: 1, seed: 13 }); s.start(); assert(await s.go(() => s.all[1].actors().includes(1) || (s.host.actors().includes(0) && s.host.handsKnown(0) && s.host.move({ do: 'play', slot: 0 }) && false), 60000)); const t = s.all[1]; await s.go(() => t.timeLeft() < 4000, 40000); let auto = false; const e = t.onEvent; t.onEvent = x => { if (x.type === 'auto') auto = true; e(x); }; t.up.send = () => Promise.resolve(); t.move({ do: 'play', slot: 0 }); await s.go(() => t.dead, 20000); assert(!auto && s.dead(1) === 'unstable', s.dead(1));
+  const s = sim({ game: 'truco', n: 2, guests: 1, seed: 13 }); s.start(); assert(await s.go(() => s.all[1].actors().includes(1) || (s.host.actors().includes(0) && s.host.handsKnown(0) && s.host.move({ do: 'play', slot: 0 }) && false), 60000)); const t = s.all[1]; await s.go(() => t.timeLeft() < 4000, 40000); let auto = false; const e = t.onEvent; t.onEvent = x => { if (x.type === 'auto') auto = true; e(x); }; t.up.send = () => Promise.resolve(); t.move({ do: 'play', slot: 0 }); await s.go(() => t.dead, 40000); assert(!auto && ['unstable', 'transport'].includes(s.dead(1)), s.dead(1));
 });
 test('centro não troca o nome de ninguém', async () => {
   const s = sim({ game: 'truco', n: 4, guests: 2, autoOk: false }); s.host.seats[1].m = 'P2'; s.host.seats[2].m = 'P1'; s.start(); await s.go(null, 3000); assert(s.dead(1) === 'cheat' || s.dead(2) === 'cheat' || s.host.phase === 'lobby', 'aceitaram nomes trocados');
@@ -222,6 +222,33 @@ test('queixa de quem já desistiu: a mão é cancelada, porque as cartas foram a
 });
 test('segurar a chave de alguém: o tempo corre contra quem segura', async () => {
   for (const game of ['truco', 'poker']) { const s = sim({ game, n: 3 + (game === 'truco'), guests: 2, seed: 4, patch: evilSay(function (b, say) { if (b.t !== 'dk') return say(b); const v = C.unb64u(b.v); b.j.forEach((j, i) => s.clock.setTimeout(() => this._run(() => (this.cur && this.cur.id === b.d ? say({ ...b, j: [j], v: C.b64u(v.slice(i * 32, i * 32 + 32)) }) : null)), 13000 * (i + 1))); return null; }) }); s.start(); bots(s, [0, 1, 2]); assert(await s.go(() => gone(s, 0), 120000)); assert(gone(s, 0) === 'P1:stall' && !s.all[2].dead, game + ' ' + gone(s, 0)); assert(!seen(s, 2, 'auto').length, 'a vítima perdeu a vez'); }
+});
+
+/* ---------- pentest, rodada 2 ---------- */
+const sumOf = g => g.stacks.reduce((a, x) => a + x, 0);
+test('queixa com alguém já fora da mesa: a mão é cancelada, sem culpado e com as apostas de volta', async () => {
+  let done = 0; for (let seed = 1; seed < 12 && done < 2; seed++) { const s = sim({ game: 'poker', n: 4, guests: 3, seed }); s.start(); assert(await s.go(() => s.host.g && s.host.g.phase === 'bet' && s.host.g.turn === 3 && s.all[3].actors().includes(3) && s.all[3].handsKnown(3), 15000) || true); if (s.host.g.turn !== 3) continue; s.all[3].move({ do: 'fold' }); await s.go(() => s.host.g.folded[3], 3000); s.cut(3); await s.go(null, 800); const d = s.host.cur, g = s.host.g; assert(!g.result && gone(s, 0) === 'P3:left', 'a saída cancelou a mão');
+    s.all[1].send({ t: 'dx', d: d.id }); assert(await s.go(() => g.result, 20000), 'a mão seguiu com as cartas abertas'); assert(g.result.why === 'void' && sumOf(g) === 6000 && alive(s) === 3 && s.same(), JSON.stringify(g.result)); bots(s, [0, 1, 2]); assert(await s.go(() => g.hand > 2, 200000), 'travou'); done++; } assert(done, 'nenhuma mão serviu');
+});
+test('baralho estragado por quem já saiu: a mão é cancelada e a mesa segue', async () => {
+  let done = 0; for (let seed = 1; seed < 14 && !done; seed++) { const s = sim({ game: 'poker', n: 4, guests: 3, seed, patch: deckEvil(3, (d, w, st) => { if (st >= d.m && d.id === 1) for (let j = 0; j < 5; j++) w.points.set(globalThis.Ristretto.Point.fromBytes(w.points.slice(j * 32, j * 32 + 32)).multiply(7n).toBytes(), j * 32); return w; }) }); s.start(); await s.go(() => s.host.g && s.host.g.phase === 'bet' && s.host.g.turn === 3 && s.all[3].actors().includes(3) && s.all[3].handsKnown(3), 15000); if (s.host.g.turn !== 3) continue; s.all[3].move({ do: 'fold' }); await s.go(() => s.host.g.folded[3], 3000); s.cut(3); bots(s, [0, 1, 2]); assert(await s.go(() => s.host.g.hand > 2 || s.host.over(), 200000), 'congelou'); assert(alive(s) === 3 && s.same()); done = 1; } assert(done);
+});
+test('com tudo apostado, a queixa de um cúmplice não devolve a aposta perdida', async () => {
+  let done = 0; for (let seed = 1; seed < 40 && done < 2; seed++) { const s = sim({ game: 'poker', n: 3, guests: 2, seed }); s.start(); const act = async (p, m) => { if (!await s.go(() => s.host.g && s.host.g.phase === 'bet' && s.host.g.turn === p && s.all[p].actors().includes(p) && s.all[p].handsKnown(p), 12000)) return false; s.all[p].move(m); await s.go(() => s.host.g.turn !== p, 2000); return true; };
+    if (!await s.go(() => s.host.g && s.host.g.phase === 'bet', 30000) || s.host.g.turn !== 1) continue; await act(1, { do: 'fold' }); const g = s.host.g; await act(2, { do: 'raise', to: 1500 }); await act(0, { do: 'call' }); if (!await s.go(() => s.all.every(t => t.g.phase === 'board' || t.g.phase === 'show'), 5000)) continue; const d = s.host.cur;
+    s.all[1].send({ t: 'dx', d: d.id }); assert(await s.go(() => g.result, 60000)); assert(gone(s, 0) === 'P1:cheat' && g.result.why === 'show' && alive(s) === 2 && s.same(), JSON.stringify([gone(s, 0), g.result.why])); done++; } assert(done, 'nenhuma mão serviu');
+});
+test('desistir sem entregar as chaves da mesa não vale', async () => {
+  let done = 0; for (let seed = 1; seed < 12 && !done; seed++) { const s = sim({ game: 'poker', n: 4, guests: 3, seed }); s.start(); await s.go(() => s.host.g && s.host.g.phase === 'bet' && s.host.g.turn === 1 && s.all[1].actors().includes(1), 15000); if (s.host.g.turn !== 1) continue; forge(s.all[1], { t: 'mv', p: 1, k: 'fold', v: 0, b: '' }); assert(await s.go(() => gone(s, 0) === 'P1:cheat', 3000)); done = 1; } assert(done);
+});
+test('rede parada por 20 s não tira ninguém', async () => {
+  for (const ms of [12000, 20000]) { let off = false; const held = [], s = sim({ game: 'truco', n: 4, guests: 2, seed: 71 }); const u = s.all[1].up.send, dn = s.links[1].api.send; s.all[1].up.send = m => (off ? (held.push(() => u(m)), Promise.resolve()) : u(m)); s.links[1].api.send = m => (off ? (held.push(() => dn(m)), Promise.resolve()) : dn(m)); s.start(); bots(s, [0, 1, 2]); assert(await s.go(() => s.host.g && s.host.g.phase === 'play', 60000)); await s.go(null, 1500); off = true; await s.go(null, ms); off = false; held.splice(0).forEach(f => f()); const h = s.host.g.hand; assert(await s.go(() => s.host.g.hand > h + 1 || s.host.over(), 300000)); assert(!gone(s, 0) && alive(s) === 3, ms + ' ' + s.all.map(t => t.why)); }
+});
+test('app congelado em segundo plano não é cobrado pelo tempo parado', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 2, seed: 72 }); s.start(); assert(await s.go(() => s.host.g && s.host.g.phase === 'play', 60000)); s.all.forEach(t => t.tick()); s.host.duty[1] = { 'ds9:9': s.clock.now() }; s.host.owings = () => ['ds9:9']; const n = s.host._drop; let out = false; s.host._drop = () => { out = true; }; const t0 = s.host.t.now; s.host.t.now = () => t0() + 60000; s.host.tick(); assert(!out, 'cobrou o tempo parado'); s.host._drop = n;
+});
+test('começo abortado diz quem foi', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 2, autoOk: false, tapUp: (i, m) => (i === 1 && m.t === 'tc' ? [] : [m]) }); s.start(); await s.go(null, 20000); const e = seen(s, 0, 'aborted')[0]; assert(e && e.name === 'P1' && e.why === 'mute', JSON.stringify(e));
 });
 
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));

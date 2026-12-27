@@ -142,24 +142,25 @@
     }
     /** Abre a sala. Chamar de novo troca o link: quem foi tirado não volta pelo antigo. */
     async _openRoom() {
-      if (this.room) { this.room.stop(); this.room = null; }
+      const gen = this.roomGen = (this.roomGen || 0) + 1; if (this.room) { this.room.stop(); this.room = null; }
+      for (const p of this.session.live()) if (p.state !== 'ready') p.close('closed');                    // quem estava entrando pelo link antigo recomeça pelo novo
       if (!this.box.enabled) return null;
       const psk = C.randomBytes(32), id = C.randomBytes(16), kp = await SEC.newKeyPair(), hR = await SEC.sha256(kp.pub); let room;
       try { room = await this.box.openRoom(psk, id); } catch (e) { return null; }
-      if (this.phase === 'closed') { room.stop(); return null; }
-      this.room = room; room.watch((text, reply) => { this._admit(text, reply, kp).catch(() => {}); }, () => { this.room = null; this._emit({ type: 'room-lost' }); });
+      if (this.phase === 'closed' || gen !== this.roomGen || this.ctl.phase === 'play') { room.stop(); return null; }
+      this.room = room; if (this.ctl.phase !== 'lobby') room.pause(true); room.watch((text, reply) => { this._admit(text, reply, kp, gen).catch(() => {}); }, () => { this.room = null; this._emit({ type: 'room-lost' }); });
       return BOX.groupCode(id, psk, hR);
     }
-    async _admit(text, reply, kp) {
-      if (!this._tableOpen() || (this.admitting || 0) >= 6) return;
-      this.admitting = (this.admitting || 0) + 1; try { await this._admit1(text, reply, kp); } finally { this.admitting--; }
+    async _admit(text, reply, kp, gen) {
+      if (!this._tableOpen() || (this.admitting || 0) >= 6) { await reply('cheia'); return; }
+      this.admitting = (this.admitting || 0) + 1; try { await this._admit1(text, reply, kp, gen); } finally { this.admitting--; }
     }
-    async _admit1(text, reply, kp) {
+    async _admit1(text, reply, kp, gen) {
       const o = await this.rtc.decodeCode(text, 'offer'), x = await this.rtc.makeAnswer(o.sdp), drop = () => { try { x.pc.close(); } catch (e) { /* nada */ } };
       const wait = { cancel: null }; let linked = false; this.cleanup.push(() => { if (wait.cancel) wait.cancel(); if (!linked) drop(); });
       try {
         if (!this._tableOpen() || !await reply(await this.rtc.encodeCode({ kind: 'answer', id: o.id, sdp: x.sdp }))) throw new NetError('closed');
-        await this.rtc.opened(x.pc, x.dc, undefined, wait); if (!this._tableOpen()) throw new NetError('full');
+        await this.rtc.opened(x.pc, x.dc, undefined, wait); if (!this._tableOpen() || gen !== this.roomGen) throw new NetError('full');
         linked = !!this.session.attach(this.rtc.link(x.pc, x.dc), { psk: o.psk, keyPair: kp, context: o.id }); if (!linked) throw new NetError('full');
       } catch (e) { drop(); throw e; }
     }
@@ -171,7 +172,7 @@
         this.cleanup.push(() => { if (tok.cancel) tok.cancel(); if (wait.cancel) wait.cancel(); if (!linked) { try { x.pc.close(); } catch (e) { /* nada */ } } });
         if (this.phase === 'closed') { try { x.pc.close(); } catch (e) { /* nada */ } return; }
         this._phase('joining');
-        const code = await this.rtc.encodeCode({ kind: 'offer', id, psk, hR: await SEC.sha256(id), sdp: x.sdp }), a = await this.rtc.decodeCode(await this.box.askRoom(g.psk, g.id, code, tok), 'answer');
+        const code = await this.rtc.encodeCode({ kind: 'offer', id, psk, hR: await SEC.sha256(id), sdp: x.sdp }), r = await this.box.askRoom(g.psk, g.id, code, tok); if (r === 'cheia') throw new NetError('full', 'mesa cheia'); const a = await this.rtc.decodeCode(r, 'answer');
         if (this.phase === 'closed') return; if (!C.equalBytes(a.id, id)) throw new NetError('protocol', 'resposta de outro pedido');
         await this.rtc.applyAnswer(x.pc, a.sdp); await this.rtc.opened(x.pc, x.dc, undefined, wait); if (this.phase === 'closed') return;
         linked = true; s.attach(this.rtc.link(x.pc, x.dc), { psk, expectR: g.hR, context: id });      // só quem criou o link tem essa chave: ninguém reabre a sala no lugar dele
@@ -192,7 +193,7 @@
       inv.linked = !!this.session.attach(this.rtc.link(inv.x.pc, inv.x.dc), { psk: inv.psk, keyPair: inv.kp, context: C.concat(inv.id, await SEC.sha256(inv.kp.pub)) });
     }
     async hostTableNearby(n) {
-      this._need('idle'); this.mode = 'nearby'; this._hostTable(n); const s = this.session; this.lobbyT = this.setT(() => { if (this.phase === 'table' && this.ctl.phase === 'lobby') this._close('timeout'); }, 2 * LOBBY_MS);
+      this._need('idle'); this.mode = 'nearby'; this._hostTable(n); const s = this.session; const idle = () => { this.lobbyT = this.setT(() => { if (this.phase !== 'table' || this.ctl.phase === 'play') return; if (this.ctl.peers.size) idle(); else this._close('timeout'); }, 2 * LOBBY_MS); }; idle();
       try {
         const h = await this.nearby.host({ name: this.name, maxPeers: n - 1, group: true, onLink: link => { if (this._tableOpen()) s.attach(link, {}); else link.close(); }, onStopped: () => { if (this.ctl && this.ctl.phase === 'lobby') this._close('closed'); } });
         if (this.phase === 'closed') { h.stop(); return; } this.near = h; this.stopTransport = () => h.stop();

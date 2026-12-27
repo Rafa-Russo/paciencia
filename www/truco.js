@@ -109,10 +109,12 @@
   }
   /** Alguém saiu da mesa: a mão vai para o outro lado pelo valor atual. */
   function forfeit(g, t) { if (!['play', 'ask', 'eleven'].includes(g.phase)) return false; finish(g, 1 - t, 'left'); return true; }
+  /** Mão anulada: ninguém pontua. */
+  function cancel(g) { if (!['play', 'ask', 'eleven'].includes(g.phase)) return false; finish(g, null, 'void'); return true; }
   function next(g) { if (g.phase !== 'done') return false; g.dealer = (g.dealer + 1) % g.n; g.phase = 'deal'; return true; }
   /** Quem precisa agir agora (na resposta, qualquer um do lado). */
   function actors(g) { const a = []; for (let p = 0; p < g.n; p++) { const c = can(g, p); if (c.play || c.answer) a.push(p); } return a; }
 
-  root.Truco = Object.freeze({ DECK: Object.freeze(DECK), GOAL, NEXT, NAMES, create, deal, can, play, raise, accept, run, forfeit, next, actors, leading, handWinner, power, manilha, rank, suit, team });
+  root.Truco = Object.freeze({ DECK: Object.freeze(DECK), GOAL, NEXT, NAMES, create, deal, can, play, raise, accept, run, forfeit, cancel, next, actors, leading, handWinner, power, manilha, rank, suit, team });
   if (typeof module !== 'undefined') module.exports = root.Truco;
 })(typeof window !== 'undefined' ? window : globalThis);

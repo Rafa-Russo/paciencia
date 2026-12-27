@@ -33,7 +33,7 @@ export class Mail extends DurableObject {
   async allow(r, k, w, once) {
     const m = await this.owner(r); if (!m) return 404;
     if (m.keys[k] && m.keys[k].w !== w) return 409;
-    if (!m.keys[k] && Object.keys(m.keys).length >= MAX_KEYS) return 429;
+    if (!m.keys[k] && Object.keys(m.keys).length >= MAX_KEYS) return 413;      // lista cheia (429 é só o limite por IP)
     m.keys[k] = once ? { w, end: Date.now() + DAY } : { w }; await this.save(m); return 201;
   }
   async revoke(r, k) {

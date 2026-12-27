@@ -114,4 +114,15 @@ test('pentest: convite repetido pelo servidor não aparece de novo, nem depois d
   const w = worker(), { a, b, x } = await friends(w); await a.f.invite(x.id, 'truco', CODE); const real = w.fetch, keep = (u, o) => (o.method === 'DELETE' && /\/msg\//.test(u) ? new Response(null, { status: 204 }) : real(u, o)), b2 = person({ ...w, fetch: keep }, 'Beto', b.st); await b2.f.poll(); const b3 = person({ ...w, fetch: keep }, 'Beto', b.st); await b3.f.poll(); assert(b2.take('invite').length === 1 && b3.take('invite').length === 0);
 });
 test('pentest: nome com espaço na última letra entra e joga', async () => { const { cleanName } = require('../../www/net/session.js'), n = cleanName('Maria Eduarda Souza X'); assert(n === cleanName(n)); });
+test('pentest: correio perdido volta inteiro mesmo com a rede caindo no meio, e endereço tomado por outro é trocado', async () => {
+  let n = 1e9; const w = worker({ down: () => --n < 0 }), b = person(w, 'Beto'), as = []; for (const nome of ['A', 'B', 'C']) { const a = person(w, nome), [x, y] = await pair(w, a, b); a.f.confirm(x.id); b.f.confirm(y.id); as.push([a, x]); }
+  w.env.MAIL.all.get(b.f.d.box).kv.clear(); for (const k of [2, 1, 2, 1]) { n = k; await b.f.poll().catch(() => {}); } n = 1e9; await b.f.poll(); for (const [a, x] of as) await a.f.invite(x.id, 'truco', CODE); await b.f.poll(); assert(b.take('invite').length === 3);
+  w.env.MAIL.all.get(b.f.d.box).kv.clear(); await b.box.ask('PUT', 'mail/' + b.f.d.box, C.b64u(C.randomBytes(32))); await b.f.poll().catch(() => {}); await b.f.poll().catch(() => {}); b.f.d.made = false; await b.f.link(); assert(b.f.d.made);
+});
+test('pentest: limite por IP no meio do pareamento não perde o pedido', async () => {
+  const w = worker(), a = person(w, 'Ana'), b = person(w, 'Beto'); await b.f.accept(await a.f.link()); const f = w.fetch; let full = true; a.f.o.box = BOX.create({ url: w.url, fetch: (u, o) => (full && o.method === 'PUT' ? Promise.resolve(new Response(null, { status: 429 })) : f(u, o)) }); await a.f.poll(); assert(!a.f.list.length); full = false; await a.f.poll(); assert(a.f.list.length === 1);
+});
+test('pentest: quem foi tirado não volta por conexão de reserva', async () => {
+  const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Dono', 'truco'), code = await h.createTable(4), m = mk(w, rtc, 'X'), f = m._newSession; m._newSession = function (r) { const s = f.call(this, r); s.listeners.sas = []; return s; }; m.joinGroup(code).catch(() => {}); assert(await until(() => h.session.live().length === 1)); await h._openRoom(); assert(h.session.live().length === 0 && h.ctl.peers.size === 0); h.leave(); m.leave();
+});
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));

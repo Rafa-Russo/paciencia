@@ -235,7 +235,7 @@
       const av = S.get('aviso', 'aviso'); av.setAttribute('role', 'status');
       if (!hold() && g.phase === 'done') {
         const r = g.result, pt = x => `${x} ponto${x > 1 ? 's' : ''}`, won = r.team === us;
-        const head = r.team === null ? 'Tudo empatado' : won ? (n === 2 ? 'Você levou a mão' : 'A mão é nossa') : (n === 2 ? `${names[opp]} levou a mão` : 'A mão é deles');
+        const head = r.why === 'void' ? 'Mão cancelada' : r.team === null ? 'Tudo empatado' : won ? (n === 2 ? 'Você levou a mão' : 'A mão é nossa') : (n === 2 ? `${names[opp]} levou a mão` : 'A mão é deles');
         const sub = r.team === null ? 'Ninguém marca' : '+' + pt(r.points);
         av.replaceChildren(head, Object.assign(document.createElement('small'), { textContent: sub })); S.at(av, cx, L.cy); if (av.dataset.k !== head) { av.dataset.k = head; S.pop(av); }
       } else { av.hidden = true; av.dataset.k = ''; }
@@ -262,7 +262,7 @@
     /** De quem é a vez, por escrito. */
     function turnText(a) {
       if (dealing) return 'Dando as cartas';
-      if (net) { if (net.blame) return 'Conferindo o baralho'; if (net.g.phase === 'deal') return net.dealing ? '' : 'Embaralhando'; const s = a.length && secs(net), t = turnWho(a); return t && s <= (a.includes(me) ? 20 : 10) ? `${t} · ${s}` : t; }
+      if (net) { if (net.blame) return 'Conferindo o baralho'; if (net.slow() >= 0) return `Esperando ${names[net.slow()]}`; if (net.g.phase === 'deal') return net.dealing ? '' : 'Embaralhando'; const s = a.length && secs(net), t = turnWho(a); return t && s <= (a.includes(me) ? 20 : 10) ? `${t} · ${s}` : t; }
       return turnWho(a);
     }
     function turnWho(a) {
@@ -402,10 +402,10 @@
       if (over && !ended) {
         const w = g.result.won.map((x, p) => [x, p]).filter(x => x[0] > 0).map(x => x[1]);
         const best = g.result.why === 'show' && g.result.pots.length ? g.result.pots[0].who[0] : -1, who = w.length > 1 && g.result.pots.length < 2 ? w.map(p => names[p]).join(' e ') + ' dividem' : best >= 0 ? `${names[best]} ${'ganhou'}` : `${names[w[0]]} ganhou`;
-        const head = who, sub = best >= 0 ? P.handName(g.table.concat(H[best])) : 'Os outros desistiram';
+        const off = ['left', 'void'].includes(g.result.why), head = off ? 'Mão cancelada' : who, sub = off ? 'As apostas voltaram' : best >= 0 ? P.handName(g.table.concat(H[best])) : 'Os outros desistiram';
         av.replaceChildren(head, Object.assign(document.createElement('small'), { textContent: sub })); S.at(av, cx, wide ? 160 : g.table.length ? L.pano[1] + L.pano[3] - 4 : L.by); if (av.dataset.k !== head + g.hand) { av.dataset.k = head + g.hand; S.pop(av); }
       } else { av.hidden = true; av.dataset.k = ''; }
-      const note = S.get('nota', 'nota'), text = ended ? '' : tip ? tip.text : !g.dealt[me] && place() ? `${ORD[place()]}. ${net ? 'A mesa segue' : 'Os robôs seguem'} jogando` : dealing ? 'Dando as cartas' : net && net.blame ? 'Conferindo o baralho' : g.phase === 'bet' ? (g.turn === me ? 'Sua vez' : `Vez de ${names[g.turn]}`) + (net && secs(net) <= (g.turn === me ? 20 : 10) ? ' · ' + secs(net) : '') : ''; note.textContent = text; note.classList.toggle('vez', my && !tip); if (text) S.at(note, cx, !g.dealt[me] ? L.hand + 48 : wide ? SH - 118 : L.hand - 86); else note.hidden = true;
+      const note = S.get('nota', 'nota'), text = ended ? '' : tip ? tip.text : !g.dealt[me] && place() ? `${ORD[place()]}. ${net ? 'A mesa segue' : 'Os robôs seguem'} jogando` : dealing ? 'Dando as cartas' : net && net.blame ? 'Conferindo o baralho' : net && net.slow() >= 0 ? `Esperando ${names[net.slow()]}` : g.phase === 'bet' ? (g.turn === me ? 'Sua vez' : `Vez de ${names[g.turn]}`) + (net && secs(net) <= (g.turn === me ? 20 : 10) ? ' · ' + secs(net) : '') : ''; note.textContent = text; note.classList.toggle('vez', my && !tip); if (text) S.at(note, cx, !g.dealt[me] ? L.hand + 48 : wide ? SH - 118 : L.hand - 86); else note.hidden = true;
       controls(L, c, my);
     }
     const sizes = c => { const p = P.pot(g) + c.call, r = v => Math.max(c.min, Math.min(c.max, Math.round(v / g.sb) * g.sb)); return [c.min, r(g.high + p / 2), r(g.high + p), c.max]; };
