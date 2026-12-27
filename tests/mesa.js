@@ -17,6 +17,8 @@ function leak(){const m=P.MS,g=m.g,bad=[];
   if(m.id[0]==='t'&&g.iron)for(const [k,c] of cards())if(k[0]==='0'&&!g.used[0][+k[2]]&&c.el.innerHTML)bad.push('ferro '+k);
   return bad}
 
+/* parada de verdade: 15 s sem nada mudar na mesa, fora da minha vez */
+let lastG='',still=0;const stuck=g=>{const s=JSON.stringify(g)+P.MS.busy;if(s===lastG)still++;else{lastG=s;still=0}return still>100};
 // menu
 q('#new').click();ok('menu tem truco e poker com os modos',['tr2','tr4','pk4','pk6'].every(i=>q(`#newList [data-id=${i}]`))&&!q('#newList [data-game=truco] .mini').innerHTML.includes('undefined'));
 q('#newList [data-id=tr2]').click();await wait(50);
@@ -25,15 +27,15 @@ ok('o placar das paciências some',getComputedStyle(q('#hud')).display==='none')
 
 // truco: partidas inteiras
 for(const mode of ['tr2','tr4']){
-  P.startMesa(mode);await wait(50);let over=0,bad=[],hands=0,down=0,ans=0,missed=0,idle=0;
-  for(let i=0;i<9000&&over<4&&bad.length<4;i++){
+  P.startMesa(mode);await wait(50);let over=0,bad=[],hands=0,down=0,ans=0,missed=0;
+  for(let i=0;i<40000&&over<4&&bad.length<4;i++){
     await wait(150);const m=P.MS,g=m.g;bad.push(...leak());
-    if(g.phase==='over'){hands+=g.hand;over++;await wait(1500);if(!id('again')||q('#mesaBoard .aviso').hidden){bad.push('sem fim');break}tap(id('again'));await wait(60);if(P.MS.g.score.join()!=='0,0')bad.push('não recomeçou');continue}
+    if(g.phase==='over'){hands+=g.hand;over++;await wait(2600);if(!id('again')||q('#mesaBoard .aviso').hidden){bad.push('sem fim');break}tap(id('again'));await wait(60);if(P.MS.g.score.join()!=='0,0')bad.push('não recomeçou');continue}
     const r=R();
     if(r<.02){P.prefs.deck=pick(['indice','ingles','realista']);P.applyPrefs(true)}
     else if(r<.04){q('#cfg').click();const a=JSON.stringify([g.table,g.tricks,g.phase]);await wait(3000);if(JSON.stringify([m.g.table,m.g.tricks,m.g.phase])!==a)bad.push('jogou com o menu aberto');q('#closeCfg').click()}
     else if(r<.08)tap(q('#hintBtn'));
-    const c=Truco.can(g,0);if(m.busy||!(c.play||c.answer)){idle++;if(idle>200)bad.push('parado '+g.phase);continue}idle=0;
+    const c=Truco.can(g,0);if(m.busy||!(c.play||c.answer)){if(stuck(g))bad.push('parado '+g.phase);continue}still=0;
     if(R()<.4)continue;
     if(c.answer){ans++;tap(pick(bt()));continue}
     if(c.raise&&R()<.08){tap(id('truco'));continue}
@@ -53,15 +55,15 @@ P.startMesa('tr4');await wait(50);for(let i=0;i<400&&!(P.MS.g.tricks.length===1&
 
 // poker: torneios inteiros
 for(const mode of ['pk4','pk6']){
-  await P.startMesa(mode);await wait(50);const n=+mode[2];let over=0,bad=[],hands=0,raises=0,missed=0,idle=0,watched=0;
-  for(let i=0;i<14000&&over<2&&bad.length<4;i++){
+  await P.startMesa(mode);await wait(50);const n=+mode[2];let over=0,bad=[],hands=0,raises=0,missed=0,watched=0;
+  for(let i=0;i<60000&&over<2&&bad.length<4;i++){
     await wait(150);const m=P.MS,g=m.g;bad.push(...leak());
     if(g.stacks.reduce((a,b)=>a+b,0)+(['done','over'].includes(g.phase)?0:Poker.pot(g))!==n*1500)bad.push('fichas');
     if(g.phase==='over'){hands+=g.hand;over++;await wait(400);if(q('#mesaBoard .aviso[role=status]').hidden)bad.push('sem fim');tap(id('again'));await wait(60);if(P.MS.g.hand!==1)bad.push('não recomeçou');continue}
-    if(!g.dealt[0]){watched++;continue}
+    if(!g.dealt[0]){watched++;if(stuck(g))bad.push('parado sem mim');continue}
     const r=R();if(r<.02){P.prefs.deck=pick(['indice','ingles','realista']);P.applyPrefs(true)}else if(r<.05)tap(q('#hintBtn'));
-    if(g.turn!==0){if(++idle>300)bad.push('parado '+g.phase);if(bt().some(b=>['fold','call','raise'].includes(b.dataset.id)))bad.push('botão fora da vez');continue}idle=0;
-    if(R()<.3)continue;const k=R(),c=Poker.can(g,0);
+    if(g.turn!==0){if(stuck(g))bad.push('parado '+g.phase);if(bt().some(b=>['fold','call','raise'].includes(b.dataset.id)))bad.push('botão fora da vez');continue}still=0;
+    if(R()<.3)continue;const k=R(),c=Poker.can(g,0);if(m.busy)continue;
     if(k<.3&&c.max){raises++;for(let j=0;j<3;j++){const b=pick(bt().filter(b=>/^s|less|more/.test(b.dataset.id)));if(b&&!tap(b))missed++;}
       const v=+id('raise').lastChild.textContent.replace(/\D/g,'');if(v<c.min||v>c.max)bad.push('valor '+v+' fora de '+c.min+'-'+c.max);const b0=g.stacks[0]+g.bet[0];if(!tap(id('raise')))missed++;}
     else if(!tap(id(k<.42&&!c.check?'fold':'call')))missed++;
@@ -82,6 +84,22 @@ for(let i=0;i<300&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(15
   B.forEach((r,i)=>B.forEach((s,j)=>{if(i<j&&hit(r,s))bad.push(`${mode} ${w}x${h} botões juntos`)}));if(M.some(r=>B.some(s=>hit(r,s))))bad.push(`${mode} ${w}x${h} botão na carta`);
   const N=qa('#mesaBoard .papel').filter(x=>!x.hidden).map(x=>x.getBoundingClientRect());if(N.some(r=>r.left<o.left-2||r.right>o.right+2||r.top<o.top-2))bad.push(`${mode} ${w}x${h} nome fora`);N.forEach((r,i)=>N.forEach((s,j)=>{if(i<j&&hit(r,s))bad.push(`${mode} ${w}x${h} nomes juntos`)}));}}
  b.style.cssText=was;ok('cabe em todos os tamanhos',!bad.length,[...new Set(bad)].slice(0,8))}
+
+// a vez: uma plaquinha só, no lugar dela, e o texto diz quem é; ninguém joga antes de as cartas chegarem
+{const bad=[];for(const mode of ['tr2','tr4','pk6']){await P.startMesa(mode);const at0=JSON.stringify(P.MS.g.table||[])+P.MS.g.turn;let t=0;while(P.MS.busy&&t<9000){await wait(100);t+=100;if(P.MS.busy&&JSON.stringify(P.MS.g.table||[])+P.MS.g.turn!==at0)bad.push(mode+' jogou na distribuição')}if(t<1000)bad.push(mode+' começou cedo: '+t);
+  let last='',since=0,quick=0,turns=0;for(let i=0;i<400;i++){await wait(100);const m=P.MS,g=m.g;if(!m.busy&&g.phase==='ask'&&Truco.can(g,0).answer){m.act(0,{do:'accept'});last='';continue}
+    if(g.dealt&&!g.dealt[0]){P.stopMesa();await P.startMesa(mode);last='';continue}
+    if(m.busy||!['bet','play'].includes(g.phase)){last='';continue}
+    const who=g.turn,k=who+'/'+g.hand+'/'+(g.tricks?g.tricks.length:g.table.length)+'/'+JSON.stringify(g.bet||g.table.length)+(g.folded||'');if(k!==last){if(last&&since<900&&!quickMe)quick++;last=k;since=0;turns++}else since+=100;var quickMe=who===0;
+    const on=qa('#mesaBoard .papel.vez').filter(x=>!x.hidden),note=qa('#mesaBoard .nota').filter(x=>!x.hidden).map(x=>x.textContent).join(' ');
+    const names=qa('#mesaBoard .papel').filter(x=>!x.hidden).map(x=>x.firstChild.textContent);
+    if(who===0?!/Sua vez/.test(note):on.length!==1||!note.includes('Vez de '+(on[0].children[0]||on[0]).textContent))bad.push(mode+' vez de '+who+': '+note+' / '+on.length);
+    if(who!==0&&on[0]){const r=on[0].getBoundingClientRect(),c=cards().filter(([x])=>x[0]===String(who)).map(([,x])=>x.el.getBoundingClientRect());if(since>400&&c.length&&!c.some(z=>Math.abs((z.left+z.right)/2-(r.left+r.right)/2)<70&&Math.abs((z.top+z.bottom)/2-(r.top+r.bottom)/2)<110))bad.push(mode+' plaquinha longe das cartas')}
+    if(mode[0]==='p'){const chips=qa('#mesaBoard .pos').filter(x=>!x.closest('[hidden]')).map(x=>x.textContent).sort().join();if(chips!=='BB,D,SB')bad.push('fichas de posição: '+chips);if(qa('#mesaBoard .pos').some(x=>x.scrollWidth>28))bad.push('ficha estourada')}
+    if(who===0&&since>300){if(mode[0]==='t')m.act(0,{do:'play',slot:[0,1,2].find(i=>!g.used[0][i])});else{const c=Poker.can(g,0);m.act(0,{do:c.check?'check':'call'})}}
+    if(bad.length>5)break}
+  if(quick)bad.push(mode+' robô rápido demais '+quick);if(turns<8)bad.push(mode+' poucas vezes '+turns)}
+ ok('a vez aparece certa e os robôs não têm pressa',!bad.length,[...new Set(bad)].slice(0,5))}
 
 // convivência com os outros jogos
 P.startMesa('tr4');await wait(30);P.start21();ok('ir para o 21 fecha a mesa',!P.MS&&P.TO&&!q('#app.mesa'));P.startMesa('tr2');await wait(30);ok('voltar fecha o 21',P.MS&&!P.TO);

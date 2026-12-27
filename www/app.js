@@ -1408,7 +1408,7 @@ let MS = null, mesaToken = 0, pokerLib = null;
 const loadPoker = () => pokerLib || (pokerLib = window.PokerForca ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = 'vendor/poker-forca.js'; s.onload = ok; s.onerror = () => { pokerLib = null; s.remove(); no(new Error('poker')); }; document.head.append(s); }));
 function stopMesa() {
   mesaToken++; if (!MS) return;
-  const m = MS; MS = null; m.stop(); board.classList.remove('mesamode'); $('#app').classList.remove('mesa'); prefs.mesa = null;
+  const m = MS; MS = null; m.stop(); board.classList.remove('mesamode'); $('#app').classList.remove('mesa', 'feltro'); prefs.mesa = null;
 }
 /** resume: volta para a partida gravada (ao abrir o app). Pelo menu, começa sempre uma nova. */
 async function startMesa(id, resume) {
@@ -1418,7 +1418,7 @@ async function startMesa(id, resume) {
   $('#win').classList.remove('on'); $('#sheetDead').classList.remove('on'); $('#finish').classList.remove('on'); $('#undo').disabled = true;
   clearTimeout(saveT); S = null; lsSet('pac2.save', ''); prefs.speed = false; prefs.bj = false; prefs.mesa = id; savePrefs();
   let saved = null; if (resume && !hashParams.has('fresh')) try { saved = JSON.parse(lsGet('pac2.mesa')); } catch (e) { /* gravação quebrada: começa de novo */ }
-  board.classList.add('mesamode'); $('#app').classList.add('mesa');
+  board.classList.add('mesamode'); $('#app').classList.add('mesa'); $('#app').classList.toggle('feltro', id[0] === 'p');
   let live = true;
   MS = Mesa.start(id, {
     board, root: $('#mesaBoard'), card: n => buildCardEl(n), ratio: () => DECKS[prefs.deck].ratio, ownBack: () => prefs.back === 'tema', rnd, calm: toCalm, toast, money,

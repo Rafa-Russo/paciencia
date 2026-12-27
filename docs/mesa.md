@@ -4,9 +4,12 @@
 
 ## Estilo
 
-- **O tema fica na mesa e no placar, e o botão é liso.** Madeira, lousa, feijões, bolacha de chope e papel já dão o clima. O botão é uma peça reta, de uma cor só: sem raios, moldura, rebite, rotação ou desenho.
-- **Cores dos botões:** vermelho para subir a aposta, verde para seguir, papel para desistir. O amarelo marca a vez, a escolha ativa e a dica.
+- **Truco é boteco; poker é salão.** O truco tem madeira, lousa, feijões, bolacha de chope e papel. O poker tem feltro verde na mesa toda, placas escuras e filete dourado (`.feltro` no `mesa.css`).
+- **O tema fica na mesa e no placar, e o botão é liso.** Os objetos já dão o clima. O botão é uma peça reta, de uma cor só: sem raios, moldura, rebite, rotação ou desenho.
+- **Cores dos botões:** vermelho para subir a aposta, verde para seguir e papel para desistir. No feltro o verde sumiria: seguir é claro, e desistir é escuro. O amarelo marca a vez, a escolha ativa e a dica.
 - **Pedido de truco:** um balão de papel que sai de quem pediu. Nunca cobre a vira nem a manilha, que são o que a pessoa precisa ver para responder.
+- **De quem é a vez:** três sinais juntos. A plaquinha da pessoa cresce e fica amarela, um texto diz "Vez de Bia" ou "Sua vez", e no truco as suas cartas ficam apagadas até chegar a sua vez.
+- **Posições no poker:** fichas `D` (dealer, clara), `SB` (azul) e `BB` (vermelha) ao lado da aposta de cada um. A dois, a mesma pessoa tem `D` e `SB`.
 - **Fonte:** Barlow Condensed (`fonts/placa.woff2`). Nada de letra à mão.
 - As mesas têm cores próprias e não mudam com o tema do app. As cartas seguem o baralho e o verso escolhidos nas configurações.
 
@@ -14,6 +17,7 @@
 
 - **Palco:** tudo é posicionado numa medida de referência (390 x 690 em pé, 780 x 330 deitado) e escalado de uma vez. Um tamanho novo de tela não pede contas novas.
 - **Cartas:** um elemento por carta, com a chave `cadeira:lugar`. A carta de outra pessoa é um elemento vazio, sem número, até ser aberta.
+- **Ritmo:** todos os tempos ficam em `PACE`, no começo do `mesa.js`. Ninguém joga antes de as cartas chegarem, e quem aumenta pensa mais do que quem desiste.
 - **Relógio:** um passo por vez. Com um menu aberto ou o app no fundo, o passo espera.
 - **Gravação (`pac2.mesa`):** o começo da mão, o baralho e as jogadas. Ao voltar, as jogadas passam de novo pelo motor: gravação estragada não passa, e começa outra partida.
-- A madeira é uma imagem de 6 KB já pronta. Só transform e opacity são animados, e parado nada roda.
+- A madeira e o feltro são imagens pequenas já prontas, repetidas no fundo. Só transform e opacity são animados, e parado nada roda.

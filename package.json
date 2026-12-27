@@ -23,7 +23,7 @@
   },
   "scripts": {
     "build:vendor": "esbuild vendor-src/entry.js --bundle --format=iife --global-name=Toranpu --minify --outfile=www/vendor/toranpu.js && esbuild vendor-src/estrategia-21.js --bundle --format=iife --global-name=Estrategia21 --minify --outfile=www/vendor/estrategia-21.js && esbuild vendor-src/poker-forca.js --bundle --format=iife --global-name=PokerForca --minify --outfile=www/vendor/poker-forca.js",
-    "test": "node tests/21.js && node tests/truco.js && node tests/poker.js && sh tests/run.sh && sh tests/run.sh tests/mesa.js 9000000",
+    "test": "node tests/21.js && node tests/truco.js && node tests/poker.js && sh tests/run.sh && sh tests/run.sh tests/mesa.js 60000000",
     "test:21": "node tests/21.js",
     "test:cartas": "node tests/truco.js && node tests/poker.js",
     "test:perf": "sh tests/perf.sh",
