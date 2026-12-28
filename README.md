@@ -9,6 +9,7 @@ Klondike, FreeCell, Spider, Speed, 21, truco e poker, com temas, baralhos ilustr
 
 - **Sete jogos:** Klondike (1 ou 3 cartas), FreeCell, Spider (1, 2 ou 4 naipes), Speed, um jogo de reflexo em tempo real contra o robô, 21, truco paulista (1 contra 1 ou em dupla) e poker Texas Hold'em em torneio, com fichas de brincadeira.
 - **A dois:** Speed e 21 com outra pessoa, por perto ou por link, sem servidor no meio.
+- **Com amigos:** truco em até 4 e poker em até 6, por perto ou por link, com lista de amigos para chamar pelo nome. Robôs completam a mesa.
 - **Cartas legíveis:** índice grande no canto e no centro, pensado para telas pequenas.
 - **Cinco temas:** Flat, Clássico, Escuro coral, Escuro dourado e OLED (preto puro, para economizar bateria).
 - **Baralhos:** Índice grande, Inglês clássico e Realista, com escolha de verso.
