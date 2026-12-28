@@ -34,7 +34,7 @@
     next: 3200,            // resultado da mão na tela
   });
   /** Limites da conexão: o baralho vai em muitas mensagens, e quem cai tem 25 s para voltar. */
-  const LIMITS = Object.freeze({ rate: 80, burst: 200, deadMs: 25000, seatRate: 8, seatBurst: 30, confirmMs: 8000 });
+  const LIMITS = Object.freeze({ rate: 80, burst: 200, deadMs: 25000, seatRate: 8, seatBurst: 30, sayRate: 0.8, sayBurst: 20, confirmMs: 8000 });
   const CHUNK = 18,                    // pontos, chaves ou sementes por mensagem: com a assinatura, cabe em 1 KB
     MAXN = 6, TAGS = 60, SAYS = 8, MAX_ENV = 1024;      // MAX_ENV: o mesmo teto do canal cifrado
   const sha = async b => new Uint8Array(await root.crypto.subtle.digest('SHA-256', b));
@@ -89,7 +89,7 @@
     _reset() {
       this.log = []; this.cnt = Array(MAXN).fill(0); this.mySent = 0; this.waiting = []; this.sent = new Set(); this.oks = new Set(); this.ids = new Map();
       this.commits = null; this.rows = []; this.R = null; this.sign = null; this.dh = null; this.nonce = null; this.lastMove = 0; this.duty = Array(MAXN).fill(null);
-      this.here = []; this.g = null; this.cur = this.nxt = this.blame = null; this.used = []; this.deckId = 0; this.released = new Map(); this.known = new Map(); this.open = new Map(); this.delays = new Map(); this.owner = new Map();
+      this.here = []; this.g = null; this.cur = this.nxt = this.blame = null; this.used = []; this.deckId = 0; this.released = new Map(); this.known = new Map(); this.open = new Map(); this.delays = new Map(); this.owner = new Map(); this.chat = new Map();
     }
     _emit(type, e) { try { this.onEvent(Object.assign({ type }, e)); } catch (x) { if (typeof console !== 'undefined') console.error('[mesa] erro na interface', x); } }
     _run(f) { return this.q(async () => { if (!this.dead) await f(); }).catch(e => this._kill(e instanceof NetError ? e.code : 'protocol', e)); }
@@ -295,7 +295,10 @@
       const center = () => { if (f !== 0) throw new NetError('cheat', 'só quem criou a mesa pode'); };
       const deckOf = d => (this.cur && this.cur.id === d ? this.cur : this.nxt && this.nxt.id === d ? this.nxt : null);
       switch (m.t) {
-        case 'sy': this._emit('say', { p: f, c: m.c }); return;
+        case 'sy':
+          // o app manda no máximo uma a cada 1,5 s; mais que isso só serve para entupir quem está com a rede ruim
+          if (this.host && f !== this.me) { let b = this.chat.get(f); if (!b) this.chat.set(f, b = C.bucket(LIMITS.sayRate, LIMITS.sayBurst, this.t.now)); if (!b.take()) throw new NetError('cheat', 'reações demais'); }
+          this._emit('say', { p: f, c: m.c }); return;
         case 'dr': center(); if (!this.here[m.p] || m.p === 0) throw new NetError('protocol', 'saída inválida'); await this._gone(m.p, m.w); return;
         case 'ds': case 'dc': {
           const d = deckOf(m.d); if (!d) { this._late(m.d <= this.deckId, 'baralho que não existe'); return; }
@@ -327,6 +330,7 @@
         case 'sd': {
           if (!this.over()) throw new NetError('cheat', 'semente antes do fim');
           const own = this._unseeded(f), k = m.v.length / 32; if (!own.length || m.i !== own[0].id || k !== Math.min(CHUNK, own.length)) throw new NetError('protocol', 'sementes fora de ordem');
+          for (let q = 0; q < k; q++) await own[q].checkSeed(f, m.v.slice(q * 32, q * 32 + 32));      // todas ou nenhuma
           for (let q = 0; q < k; q++) await own[q].addSeed(f, m.v.slice(q * 32, q * 32 + 32));
           return;
         }
@@ -444,7 +448,7 @@
       this.checking = true; const round = this.round, list = this.used, all = list.every(d => d.audited);
       // fora da fila: conferir muitas mãos demora, e a revanche não precisa esperar
       (async () => { const bad = new Set(); for (const d of list) { const w = await d.audit(); if (w >= 0) bad.add(w); } return [...bad]; })()
-        .then(bad => { this.checking = false; if (this.dead) return; if (this.round === round) this.audited = { bad, all }; this._emit('audit', { bad, all, hands: list.length }); }, e => { this.checking = false; this._kill('protocol', e); });
+        .then(bad => { this.checking = false; if (this.dead) return; if (this.round === round) this.audited = { bad, all }; this._emit('audit', { bad, all, hands: list.length }); if (this.round !== round) this._run(() => { if (this.phase === 'play' && this.over()) return this._over(); }); }, e => { this.checking = false; this._kill('protocol', e); });
     }
     wantAgain() { if (this.phase !== 'play' || !this.over() || this.sent.has('ag' + this.round)) return false; this.send({ t: 'ag' }, 'ag' + this.round); return true; }
     say(c) { const now = this.t.now(); if (this.phase !== 'play' || (this.lastSay && now - this.lastSay < 1500)) return false; this.lastSay = now; this.send({ t: 'sy', c }); return true; }

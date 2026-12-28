@@ -37,7 +37,7 @@ function sim(o) {
   };
   const live = () => all.filter(t => !t.dead);
   /** Mesmo jogo em todos os aparelhos, em cada ponto da história que todos já viram? */
-  const same = () => { const l = live(), n = Math.min(...l.map(t => t.log.length)); for (let k = 1; k <= n; k++) { const v = new Set(l.map(t => t.snap && t.snap[k])); if (v.size > 1) { console.log('  diferença na mensagem', k, [...v].map(x => String(x).slice(0, 700)).join('\n    ')); return false; } } return true; };
+  const same = () => { const l = live(); if (!l.length) return true; const n = Math.min(...l.map(t => t.log.length)); for (let k = 1; k <= n; k++) { const v = new Set(l.map(t => t.snap && t.snap[k])); if (v.size > 1) { console.log('  diferença na mensagem', k, [...v].map(x => String(x).slice(0, 700)).join('\n    ')); return false; } } return true; };
   return { big, clock, all, ev, links, host, go, idle, play, live, same, cut, rnd, dead: i => (ev[i].find(e => e.type === 'dead') || {}).code, start: () => host.start(['Bia', 'Léo', 'Duda', 'Rui', 'Ana']), done: () => live().every(t => t.g && t.over() && t.audited) };
 }
 module.exports = { sim, mulberry, C, TB, TR, PK, R, nap };

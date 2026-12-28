@@ -286,4 +286,10 @@ test('mensagem que cresce ao ser repassada para em quem mandou', async () => {
   assert(!sent && !s.host.here[1] && s.host.here[2] && s.host.here[3] && !s.all[2].dead && !s.all[3].dead, 'derrubou outros');
 });
 
+test('reações em enxurrada tiram quem manda; no ritmo do app, não', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 3, seed: 6 }); s.start(); assert(await s.go(() => s.all.every(t => t.phase === 'play' && t.g), 60000)); bots(s, [0, 1, 2, 3]);
+  const nice = () => { if (!s.all[2].dead) { s.all[2].say(1); s.clock.setTimeout(nice, 1500); } }; nice(); await s.go(null, 45000); assert(gone(s, 0) === '', 'ritmo normal expulsou: ' + gone(s, 0));
+  const t = s.all[1]; let k = 0; const mad = () => { if (!t.dead && k++ < 60) { t._run(() => t._say({ t: 'sy', c: 0 })); s.clock.setTimeout(mad, 130); } }; mad(); assert(await s.go(() => gone(s, 0) === 'P1:cheat', 20000), gone(s, 0)); assert(!s.all[2].dead && !s.all[3].dead);
+});
+
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));

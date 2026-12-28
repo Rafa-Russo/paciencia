@@ -105,6 +105,9 @@ Agentes independentes, um ataque por agente, só com o código e tudo local. Tod
 | Uma queixa sobre o baralho fazia todos abrirem as cartas, e a mão podia seguir ou ser cancelada a favor de alguém | Quem reclama mostra só a própria carta, e todos conferem na hora. Queixa falsa expulsa quem reclamou e não abre mais nada |
 | Mão de onze com parceiro robô mandava as cartas da pessoa a quem criou a mesa | Só vai para quem é da mesma dupla |
 | Segurar a chave de alguém fazia essa pessoa perder a vez e ser tirada | Cada obrigação tem prazo próprio, e o tempo de quem espera não corre |
+| Reclamar da própria carta já aberta anulava a mão, sempre que se quisesse | Carta aberta não conta como repetida contra ela mesma |
+| Queixa verdadeira com tudo apostado expulsava a vítima | A queixa vale para quem recebeu a carta, mesmo depois de aberta |
+| Desistir devendo uma chave deixava o cúmplice escolher se a mão valia | Jogar devendo chave é trapaça |
 | Cúmplice que já tinha desistido saía para cancelar uma aposta perdida | Desistir entrega junto as chaves da mesa, e a saída não cancela a mão |
 
 ### Outros pontos corrigidos
@@ -115,6 +118,9 @@ Agentes independentes, um ataque por agente, só com o código e tudo local. Tod
 - **Link de grupo:** entupir a sala, reabri-la no lugar do dono, voltar depois de ser tirado.
 - **Rede ruim:** 20 s sem conexão não tiram ninguém, e o app em segundo plano não é cobrado pelo tempo parado.
 - **Perto:** um vizinho fazia a sala sumir da busca. O plugin voltou a anunciar em todos os casos.
+- **Mesa de dois:** a trapaça comprovada congelava o aparelho honesto.
+- **Truco:** segurar uma chave impedia a dupla de se ver na mão de onze, ou deixava fugir da mão sem perder o ponto.
+- **Repasse:** uma mensagem no tamanho máximo crescia ao ser repassada e derrubava todos. Reações em enxurrada derrubavam quem estava com a rede ruim.
 - **21:** aviso de "ficou parado" não chegava, e um engasgo de 7 s encerrava a partida.
 
 ### Limites aceitos
@@ -124,6 +130,7 @@ Agentes independentes, um ataque por agente, só com o código e tudo local. Tod
 - Trapaça no embaralhamento que não estraga cartas só aparece na conferência do fim da partida.
 - Um cúmplice pode estragar o baralho para cancelar uma mão, mas é identificado, mesmo que já tenha saído.
 - Quem sai no meio da mão, sem ter desistido, cancela aquela mão no poker e perde o que apostou.
+- No poker, se a desistência de alguém cruzar com uma saída que muda a vez, ela é ignorada, mas as chaves da mesa já foram. Só serve se todos os outros estiverem combinados.
 - No 21, um app modificado pode largar a partida ao ver que perdeu. A tela diz que ele saiu antes de mostrar a banca.
 - Quem tem o link, ou está por perto com rádio, consegue atrapalhar a entrada enquanto continuar tentando.
 - O operador do Worker vê endereços IP e horários e pode negar o serviço. Não lê convites nem nomes.

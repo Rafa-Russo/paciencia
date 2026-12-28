@@ -138,11 +138,13 @@
     }
 
     /* ----- conferência ----- */
-    async addSeed(seat, seed) {
+    async addSeed(seat, seed) { this.seeds[await this.checkSeed(seat, seed)] = seed; }
+    /** Confere sem guardar. Devolve o lugar de quem mandou neste baralho. */
+    async checkSeed(seat, seed) {
       const x = this.parties.indexOf(seat);
       if (x < 0 || this.seeds[x]) throw new NetError('protocol', 'semente repetida');
       if (!this.commits[x] || !C.equalBytes(await this._seedCommit(x, seed), this.commits[x][0])) throw new NetError('cheat', 'semente não bate com o compromisso');
-      this.seeds[x] = seed;
+      return x;
     }
     get audited() { return this.seeds.every(Boolean); }
     /** Cadeira de quem não seguiu o combinado, ou -1. Com todas as sementes, refaz só o resultado final; faltando alguma
