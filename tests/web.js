@@ -34,7 +34,7 @@ const click = (p, t) => p.evaluate(x => { const b = [...document.querySelectorAl
     let ctx = await br.createBrowserContext(), p = await page(ctx);
     ok('abre com cartas na mesa', await until(p, () => document.querySelectorAll('#board .card').length === 52));
     ok('versão do package.json', await p.evaluate(v => window.APP_VERSION === v, require('../package.json').version));
-    ok('modo perto não aparece na web', await p.evaluate(() => { __pac.openMp(); const n = document.querySelectorAll('#mpBody .opt').length; __pac.closeMp(); return n === 1; }));
+    ok('modo perto não aparece na web', await p.evaluate(() => { __pac.openMp(); const t = [...document.querySelectorAll('#mpBody .opt')].map(x => x.textContent).join('|'); __pac.closeMp(); return /WhatsApp/.test(t) && !/perto/.test(t); }));
     const cdp = await p.createCDPSession(), man = await cdp.send('Page.getAppManifest');
     ok('manifest válido', man.url && !man.errors.length, man.errors);
     const inst = await cdp.send('Page.getInstallabilityErrors'); ok('instalável', !inst.installabilityErrors.filter(e => e.errorId !== 'in-incognito').length, inst.installabilityErrors);
