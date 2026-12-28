@@ -67,6 +67,12 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: ./gradlew assembleRelease -PappVersionName="${{ steps.ver.outputs.name }}" -PappVersionCode=${{ steps.ver.outputs.code }}
 
+      - name: Conferir o certificado com o do endereço dos convites
+        run: |
+          CERT=$("$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | sed -n 's/.*certificate SHA-256 digest: //p' | head -1 | tr a-f A-F | sed 's/../&:/g;s/:$//')
+          echo "Certificado do APK: $CERT"
+          grep -q "$CERT" worker/src/link.js || { echo "::error::worker/src/link.js tem outro certificado: o Android não abriria os convites direto no app."; exit 1; }
+
       - name: Renomear APK
         run: cp android/app/build/outputs/apk/release/app-release.apk "Paciencia-${{ steps.ver.outputs.name }}.apk"
 

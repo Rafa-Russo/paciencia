@@ -1,4 +1,4 @@
-/* Entrada do Worker. Três serviços independentes, todos com conteúdo cifrado: a caixa do convite para uma pessoa (aqui),
+/* Entrada do Worker. Além do endereço dos convites (link.js), três serviços independentes, todos com conteúdo cifrado: a caixa do convite para uma pessoa (aqui),
    a sala do link de grupo (room.js) e o correio dos amigos (mail.js).
 
    Caixa de correio do convite: guarda por até 10 minutos UMA resposta cifrada, para o anfitrião buscar.
@@ -12,6 +12,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { ID, KEY, b64, sha256 } from './store.js';
 import { Room } from './room.js';
 import { Mail } from './mail.js';
+import { link } from './link.js';
 export { Room, Mail };
 
 const TTL_MS = 10 * 60 * 1000;
@@ -106,6 +107,7 @@ async function group(req, env, url, [, kind, id, what, sub], reply) {
 
 export default {
   async fetch(req, env) {
+    const page = link(req, env, new URL(req.url).pathname); if (page) return page;
     const origin = req.headers.get('Origin');
     const allowed = origin !== null && env.ALLOWED_ORIGINS.split(',').includes(origin);
     const reply = (status, body = null, extra = {}) => new Response(body, {

@@ -28,7 +28,7 @@ function build(out = path.join(root, 'dist-web'), src = path.join(root, 'www')) 
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <script src="web.js"></script>`));
 
-  const files = fs.readdirSync(out, { recursive: true }).map(f => f.split(path.sep).join('/')).filter(f => f !== 'sw.js' && fs.statSync(path.join(out, f)).isFile()).sort();
+  const files = fs.readdirSync(out, { recursive: true }).map(f => f.split(path.sep).join('/')).filter(f => f !== 'sw.js' && !f.startsWith('entrar.') && fs.statSync(path.join(out, f)).isFile()).sort();
   const h = crypto.createHash('sha256');
   for (const f of files) h.update(f + '\0').update(fs.readFileSync(path.join(out, f)));
   const sw = path.join(out, 'sw.js'), list = files.map(f => (f === 'index.html' ? './' : f));

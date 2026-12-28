@@ -19,7 +19,7 @@ window.Amigos = { create(A) {
     if (e.type === 'lost') toast('Sua lista de amigos venceu por falta de uso. Adicione as pessoas de novo.', 6000);
     if (e.type === 'invite') { invite(e); return; }
     if (e.type === 'check') toast(`${e.name} entrou na sua lista. Falta conferir os emojis.`, 4000);
-    if (A.state() === 'friends') A.show('friends'); else if (A.state() === 'lobby') lobby();
+    if (A.state() === 'friends' || (e.type === 'check' && A.state() === 'addfriend')) A.show('friends'); else if (A.state() === 'lobby') lobby();
   }
   function invite(e) {
     if (A.busy()) { toast(`${e.name} te chamou para jogar ${GAME[e.game]}.`, 4000); return; }

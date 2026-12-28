@@ -33,6 +33,15 @@
                 <data android:scheme="paciencia" android:host="j" />
             </intent-filter>
 
+            <!-- App Links: o convite abre direto no app, sem passar pelo navegador. O Android confere, na instalação, se o
+                 endereço autoriza este app (worker/src/link.js). `npm run box:url` troca o host. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="paciencia-caixa.rafa-russo.workers.dev" android:path="/j" />
+            </intent-filter>
+
         </activity>
 
         <provider

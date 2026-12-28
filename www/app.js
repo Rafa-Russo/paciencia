@@ -1272,12 +1272,13 @@ async function mpShare(text) {
 /* Convite e resposta viajam como links. O código vai depois do #, que o navegador não manda para o site.
    O ".z" no fim evita que o WhatsApp corte um código terminado em "-" ou "_". */
 const MP_SITE = window.PAC_SITE || 'https://rafa-russo.github.io/paciencia/';   // PAC_*: só na versão web (web/web.js)
-const mpUrl = c => `${MP_SITE}#${c}.z`;
+const mpUrl = c => `${window.PAC_BOX_URL ? window.PAC_BOX_URL + '/j' : MP_SITE}#${c}.z`;      // /j abre o app direto; sem o app, leva ao site (worker/src/link.js)
 const MP_INVITE_TXT = c => `Bora jogar ${MP_NAMES[mpGame]}? Toque no link para entrar:\n${mpUrl(c)}`;
-const MP_ANSWER_TXT = c => `Entrei! Toque no link para a gente começar:\n${mpUrl(c)}`;
+const MP_ANSWER_TXT = c => `Entrei! Toque no link para a gente começar:\n${MP_SITE}#${c}.z`;      // pelo site: quem convidou pode estar no navegador, e é lá que a resposta precisa chegar
 /** Link que abriu o app. Só o formato exato passa, e nada se conecta antes de a pessoa tocar em "Entrar". */
 async function mpOpenLink(url) {
-  const m = typeof url === 'string' && /^paciencia:\/\/j\/(PAC[123]\.[A-Za-z0-9_-]{20,6000})$/.exec(url);
+  let u = typeof url === 'string' ? url : ''; const web = (window.PAC_BOX_URL || '-') + '/j#'; if (u.startsWith(web)) u = 'paciencia://j/' + u.slice(web.length).replace(/\.z$/, '');
+  const m = /^paciencia:\/\/j\/(PAC[123]\.[A-Za-z0-9_-]{20,6000})$/.exec(u);
   if (!m) return;
   const kind = m[1][3];
   if (kind !== '1') {

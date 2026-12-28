@@ -12,7 +12,9 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Box"] }, { "tag": "v2", "new_sqlite_classes": ["Room", "Mail"] }],
   "vars": {
     // app Android (Capacitor) e página no GitHub Pages
-    "ALLOWED_ORIGINS": "https://localhost,https://rafa-russo.github.io"
+    "ALLOWED_ORIGINS": "https://localhost,https://rafa-russo.github.io",
+    // para onde vai quem abre um convite sem ter o app
+    "SITE": "https://rafa-russo.github.io/paciencia/"
   },
   // por IP; operadoras de celular põem muita gente no mesmo IP, então a folga é proposital
   "ratelimits": [

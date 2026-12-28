@@ -14,4 +14,6 @@ const a2 = a.replace(/window\.PAC_BOX_URL = '[^']*';/, () => `window.PAC_BOX_URL
 const b2 = b.replace(/connect-src 'self' https:\/\/api\.github\.com[^;]*;/, () => `connect-src 'self' https://api.github.com${url ? ' ' + url : ''};`);
 if (!a2.includes(`'${url}'`) || !/connect-src 'self' https:\/\/api\.github\.com/.test(b2)) { console.error('Não achei onde trocar o endereço.'); process.exit(1); }
 fs.writeFileSync(js, a2); fs.writeFileSync(html, b2);
+// o app só abre sozinho os convites deste endereço
+if (!process.argv[3] && /^https:/.test(url)) { const mf = path.join(__dirname, '..', 'android', 'app', 'src', 'main', 'AndroidManifest.xml'), x = fs.readFileSync(mf, 'utf8'), y = x.replace(/(android:scheme="https" android:host=")[^"]*/, (t, h) => h + new URL(url).hostname); fs.writeFileSync(mf, y); }
 console.log(url ? `Caixa ligada: ${url}` : 'Caixa desligada: o convite usa os dois links.');
