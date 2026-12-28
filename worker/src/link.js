@@ -4,7 +4,7 @@
    o navegador o leva junto no redirecionamento e nunca o manda para este servidor. */
 
 /** Certificado que assina o APK. O build do APK confere se é este mesmo. */
-export const CERT = '__CERT__';
+export const CERT = '3B:8A:33:A0:DC:13:4C:D3:B2:48:67:15:71:6A:4D:9A:C3:59:35:1D:9A:C6:66:D3:1F:99:0C:CC:54:1A:A4:DF';
 const LINKS = JSON.stringify([{ relation: ['delegate_permission/common.handle_all_urls'], target: { namespace: 'android_app', package_name: 'com.russo.paciencia', sha256_cert_fingerprints: [CERT] } }]);
 
 /** Resposta para as páginas abertas pelo navegador ou pelo Android, ou null se o pedido não é daqui. */

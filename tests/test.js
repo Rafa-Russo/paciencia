@@ -434,6 +434,11 @@ P.showDead();
   ok('tema oled: fundo preto puro',getComputedStyle(document.querySelector('#bar')).backgroundColor==='rgb(0, 0, 0)');
   P.prefs.theme='coral';P.applyPrefs(false);
 }
+{ // link de convite pelo endereço que abre o app direto
+  const u=window.PAC_BOX_URL+'/j#',st=()=>P.mpState;
+  await P.mpOpenLink('https://outro.site/j#PAC3.'+'A'.repeat(60));const no=st();await P.mpOpenLink(u+'PAC3.'+'A'.repeat(60)+'.z');await wait(50);
+  ok('link do app: só o nosso endereço vale, e link quebrado só avisa',!no&&!st()&&/não é válido|outra versão/.test(document.querySelector('#toast').textContent),document.querySelector('#toast').textContent);
+}
 { // 21: a tela (as regras têm teste próprio em tests/21.js)
   const q=x=>document.querySelector(x),bt=id=>q(`#mesaBoard .bt[data-id=${id}]`),txt=id=>(q('#mesaBoard '+id)||{}).textContent,seen=x=>!!x&&!x.hidden,cards=()=>document.querySelectorAll('#mesaBoard .card'),plate=n=>[...document.querySelectorAll('#mesaBoard .papel')].find(x=>x.textContent.startsWith(n));
   const until=async(f,ms=6000)=>{const t=performance.now();while(!f()&&performance.now()-t<ms)await wait(10);return !!f()},ready=()=>until(()=>P.TO.ready&&(P.TO.s.phase!=='done'||P.TO.ended));

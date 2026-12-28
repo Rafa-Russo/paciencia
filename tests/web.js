@@ -1,12 +1,12 @@
 /* Versão web de ponta a ponta no Chrome: site montado, offline, atualização, links de convite e partida entre dois navegadores.
-   Uso: cd worker && npx wrangler dev --var ALLOWED_ORIGINS:http://localhost:8123      (em outro terminal)
+   Uso: cd worker && npx wrangler dev --var ALLOWED_ORIGINS:http://localhost:8123 --var SITE:http://localhost:8123/paciencia/      (em outro terminal)
         node tests/web.js      (precisa de puppeteer-core e google-chrome) */
 'use strict';
 const path = require('path'), fs = require('fs'), os = require('os'), { execFileSync } = require('child_process');
 let puppeteer;
 try { puppeteer = require('puppeteer-core'); } catch (e) { puppeteer = require(process.env.PUPPETEER_PATH || '/tmp/pt/node_modules/puppeteer-core'); }
 const root = path.join(__dirname, '..'), { build, serve } = require('../tools/build-web.js');
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pacw-')), src = path.join(tmp, 'www'), out = path.join(tmp, 'site'), BASE = 'http://localhost:8123/paciencia/';
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pacw-')), src = path.join(tmp, 'www'), out = path.join(tmp, 'site'), BASE = 'http://localhost:8123/paciencia/', BOXU = 'http://localhost:8787';
 fs.cpSync(path.join(root, 'www'), src, { recursive: true });
 execFileSync('node', [path.join(root, 'tools', 'set-box-url.js'), 'http://localhost:8787', src]);
 build(out, src);
@@ -27,7 +27,7 @@ const click = (p, t) => p.evaluate(x => { const b = [...document.querySelectorAl
     if (o.ua) await p.setUserAgent(o.ua);
     await p.setViewport(o.view || { width: 390, height: 800 });
     await p.evaluateOnNewDocument(() => { window.__shared = []; navigator.share = async s => { window.__shared.push(s.text); }; });
-    await p.goto(url); await until(p, () => !!window.__pac); return p;
+    await p.goto(url); await until(p, o.entry ? () => !!document.querySelector('#web') : () => !!window.__pac); return p;
   };
   try {
     /* site, instalação e offline */
@@ -64,7 +64,7 @@ const click = (p, t) => p.evaluate(x => { const b = [...document.querySelectorAl
     /* partida entre dois navegadores, por link */
     const cA = await br.createBrowserContext(), cB = await br.createBrowserContext();
     const A = await page(cA); await A.evaluate(() => { __pac.prefs.mpName = 'Ana'; __pac.openMp(); }); await click(A, 'Chamar pelo WhatsApp');
-    const inv = await until(A, () => window.__shared[0]), url = /http\S+$/.exec(inv)[0]; ok('convite aponta para o próprio site', url.startsWith(BASE + '#PAC1.'), url.slice(0, 60));
+    const inv = await until(A, () => window.__shared[0]), url = /http\S+$/.exec(inv)[0]; ok('convite aponta para o endereço que abre o app', url.startsWith(BOXU + '/j#PAC1.'), url.slice(0, 60));
     const B = await page(cB, url);
     ok('link pergunta antes de entrar e some do endereço', await until(B, () => __pac.mpState === 'ask' && !location.hash && !__pac.MPX)); await B.screenshot({ path: '/tmp/w-ask.png' });
     ok('no computador não oferece o app', await B.evaluate(() => !document.querySelector('#mpBody').textContent.includes('Abrir no app')));
@@ -75,12 +75,20 @@ const click = (p, t) => p.evaluate(x => { const b = [...document.querySelectorAl
     const play = () => __pac.SPD && __pac.SPD.net && __pac.SPD.ctl.phase === 'play'; ok('partida começou nos dois', await until(A, play) && await until(B, play));
     await cA.close(); await cB.close();
 
-    /* Android: app primeiro, navegador como opção */
-    ctx = await br.createBrowserContext(); const D = await page(ctx, url, { ua: PHONE }); await until(D, () => __pac.mpState === 'ask'); await sleep(300);
-    ok('Android tenta abrir o app sozinho', D.intents.length === 1 && /^intent:\/\/j\/PAC1\.[\w-]+#Intent;scheme=paciencia;package=com\.russo\.paciencia;S\.browser_fallback_url=http[^;#]+;end$/.test(D.intents[0]), D.intents);
-    ok('e oferece os dois caminhos', await D.evaluate(() => /Abrir no app/.test(document.querySelector('#mpBody').textContent) && /Jogar aqui no navegador/.test(document.querySelector('#mpBody').textContent))); await D.screenshot({ path: '/tmp/w-android.png' });
-    const fb = decodeURIComponent(/fallback_url=([^;]+)/.exec(D.intents[0] || '')?.[1] || ''), F = await page(ctx, fb, { ua: PHONE }); await until(F, () => __pac.mpState === 'ask'); await sleep(300);
-    ok('volta sem o app: pergunta, sem tentar de novo', F.intents.length === 0 && await F.evaluate(() => __pac.mpState === 'ask')); await ctx.close();
+    /* Android sem abrir direto no app: página de entrada, com o app primeiro */
+    ctx = await br.createBrowserContext(); const D = await page(ctx, url, { ua: PHONE, entry: true }); await sleep(400);
+    ok('Android cai na página de entrada, que tenta abrir o app uma vez', D.url() === BASE + 'entrar.html' && D.intents.length === 1 && /^intent:\/\/j\/PAC1\.[\w-]+#Intent;scheme=paciencia;package=com\.russo\.paciencia;S\.browser_fallback_url=http[^;#]+;end$/.test(D.intents[0]), [D.url(), D.intents]);
+    ok('e oferece os dois caminhos', await D.evaluate(() => document.querySelector('h1').textContent === 'Te chamaram para jogar' && document.querySelector('#app').href.startsWith('intent://j/PAC1.') && !!document.querySelector('#web'))); await D.screenshot({ path: '/tmp/w-android.png' });
+    const fb = decodeURIComponent(/fallback_url=([^;]+)/.exec(D.intents[0] || '')?.[1] || ''), F = await page(ctx, fb, { ua: PHONE, entry: true }); await sleep(400);
+    ok('volta sem o app: a mesma página, sem tentar de novo', F.intents.length === 0 && await F.evaluate(() => !document.querySelector('main').hidden && !location.hash), F.url());
+    await F.evaluate(() => document.querySelector('#web').click()); ok('continuar no navegador chega no convite, sem chamar o app', await until(F, () => window.__pac && __pac.mpState === 'ask' && !location.hash) && F.intents.length === 0);
+    const FR = 'PAC3.' + 'A'.repeat(60), Q = await page(ctx, BOXU + '/j#' + FR + '.z', { ua: PHONE, entry: true }); ok('convite de amizade tem o próprio texto', await Q.evaluate(() => document.querySelector('h1').textContent) === 'Querem te adicionar como amigo');
+    await ctx.close();
+
+    /* quem já tinha o site guardado de uma versão antiga entra pela versão nova */
+    ctx = await br.createBrowserContext(); const V = await page(ctx); await until(V, () => navigator.serviceWorker.controller !== undefined && navigator.serviceWorker.getRegistration().then(r => !!(r && r.active))); await V.close();
+    fs.appendFileSync(path.join(src, 'app.js'), '\nwindow.__nova = true;\n'); build(out, src);
+    const N = await page(ctx, url); ok('link abre a versão nova, não a guardada', await until(N, () => window.__nova && __pac.mpState === 'ask')); await ctx.close();
 
     /* caixa fora do ar: a resposta abre em outra aba e chega na aba do convite */
     const cX = await br.createBrowserContext(), cY = await br.createBrowserContext();

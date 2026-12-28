@@ -22,7 +22,7 @@ O workflow lê estes Secrets do GitHub:
 | `KEY_ALIAS` | apelido da chave |
 
 Sem os Secrets o workflow falha logo no início, com mensagem explicando.
-Guarde uma cópia do `.jks` e das senhas fora do GitHub. Trocar a chave obriga a desinstalar o app antes de instalar a nova versão.
+Guarde uma cópia do `.jks` e das senhas fora do GitHub. Trocar a chave obriga a desinstalar o app antes de instalar a nova versão, e a trocar o certificado em `worker/src/link.js` (o build falha se for outro): sem isso, os convites voltam a abrir no navegador.
 
 Para gerar uma chave nova:
 

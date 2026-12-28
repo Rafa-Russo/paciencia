@@ -14,7 +14,7 @@ module.exports = function worker(o = {}) {
     return new Proxy(e.obj, { get: (t, k) => (...a) => { const p = e.q.then(() => t[k](...a)); e.q = p.catch(() => {}); return p; } });
   } }; };
   let hits = 0; const lim = { limit: async () => ({ success: !o.limit || ++hits <= o.limit }) };
-  const env = { ALLOWED_ORIGINS: 'https://localhost', BOX: space(W.Box), ROOM: space(W.Room), MAIL: space(W.Mail), WRITE_LIMIT: lim, READ_LIMIT: lim }, log = [];
+  const env = { ALLOWED_ORIGINS: 'https://localhost', SITE: 'https://site.test/', BOX: space(W.Box), ROOM: space(W.Room), MAIL: space(W.Mail), WRITE_LIMIT: lim, READ_LIMIT: lim }, log = [];
   const fetch = async (url, x = {}) => {
     if (o.down && o.down()) throw new TypeError('sem rede');
     log.push({ m: x.method, url: String(url), body: x.body ? Buffer.from(x.body) : null, auth: (x.headers || {}).Authorization });

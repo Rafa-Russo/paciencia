@@ -40,7 +40,7 @@ const clickText = (page, text) => page.evaluate(t => { const b = [...document.qu
 
     await clickText(A, 'Chamar pelo WhatsApp');
     const inv = await until(A, () => window.__shared[0], 15000);
-    ok('um toque já abre o compartilhar com o link', !!inv && /^Bora jogar Speed\?[^\n]*\nhttps:\/\/rafa-russo\.github\.io\/paciencia\/#PAC1\.[\w-]+\.z$/.test(inv), String(inv).slice(0, 80));
+    ok('um toque já abre o compartilhar com o link', !!inv && /^Bora jogar Speed\?[^\n]*\nhttps:\/\/paciencia-caixa\.rafa-russo\.workers\.dev\/j#PAC1\.[\w-]+\.z$/.test(inv), String(inv).slice(0, 80));
     ok(`convite cabe numa mensagem (${inv && inv.length})`, inv && inv.length < 1500);
     const u1 = await viaSite(inv);
     ok('mensagem traz o código do convite', !!u1, u1);

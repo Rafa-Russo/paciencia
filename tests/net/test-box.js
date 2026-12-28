@@ -123,4 +123,12 @@ test('caixa: quem só tem o convite não consegue ler', async () => {
   assert(r.status === 404); h.stop();
   await rejects(BOX.unseal(await BOX.keys(C.randomBytes(32), id), await BOX.seal(k, 'x')), 'crypto');
 });
+test('endereço dos convites: autoriza o app e leva quem não tem para a entrada do site', async () => {
+  const w = require('./worker-local.js')(), get = (p, x) => w.fetch(w.url + p, { headers: { Origin: '' }, ...x });
+  const a = await get('/.well-known/assetlinks.json'), j = await a.json(); assert(a.status === 200 && a.headers.get('Content-Type') === 'application/json' && j[0].target.package_name === 'com.russo.paciencia' && /^([0-9A-F]{2}:){31}[0-9A-F]{2}$/.test(j[0].target.sha256_cert_fingerprints[0]), 'assetlinks');
+  const r = await get('/j'); assert(r.status === 302 && r.headers.get('Location') === 'https://site.test/entrar.html' && !r.headers.get('Location').includes('#'), 'destino');
+  assert((await get('/j', { method: 'POST' })).status === 405 && (await get('/jx')).status === 404 && (await get('/j/x')).status === 404);
+  const host = new URL(/PAC_BOX_URL = '([^']+)'/.exec(require('fs').readFileSync(path.join(__dirname, '../../www/net/box-url.js'), 'utf8'))[1]).hostname, mf = require('fs').readFileSync(path.join(__dirname, '../../android/app/src/main/AndroidManifest.xml'), 'utf8');
+  assert(mf.includes(`android:scheme="https" android:host="${host}" android:path="/j"`), 'o manifesto do Android aponta para outro endereço');
+});
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));
