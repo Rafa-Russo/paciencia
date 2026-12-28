@@ -34,18 +34,20 @@
 #mesaBoard .lousa svg{position:absolute;left:15px;top:43px;width:150px;height:36px;overflow:visible}
 #mesaBoard .papel{min-width:74px;padding:3px 9px;box-sizing:border-box;text-align:center;white-space:nowrap;background:#efe0bd;color:#3a1d10;border-radius:2px;box-shadow:0 3px 4px rgba(0,0,0,.5);font-size:20px;line-height:22px;transition:background .2s,opacity .2s}
 #mesaBoard .papel small{display:block;font-size:19px;line-height:20px;color:#7a2a14}
+#mesaBoard .papel.nos{border-bottom:4px solid #2f6fb5}#mesaBoard .papel.eles{border-bottom:4px solid #b3262e}
 #mesaBoard .papel.vez{background:#ffd45c;box-shadow:0 0 0 3px #fff3c4,0 0 18px 4px rgba(255,212,92,.55)}
+#mesaBoard .papel.fala{background:#245b96;border-color:#245b96;color:#fff}#mesaBoard .papel.fala.eles{background:#a5262a;border-color:#a5262a}
 #mesaBoard .papel.fora{opacity:.4}
 #mesaBoard .bolacha{width:120px;height:120px;pointer-events:none}
 #mesaBoard .bolacha svg{display:block;width:100%;height:100%;overflow:visible}
 #mesaBoard .bolacha text{font-family:Placa,sans-serif}
-#mesaBoard .balao{padding:7px 20px 8px;border-radius:12px;background:#efe0bd;color:#a5262a;font-size:28px;line-height:32px;white-space:nowrap;box-shadow:0 4px 7px rgba(0,0,0,.5);pointer-events:none;z-index:70}
-#mesaBoard .balao.grande{font-size:42px;line-height:46px;padding:7px 38px 9px}
-#mesaBoard .balao::after{content:'';position:absolute;width:20px;height:20px;background:inherit;transform:rotate(45deg);border-radius:3px}
-#mesaBoard .balao.d2::after{left:calc(50% - 10px);top:-8px}
-#mesaBoard .balao.d1::after{right:-7px;top:calc(50% - 10px)}
-#mesaBoard .balao.d3::after{left:-7px;top:calc(50% - 10px)}
-#mesaBoard .balao.d0::after{left:calc(50% - 10px);bottom:-8px}
+/* fala: nome de quem falou em cima, na cor da dupla, e o rabicho até a plaquinha */
+#mesaBoard .balao{--time:#7a2a14;padding:5px 18px 7px;border-radius:12px;background:#fbf1d8;color:#23180a;text-align:center;white-space:nowrap;box-shadow:0 0 0 3px var(--time),0 5px 9px rgba(0,0,0,.5);pointer-events:none;z-index:71}
+#mesaBoard .balao small{display:block;margin:-5px -18px 3px;padding:1px 14px 2px;border-radius:9px 9px 0 0;background:var(--time);color:#fff;font-size:20px;line-height:24px;font-weight:600}
+#mesaBoard .balao b{display:block;font-size:28px;line-height:30px;font-weight:700}
+#mesaBoard .balao.grande b{font-size:40px;line-height:41px;padding:0 2px;color:#a5262a}
+#mesaBoard .balao.nos{--time:#245b96}#mesaBoard .balao.eles{--time:#a5262a}
+#mesaBoard .rabicho{width:26px;transform-origin:13px 0;background:#fbf1d8;clip-path:polygon(0 0,100% 0,50% 100%);pointer-events:none;z-index:70}
 #mesaBoard .aviso{z-index:60;padding:7px 20px;border-radius:7px;background:#232a28;border:5px solid #8a5a34;color:#f4f1e6;font-size:26px;line-height:30px;text-align:center;box-shadow:0 5px 10px rgba(0,0,0,.6);pointer-events:none}
 #mesaBoard .aviso small{display:block;font-size:19px;line-height:23px;color:#ffd45c}
 /* fim de partida */
@@ -81,6 +83,7 @@
 #mesaBoard .valor{font-size:29px;line-height:36px;text-align:center;pointer-events:none}
 
 /* ---------- poker ---------- */
+.feltro #mesaBoard .balao{--time:#0d1d16}
 .feltro #mesaBoard .papel{background:#0d1d16;color:#f4ecd8;border-radius:7px;box-shadow:0 0 0 1.5px #b8934a,0 4px 7px rgba(0,0,0,.45)}
 .feltro #mesaBoard .papel small{color:#efcd7c}
 .feltro #mesaBoard .papel.vez{background:#ffd45c;color:#23180a;box-shadow:0 0 0 3px #fff3c4,0 0 18px 4px rgba(255,212,92,.5)}

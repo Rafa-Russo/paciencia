@@ -29,8 +29,8 @@
       /** min: [largura, altura] mínimas em pé e deitado. */
       fit(up, side) {
         const w = host.board.clientWidth || 390, h = host.board.clientHeight || 690; S.wide = w > h * 1.2;
-        const [mw, mh] = S.wide ? side : up, k = Math.min(w / mw, h / mh, 1.4);
-        S.W = w / k; S.H = h / k; S.h = CW * host.ratio();
+        const [mw, mh] = S.wide ? side : up, k = Math.min(w / mw, h / mh, S.wide ? 2.2 : 1.4);
+        S.W = w / k; S.H = h / k; S.h = CW * host.ratio(); S.edge = Math.max(12, S.W / 2 - 450);      // tela muito larga: placar e botões não fogem para os cantos
         stage.style.cssText = `width:${S.W}px;height:${S.H}px;transform:scale(${k});--ratio:${host.ratio()}`; stage.classList.toggle('proprio', host.ownBack());
       },
       begin(instant) { calm = instant || host.calm(); S.calm = calm; },
@@ -67,6 +67,15 @@
         if (f.dataset.k !== title) { f.dataset.k = title; S.pop(f); }
         return acts.map((a, i) => ({ ...a, x: x + 22, y: y + 104 + i * 64, w: w - 44, h: 54 }));
       },
+      /** Fala de alguém: o nome vem no balão, e o rabicho vai até a plaquinha. o: { id, name, t, x, y, to: [x, y], big, cls } */
+      speak(o) {
+        const b = S.get(o.id, 'balao'), q = S.get(o.id + 'r', 'rabicho'), k = o.name + o.t; if (!b.firstChild) { b.append(document.createElement('small'), document.createElement('b')); b.setAttribute('role', 'status'); }
+        b.className = 'balao ' + (o.cls || '') + (o.big ? ' grande' : ''); b.firstChild.textContent = o.name; b.lastChild.textContent = o.t;
+        b.hidden = false; const w = b.offsetWidth / 2 + 6, x = Math.max(w, Math.min(S.W - w, o.x)), fx = Math.max(x - w + 34, Math.min(x + w - 34, o.to[0])), dx = o.to[0] - fx, dy = o.to[1] - o.y;      // sai do lado do balão que está mais perto da pessoa
+        S.at(b, x, o.y); q.hidden = false; q.style.height = Math.hypot(dx, dy) + 'px'; q.style.transform = `translate(${fx - 13}px,${o.y}px) rotate(${Math.atan2(-dx, dy)}rad)`;
+        if (b.dataset.k !== k) { b.dataset.k = k; S.pop(b); }
+      },
+      hush(id) { S.hide(id); S.hide(id + 'r'); if (els[id]) els[id].dataset.k = ''; },
       unfinish() { S.hide('veu'); S.hide('fim'); if (els.fim) els.fim.dataset.k = ''; },
       /** Botões: refeitos só quando muda o conjunto. list: [{ id, t, sub, cls, on, off, x, y, w, h }] */
       buttons(list) {
@@ -177,8 +186,8 @@
       if (dead) return;
       if (net) { if (!start) { S.begin(instant); S.fit([390, 690], [780, 330]); const e = S.get('nota', 'nota'); e.textContent = 'Embaralhando'; S.at(e, S.W / 2, S.H / 2); return; } if (net.g.phase !== 'deal') sync(); }
       S.begin(instant); S.fit([390, 690], [780, 330]);
-      const { W, H: SH, wide } = S, cx = W / 2, side = Math.min(cx - 42, 200), spare = Math.max(0, SH - 690), can = mine() || {}, L = wide
-        ? { cy: 132, hand: SH - 74, hw: 92, step: 78, tw: 54, seat: { 1: [cx + 246, 96], 2: [cx, 30], 3: [cx - 246, 96] }, out: { 0: [cx + 82, 132], 1: [cx + 158, 132], 2: [cx - 82, 132], 3: [cx - 158, 132] } }
+      const { W, H: SH, wide } = S, cx = W / 2, side = Math.min(cx - 42, 200), spare = Math.max(0, SH - 690), low = Math.max(0, SH - 330), mid = low * .4, can = mine() || {}, L = wide
+        ? { cy: 132 + mid, hand: SH - 74 - low * .1, hw: 92, step: 78, tw: 54, seat: { 1: [cx + 246, 96 + mid], 2: [cx, 30 + low * .12], 3: [cx - 246, 96 + mid] }, out: { 0: [cx + 82, 132 + mid], 1: [cx + 158, 132 + mid], 2: [cx - 82, 132 + mid], 3: [cx - 158, 132 + mid] } }
         : { cy: 296 + spare * .34, hand: SH - 198, hw: 108, step: 91, tw: 54, seat: { 1: [cx + side, 312 + spare * .34], 2: [cx, 150 + spare * .1], 3: [cx - side, 312 + spare * .34] }, out: { 0: [cx, 386 + spare * .4], 1: [cx + 87, 304 + spare * .34], 2: [cx, 205 + spare * .3], 3: [cx - 87, 304 + spare * .34] } };
       // placar
       [us, 1 - us].forEach((t, i) => {
@@ -187,7 +196,7 @@
         if (e.dataset.n !== String(show)) { const up = e.dataset.n !== undefined; e.dataset.n = show; e.children[2].textContent = show; e.children[3].innerHTML = beans(show); if (up && !S.calm) S.pop(e.children[2]); }
         const w = g.phase === 'deal' ? [] : g.tricks.slice(0, seenTricks); e.children[1].replaceChildren(...w.filter(x => x.winner === t || x.winner === null).map(x => { const u = document.createElement('u'); if (x.winner === null) u.className = 't'; return u; }));
         e.setAttribute('aria-label', `${team(t)}: ${show} pontos`);
-        const lw = wide ? 178 : Math.min(178, W / 2 - 14); if (wide) S.box(e, 12, SH - 190 + i * 93, lw, 84); else S.box(e, i ? cx + 5 : cx - 5 - lw, 12, lw, 84);
+        const lw = wide ? 178 : Math.min(178, W / 2 - 14); if (wide) S.box(e, S.edge, SH - 190 + i * 93, lw, 84); else S.box(e, i ? cx + 5 : cx - 5 - lw, 12, lw, 84);
       });
       // bolacha com a vira
       const co = S.get('bolacha', 'bolacha'), key = T.manilha(g.vira) + '/' + g.value; if (co.dataset.k !== key) { co.dataset.k = key; co.innerHTML = coaster(RK[T.manilha(g.vira) - 1], g.value); co.setAttribute('aria-label', `Manilha ${RK[T.manilha(g.vira) - 1]}, a mão vale ${g.value}`); }
@@ -196,7 +205,7 @@
       const acting = dealing || hold() || (net && (net.pending || net.blame)) || g.phase === 'done' || g.phase === 'over' ? [] : T.actors(g);
       for (let p = 0; p < n; p++) {
         if (p === me) continue; const e = S.get('n' + p, 'papel'), [x, y] = L.seat[spot(p)];
-        e.textContent = names[p]; e.className = 'papel' + (acting.includes(p) || (g.ask && g.ask.by === p) ? ' vez' : ''); S.at(e, x + (e.classList.contains('vez') ? [0, -5, 0, 5][spot(p)] : 0), y, [0, 1, -1.5, -1][spot(p)], e.classList.contains('vez') ? 1.14 : 1); e.style.zIndex = 12;
+        const talks = says && says.p === p && !ended; e.textContent = names[p]; e.className = 'papel ' + (T.team(p) === us ? 'nos' : 'eles') + (talks ? ' fala' : acting.includes(p) ? ' vez' : ''); S.at(e, x + (e.classList.contains('vez') ? [0, -5, 0, 5][spot(p)] : 0), y, [0, 1, -1.5, -1][spot(p)], e.classList.contains('vez') ? 1.14 : 1); e.style.zIndex = 12;
       }
       // cartas
       const table = hold() ? g.tricks[g.tricks.length - 1].plays : g.table, last = hold() ? g.tricks[g.tricks.length - 1] : null, showP = g.phase === 'eleven' && n === 4 && g.eleven === us;
@@ -225,25 +234,26 @@
       }
       S.sweep();
       // falas
-      const b = S.get('balao', 'balao'); b.setAttribute('role', 'status');
       if (says && !ended && !(says.p === me && !says.big && !['done', 'over'].includes(g.phase))) {
-        const s = spot(says.p), k = says.p + says.t; b.textContent = says.t; const side = s === 2 && (wide || showP); b.className = `balao d${side ? 3 : s}` + (says.big ? ' grande' : '');
-        const w = says.big ? 95 : 60, [x, y] = s === 0 ? [cx, L.hand - (wide ? 60 : 98)] : side ? [cx + (showP ? 76 : 48) + w, L.seat[2][1] + (showP ? 46 : 4)] : s === 2 ? [cx, L.seat[2][1] + 52] : [s === 1 ? L.seat[1][0] - 62 - w : L.seat[3][0] + 62 + w, L.seat[s][1] - (wide ? 58 : 106)];
-        S.at(b, x, y); if (b.dataset.k !== k) { b.dataset.k = k; S.pop(b); }
-      } else { b.hidden = true; b.dataset.k = ''; }
+        const s = spot(says.p), [px, py] = says.p === me ? [cx, L.hand - 40] : L.seat[s], o = { id: 'balao', name: names[says.p], t: says.t, big: says.big, cls: T.team(says.p) === us ? 'nos' : 'eles' };
+        if (s === 0) Object.assign(o, { x: wide ? cx + 196 : cx, y: L.hand - (wide ? 62 : 106), to: wide ? [cx + 96, L.hand - 26] : [px, py] });
+        else if (s === 2) Object.assign(o, wide || showP ? { x: cx + (says.big ? 160 : 136), y: py + (showP ? 40 : 6), to: [cx + 34, py + 2] } : { x: cx + 118, y: py + 26, to: [cx + 30, py + 2] });
+        else { const d = s === 1 ? 1 : -1; Object.assign(o, { x: px + (wide ? 0 : d * 40), y: wide ? Math.max(50, py - 78) : L.cy - 104, to: [px, py - 8] }); }
+        S.speak(o);
+      } else S.hush('balao');
       // resultado
       const av = S.get('aviso', 'aviso'); av.setAttribute('role', 'status');
       if (!hold() && g.phase === 'done') {
         const r = g.result, pt = x => `${x} ponto${x > 1 ? 's' : ''}`, won = r.team === us;
         const head = r.why === 'void' ? 'Mão cancelada' : r.team === null ? 'Tudo empatado' : won ? (n === 2 ? 'Você levou a mão' : 'A mão é nossa') : (n === 2 ? `${names[opp]} levou a mão` : 'A mão é deles');
-        const sub = r.team === null ? 'Ninguém marca' : '+' + pt(r.points);
+        const sub = (r.why === 'run' && says && says.t === 'Corro' ? `${says.p === me ? 'Você' : names[says.p]} correu · ` : '') + (r.team === null ? 'Ninguém marca' : '+' + pt(r.points));
         av.replaceChildren(head, Object.assign(document.createElement('small'), { textContent: sub })); S.at(av, cx, L.cy); if (av.dataset.k !== head) { av.dataset.k = head; S.pop(av); }
       } else { av.hidden = true; av.dataset.k = ''; }
       // recado curto acima dos botões
       const note = S.get('nota', 'nota'), text = tip ? tip.text : g.phase === 'eleven' && can.answer ? 'Mão de onze: vale 3 e ninguém pede truco' : g.iron && g.phase === 'play' ? 'Mão de ferro: ninguém vê as próprias cartas' : down ? 'Escolha a carta que vai coberta' : '', turn = turnText(acting);
       note.textContent = text || turn; note.classList.toggle('vez', !text && acting.includes(me)); if (text || turn) S.at(note, cx, wide ? L.hand - 82 : SH - 90); else note.hidden = true;
       // botões
-      const off = clockBusy(), h = 60, col = (i, k) => (wide ? { x: W - 162, y: SH - 12 - (k - i) * 68, w: 150, h } : { x: cx - 177 + i * (354 + 9) / k, y: SH - 74, w: (354 + 9) / k - 9, h }), list = [];
+      const off = clockBusy(), h = 60, col = (i, k) => (wide ? { x: W - S.edge - 150, y: SH - 12 - (k - i) * 68, w: 150, h } : { x: cx - 177 + i * (354 + 9) / k, y: SH - 74, w: (354 + 9) / k - 9, h }), list = [];
       if (g.phase === 'over') {
         const win = g.winner === us, a = g.score[g.winner], b = g.score[1 - g.winner];
         if (ended) list.push(...S.finish(win ? (n === 2 ? 'Você ganhou!' : 'Vocês ganharam!') : n === 2 ? `${names[opp]} ganhou` : 'Eles ganharam', `${a} a ${b}` + (net ? host.check() : ''), net ? netActs(net, host) : [{ id: 'again', t: 'Revanche', cls: 'verde', on: () => begin(true) }, { id: 'menu', t: 'Novo jogo', cls: 'claro', on: host.menu }]));
@@ -267,8 +277,9 @@
     }
     function turnWho(a) {
       if (!a.length) return '';
-      if (a.includes(me)) return g.phase === 'ask' ? (n === 4 ? 'Vocês respondem' : 'Sua vez de responder') : 'Sua vez';
-      return a.length > 1 ? 'Eles estão decidindo' : g.phase === 'play' ? `Vez de ${names[a[0]]}` : `${names[a[0]]} está decidindo`;
+      const who = g.phase === 'ask' ? `${names[g.ask.by]} pediu ${SAY[g.ask.value].replace('!', '').toLowerCase()}` : '';
+      if (a.includes(me)) return who ? `${who}: ${n === 4 ? 'vocês respondem' : 'você responde'}` : 'Sua vez';
+      return a.length > 1 ? (who ? `${who}: eles decidem` : 'Eles estão decidindo') : g.phase === 'play' ? `Vez de ${names[a[0]]}` : `${names[a[0]]} está decidindo`;
     }
     const hintCls = w => (tip && tip.do === w ? ' hint' : '');
     const clockBusy = () => dealing || hold() || ['done', 'over'].includes(g.phase);
@@ -351,28 +362,28 @@
     const chip = v => Art21.chip([500, 100, 50, 10].find(x => v >= x) || 10, true);
     const ORD = ['', 'Você ganhou o torneio!', 'Você ficou em 2º lugar', 'Você ficou em 3º lugar', 'Você ficou em 4º lugar', 'Você ficou em 5º lugar', 'Você ficou em 6º lugar'];
     const place = () => (g.winner === me ? 1 : g.out.includes(me) ? n - g.out.indexOf(me) : 0);
-    function seats(W, wide) {
+    function seats(W, wide, low) {
       const k = n - 1, cx = W / 2;
-      if (wide) { const st = Math.min(118, (W - 40) / k); return Array.from({ length: k }, (_, i) => [cx + (i - (k - 1) / 2) * st, 62]); }
+      if (wide) { const st = Math.min(118, (W - 40) / k); return Array.from({ length: k }, (_, i) => [cx + (i - (k - 1) / 2) * st, 62 + low * .2]); }
       const st = k === 1 ? 0 : k === 2 ? 150 : k === 3 ? 130 : k === 4 ? 98 : 76.5; return Array.from({ length: k }, (_, i) => [cx + (i - (k - 1) / 2) * st, k > 3 && i % 2 ? 78 : k > 3 ? 136 : 100]);
     }
     function render(instant) {
       if (dead) return;
       if (net) { if (!start) { S.begin(instant); S.fit([390, 690], [780, 330]); const e = S.get('nota', 'nota'); e.textContent = 'Embaralhando'; S.at(e, S.W / 2, S.H / 2); return; } if (net.g.phase === 'deal') return; g = net.g; H = Array.from({ length: n }, (_, p) => net.hand(p)); }
       S.begin(instant); S.fit([390, 690], [780, 330]);
-      const { W, H: SH, wide } = S, cx = W / 2, spare = Math.max(0, SH - 690), over = g.phase === 'done' || g.phase === 'over', c = dealing || (net && (net.blame || net.sending || H[me][0] === null)) ? {} : P.can(g, me), my = !!c.fold;
-      const L = wide ? { pano: [cx - 205, 100, 410, 122], pot: [cx - 262, 160], by: 160, bw: 62, hand: SH - 58, hw: 78, me: [cx - 150, SH - 48], nome: [cx + 150, SH - 48] }
+      const { W, H: SH, wide } = S, cx = W / 2, spare = Math.max(0, SH - 690), low = Math.max(0, SH - 330), mid = low * .32, over = g.phase === 'done' || g.phase === 'over', c = dealing || (net && (net.blame || net.sending || H[me][0] === null)) ? {} : P.can(g, me), my = !!c.fold;
+      const L = wide ? { pano: [cx - 205, 100 + mid, 410, 122], pot: [cx - 262, 160 + mid], by: 160 + mid, bw: 62, hand: SH - 58 - low * .08, hw: 78, me: [cx - 150, SH - 48 - low * .08], nome: [cx + 150, SH - 48 - low * .08] }
         : { pano: [cx - 174, 192 + spare * .25, 348, 196 + spare * .1], pot: [cx, 226 + spare * .25], by: 306 + spare * .3, bw: 58, hand: SH - 208, hw: 98, me: [cx - 145, SH - 214], nome: [cx + 145, SH - 214] };
       S.box(S.get('pano', 'pano'), ...L.pano);
       // pote e apostas
       const pot = S.get('pote', 'fichas pote'), total = over ? g.result.won.reduce((a, b) => a + b, 0) : P.pot(g); if (pot.dataset.k !== String(total)) { pot.dataset.k = total; pot.innerHTML = chip(total) + '<b></b>'; pot.lastChild.textContent = money(total); pot.setAttribute('aria-label', `Pote ${total}`); } S.at(pot, ...L.pot);
-      const bl = S.get('cegas', 'nota'); bl.textContent = `Blinds ${money(g.sb)}/${money(g.bb)}`; bl.style.color = 'rgba(239,227,192,.8)'; if (wide) S.at(bl, cx + 262, 160); else S.at(bl, cx, L.pano[1] + L.pano[3] - 23);
+      const bl = S.get('cegas', 'nota'); bl.textContent = `Blinds ${money(g.sb)}/${money(g.bb)}`; bl.style.color = 'rgba(239,227,192,.8)'; if (wide) S.at(bl, cx + 262, L.by); else S.at(bl, cx, L.pano[1] + L.pano[3] - 23);
       for (let i = 0; i < 5; i++) {
         const x = cx + (i - 2) * (L.bw + 5), v = S.get('v' + i, 'vaga'), h = L.bw * host.ratio(); if (g.table[i] === undefined) S.box(v, x - L.bw / 2, L.by - h / 2, L.bw, h); else v.hidden = true;
         if (g.table[i] !== undefined) S.card('b' + i, g.table[i], { x, y: L.by, w: L.bw, z: 6, delay: g.table.length === 3 ? i * 90 : 0, from: { x: cx, y: 60 } });
       }
       // pessoas
-      const seat = seats(W, wide), show = bare(), won = over ? g.result.won : null;
+      const seat = seats(W, wide, low), show = bare(), won = over ? g.result.won : null;
       for (let p = 0; p < n; p++) {
         const mineP = p === me, [x, y] = mineP ? L.me : seat[(p - me + n) % n - 1], e = S.get('n' + p, 'papel'); if (!e.firstChild) e.innerHTML = '<span></span><small></small>';
         const gone = !g.dealt[p] || (over && !g.stacks[p]); e.children[0].textContent = names[p]; e.children[1].textContent = gone ? 'fora' : money(g.stacks[p]);
@@ -403,9 +414,9 @@
         const w = g.result.won.map((x, p) => [x, p]).filter(x => x[0] > 0).map(x => x[1]);
         const best = g.result.why === 'show' && g.result.pots.length ? g.result.pots[0].who[0] : -1, who = w.length > 1 && g.result.pots.length < 2 ? w.map(p => names[p]).join(' e ') + ' dividem' : best >= 0 ? `${names[best]} ${'ganhou'}` : `${names[w[0]]} ganhou`;
         const off = ['left', 'void'].includes(g.result.why), head = off ? 'Mão cancelada' : who, sub = off ? 'As apostas voltaram' : best >= 0 ? P.handName(g.table.concat(H[best])) : 'Os outros desistiram';
-        av.replaceChildren(head, Object.assign(document.createElement('small'), { textContent: sub })); S.at(av, cx, wide ? 160 : g.table.length ? L.pano[1] + L.pano[3] - 4 : L.by); if (av.dataset.k !== head + g.hand) { av.dataset.k = head + g.hand; S.pop(av); }
+        av.replaceChildren(head, Object.assign(document.createElement('small'), { textContent: sub })); S.at(av, cx, wide ? L.by : g.table.length ? L.pano[1] + L.pano[3] - 4 : L.by); if (av.dataset.k !== head + g.hand) { av.dataset.k = head + g.hand; S.pop(av); }
       } else { av.hidden = true; av.dataset.k = ''; }
-      const note = S.get('nota', 'nota'), text = ended ? '' : tip ? tip.text : !g.dealt[me] && place() ? `${ORD[place()]}. ${net ? 'A mesa segue' : 'Os robôs seguem'} jogando` : dealing ? 'Dando as cartas' : net && net.blame ? 'Conferindo o baralho' : net && net.slow() >= 0 ? `Esperando ${names[net.slow()]}` : g.phase === 'bet' ? (g.turn === me ? 'Sua vez' : `Vez de ${names[g.turn]}`) + (net && secs(net) <= (g.turn === me ? 20 : 10) ? ' · ' + secs(net) : '') : ''; note.textContent = text; note.classList.toggle('vez', my && !tip); if (text) S.at(note, cx, !g.dealt[me] ? L.hand + 48 : wide ? SH - 118 : L.hand - 86); else note.hidden = true;
+      const note = S.get('nota', 'nota'), text = ended ? '' : tip ? tip.text : !g.dealt[me] && place() ? `${ORD[place()]}. ${net ? 'A mesa segue' : 'Os robôs seguem'} jogando` : dealing ? 'Dando as cartas' : net && net.blame ? 'Conferindo o baralho' : net && net.slow() >= 0 ? `Esperando ${names[net.slow()]}` : g.phase === 'bet' ? (g.turn === me ? 'Sua vez' : `Vez de ${names[g.turn]}`) + (net && secs(net) <= (g.turn === me ? 20 : 10) ? ' · ' + secs(net) : '') : ''; note.textContent = text; note.classList.toggle('vez', my && !tip); if (text) S.at(note, cx, !g.dealt[me] ? L.hand + 48 : wide ? L.hand - 72 : L.hand - 86); else note.hidden = true;
       controls(L, c, my);
     }
     const sizes = c => { const p = P.pot(g) + c.call, r = v => Math.max(c.min, Math.min(c.max, Math.round(v / g.sb) * g.sb)); return [c.min, r(g.high + p / 2), r(g.high + p), c.max]; };
@@ -417,16 +428,16 @@
         S.buttons(S.finish(pl === 1 ? 'Você ganhou!' : `Você ficou em ${pl}º`, (net && g.phase === 'over' ? host.check(true) : '') || (pl === 1 ? 'Levou todas as fichas' : g.phase === 'over' ? `${names[g.winner]} ganhou o torneio` : 'O torneio continua sem você'), acts)); S.hide('valor'); return;
       }
       S.unfinish();
-      if (g.phase === 'over' || (outMe() && g.phase !== 'bet') || !g.dealt[me]) { if (watching && !net && g.phase !== 'over') list.push({ id: 'again', t: 'Revanche', cls: 'verde', on: () => begin(true), ...(wide ? { x: W - 172, y: SH - 74, w: 160, h: 60 } : { x: cx - 105, y: SH - 74, w: 210, h: 60 }) }); S.buttons(list); S.hide('valor'); return; }
+      if (g.phase === 'over' || (outMe() && g.phase !== 'bet') || !g.dealt[me]) { if (watching && !net && g.phase !== 'over') list.push({ id: 'again', t: 'Revanche', cls: 'verde', on: () => begin(true), ...(wide ? { x: W - S.edge - 160, y: SH - 74, w: 160, h: 60 } : { x: cx - 105, y: SH - 74, w: 210, h: 60 }) }); S.buttons(list); S.hide('valor'); return; }
       const sz = my && c.max ? sizes(c) : [0, 0, 0, 0]; if (my && c.max && (raiseTo < c.min || raiseTo > c.max)) { raiseTo = sz[0]; pickSize = 0; }
       const can = my && !!c.max, first = g.phase === 'bet' && !g.high, y1 = wide ? 0 : SH - 124, hs = hint => (tip && tip.do === hint ? ' hint' : '');
-      const seg = (i, t) => ({ id: 's' + i, t, cls: 'fino' + (can && pickSize === i ? ' on' : ''), off: !can, on: () => { raiseTo = sz[i]; pickSize = i; render(); }, ...(wide ? { x: 12 + (i % 2) * 74, y: SH - 148 + (i >> 1) * 44, w: 70, h: 40 } : { x: cx - 181 + i * 53, y: y1, w: 50, h: 38 }) });
+      const seg = (i, t) => ({ id: 's' + i, t, cls: 'fino' + (can && pickSize === i ? ' on' : ''), off: !can, on: () => { raiseTo = sz[i]; pickSize = i; render(); }, ...(wide ? { x: S.edge + (i % 2) * 74, y: SH - 148 + (i >> 1) * 44, w: 70, h: 40 } : { x: cx - 181 + i * 53, y: y1, w: 50, h: 38 }) });
       const move = d => () => { raiseTo = Math.max(c.min, Math.min(c.max, raiseTo + d * g.bb)); pickSize = -1; render(); };
       list.push(seg(0, 'mín'), seg(1, '½'), seg(2, 'pote'), seg(3, 'tudo'));
-      const px = wide ? 12 : cx + 37, py = wide ? SH - 58 : y1;
+      const px = wide ? S.edge : cx + 37, py = wide ? SH - 58 : y1;
       list.push({ id: 'less', t: '−', label: 'Diminuir a aposta', cls: 'fino', off: !can || raiseTo <= c.min, on: move(-1), x: px, y: py, w: 40, h: wide ? 44 : 38 }, { id: 'more', t: '+', label: 'Aumentar a aposta', cls: 'fino', off: !can || raiseTo >= c.max, on: move(1), x: px + 104, y: py, w: 40, h: wide ? 44 : 38 });
       const v = S.get('valor', 'valor'); v.textContent = can ? money(raiseTo) : ''; S.box(v, px + 40, py + (wide ? 4 : 1), 64, 36);
-      const bx = (i, w, x) => (wide ? { x: W - 162, y: SH - 12 - (3 - i) * 66, w: 150, h: 58 } : { x: cx + x, y: SH - 74, w, h: 60 });
+      const bx = (i, w, x) => (wide ? { x: W - S.edge - 150, y: SH - 12 - (3 - i) * 66, w: 150, h: 58 } : { x: cx + x, y: SH - 74, w, h: 60 });
       list.push({ id: 'fold', t: 'Desistir', cls: 'claro' + hs('fold'), off: !my, on: () => act(me, { do: 'fold' }), ...bx(0, 112, -181) },
         { id: 'call', t: my && c.call ? (c.call === g.stacks[me] ? 'Pagar tudo' : 'Pagar') : 'Passar', sub: my && c.call ? money(c.call) : '', cls: 'verde' + hs('call') + hs('check'), off: !my, on: () => act(me, { do: c.check ? 'check' : 'call' }), ...bx(1, 112, -61) },
         { id: 'raise', t: can && raiseTo === c.max ? 'Apostar tudo' : first ? 'Apostar' : 'Aumentar', sub: can ? money(raiseTo) : '', cls: hs('raise'), off: !can, on: () => act(me, { do: 'raise', to: raiseTo }), ...bx(2, 122, 59) });
@@ -449,13 +460,13 @@
       if (e.type === 'match') ending = false; render();
     }
     let ending = false;
-    if (net) { g = net.g; H = Array.from({ length: n }, () => [null, null]); names = netNames(net); start = null; render(true); return { id, net, render, hint, save() {}, onNet, tick() { if (!dead && start && !ended) render(); }, talk(p, t) { const e = S.get('fala', 'balao'), [x, y] = p === me ? [S.W / 2, S.H - 330] : seats(S.W, S.wide)[(p - me + n) % n - 1]; e.textContent = t; S.at(e, Math.max(70, Math.min(S.W - 70, x)), y + (p === me ? 0 : 74)); clearTimeout(S.talk); S.talk = setTimeout(() => S.hide('fala'), 2200); }, resume() {}, rebuild() { S.redo(); render(true); }, stop() { dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return net.g; }, get H() { return H; }, act, S, clock, get busy() { return dealing; } }; }
+    if (net) { g = net.g; H = Array.from({ length: n }, () => [null, null]); names = netNames(net); start = null; render(true); return { id, net, render, hint, save() {}, onNet, tick() { if (!dead && start && !ended) render(); }, talk(p, t) { const mineP = p === me, [x, y] = mineP ? (S.wide ? [S.W / 2 - 150, S.H - 48] : [S.W / 2 - 145, S.H - 214]) : seats(S.W, S.wide, Math.max(0, S.H - 330))[(p - me + n) % n - 1]; S.speak({ id: 'fala', name: names[p], t, x, y: y + (mineP ? -78 : 84), to: [x, y + (mineP ? -10 : 10)] }); clearTimeout(S.talk); S.talk = setTimeout(() => S.hush('fala'), 2200); }, resume() {}, rebuild() { S.redo(); render(true); }, stop() { dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return net.g; }, get H() { return H; }, act, S, clock, get busy() { return dealing; } }; }
     if (!load(saved)) begin(); else { render(true); step(); }
     return { id, render, hint, save, resume: () => clock.resume(), rebuild() { S.redo(); render(true); }, stop() { save(); dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return g; }, get H() { return H; }, act, S, clock, get busy() { return dealing; } };
   }
 
   const MODES = { tr2: h => s => truco(h, 2, s), tr4: h => s => truco(h, 4, s), pk4: h => s => poker(h, 4, s), pk6: h => s => poker(h, 6, s) };
-  window.Mesa = { MODES: Object.keys(MODES), start: (id, host, saved) => MODES[id](host)(saved),
+  window.Mesa = { MODES: Object.keys(MODES), kit: { makeStage, makeClock, cardName }, start: (id, host, saved) => MODES[id](host)(saved),
     /** Mesa em rede. host.leave(): sair; host.check(so): o que dizer da conferência do baralho. */
     startNet: (game, host, net) => (game === 'poker' ? poker : truco)(host, net.n, null, net) };
 })();
