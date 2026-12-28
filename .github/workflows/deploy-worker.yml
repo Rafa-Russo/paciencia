@@ -39,8 +39,8 @@ jobs:
 
       - name: Conferir o endereço dos convites
         run: |
-          sleep 15; U=$(sed -n "s/^window.PAC_BOX_URL = '\(.*\)';/\1/p" www/net/box-url.js)
-          curl -sSf "$U/.well-known/assetlinks.json"; echo
+          U=$(sed -n "s/^window.PAC_BOX_URL = '\(.*\)';/\1/p" www/net/box-url.js)
+          curl -sSf --retry 12 --retry-delay 10 --retry-all-errors "$U/.well-known/assetlinks.json"; echo      # a versão nova leva um tempo para valer em todo lugar
           curl -sSI "$U/j" | grep -i '^location:'
           # o que o Google (e o Android) enxerga
           curl -sS "https://digitalassetlinks.googleapis.com/v1/statements:list?source.web.site=$U&relation=delegate_permission/common.handle_all_urls" | head -c 1500
