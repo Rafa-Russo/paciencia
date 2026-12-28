@@ -6,8 +6,8 @@
 | --- | --- |
 | `www/index.html` | Marcação, CSS dos temas (`[data-theme=...]`), barra inferior e janelas (sheets) |
 | `www/app.js` | Toda a lógica, em uma função autoexecutável |
-| `www/21.js` | Regras e banca do 21, sem tela. A mesa fica em `app.js`. Detalhes em [21.md](21.md) |
-| `www/21-art.js` | Artes da mesa do 21: cartas de jogada, medalhões, faixa e fichas |
+| `www/21.js` | Regras e banca do 21, sem tela. A mesa fica em `mesa21.js`. Detalhes em [21.md](21.md) |
+| `www/21-art.js` | Fichas do 21 e do poker, em SVG |
 | `www/truco.js`, `www/poker.js` | Regras do truco e do poker, sem tela e sem conhecer as cartas escondidas. Detalhes em [truco.md](truco.md) e [poker.md](poker.md) |
 | `www/robos.js` | Decisões dos robôs das duas mesas |
 | `www/mesa.js`, `www/mesa.css` | Telas das duas mesas e o jogo sozinho. Detalhes em [mesa.md](mesa.md) |

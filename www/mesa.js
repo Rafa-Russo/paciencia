@@ -62,10 +62,12 @@
       cards,
       /** Fim de partida, no centro, com a mesa escurecida. acts: [{ id, t, cls, on }]. Devolve os botões já posicionados. */
       finish(title, sub, acts) {
-        const w = 300, h = 122 + acts.length * 64, x = (S.W - w) / 2, y = Math.max(8, (S.H - h) / 2), v = S.get('veu', 'veu'), f = S.get('fim', 'aviso fim'); f.setAttribute('role', 'status');
-        v.classList.toggle('lado', S.wide); S.box(v, 0, 0, S.W, S.H); S.box(f, x, y, w, h); f.replaceChildren(title, Object.assign(document.createElement('small'), { textContent: sub }));
+        const w = 300, v = S.get('veu', 'veu'), f = S.get('fim', 'aviso fim'); f.setAttribute('role', 'status');
+        f.replaceChildren(title, Object.assign(document.createElement('small'), { textContent: sub })); f.hidden = false; f.style.width = w + 'px'; f.style.height = 'auto';
+        const top = f.offsetHeight, h = top + 8 + acts.length * 64, x = (S.W - w) / 2, y = Math.max(8, (S.H - h) / 2);      // o texto pode ocupar mais de uma linha
+        v.classList.toggle('lado', S.wide); S.box(v, 0, 0, S.W, S.H); S.box(f, x, y, w, h);
         if (f.dataset.k !== title) { f.dataset.k = title; S.pop(f); }
-        return acts.map((a, i) => ({ ...a, x: x + 22, y: y + 104 + i * 64, w: w - 44, h: 54 }));
+        return acts.map((a, i) => ({ ...a, x: x + 22, y: y + top - 2 + i * 64, w: w - 44, h: 54 }));
       },
       /** Fala de alguém: o nome vem no balão, e o rabicho vai até a plaquinha. o: { id, name, t, x, y, to: [x, y], big, cls } */
       speak(o) {

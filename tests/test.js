@@ -435,28 +435,33 @@ P.showDead();
   P.prefs.theme='coral';P.applyPrefs(false);
 }
 { // 21: a tela (as regras têm teste próprio em tests/21.js)
-  const B=window.TwentyOne,q=x=>document.querySelector(x),btn=t=>[...document.querySelectorAll('#bjBoard .ctl button')].find(b=>b.textContent.startsWith(t));
+  const q=x=>document.querySelector(x),bt=id=>q(`#mesaBoard .bt[data-id=${id}]`),txt=id=>(q('#mesaBoard '+id)||{}).textContent,seen=x=>!!x&&!x.hidden,cards=()=>document.querySelectorAll('#mesaBoard .card'),plate=n=>[...document.querySelectorAll('#mesaBoard .papel')].find(x=>x.textContent.startsWith(n));
+  const until=async(f,ms=6000)=>{const t=performance.now();while(!f()&&performance.now()-t<ms)await wait(10);return !!f()},ready=()=>until(()=>P.TO.ready&&(P.TO.s.phase!=='done'||P.TO.ended));
   P.startVariant('k1',{seed:7,noAnim:true});
   localStorage.removeItem('pac2.21');q('#new').click();q('#newList .play[data-id=bj]').click();await wait(50);
-  ok('21: abre pelo menu com 1.000 fichas',!!P.TO&&!P.S&&q('#time').textContent==='1.000'&&q('#timeLbl').textContent==='FICHAS'&&q('#undo').disabled);
-  {const b=q('#board'),w=b.style.cssText;let bad='';for(const W of [300,390,520,600,820,1200]){b.style.cssText='flex:none;width:'+W+'px;height:'+(W>600?380:600)+'px';P.render21(true);const y=[...document.querySelectorAll('#bjBoard .ctl button')].map(x=>x.getBoundingClientRect()),c=q('#bjBoard .ctl').getBoundingClientRect();
-    if(new Set(y.slice(0,4).map(r=>Math.round(r.top))).size>1||Math.round(y[4].top)!==Math.round(y[5].top)||y[4].top<y[0].bottom||y.some(r=>r.left<c.left-1||r.right>c.right+1||r.bottom>c.bottom))bad+=W+' ';}
-    b.style.cssText=w;P.render21(true);ok('21: fichas numa linha e botões embaixo, em qualquer largura',!bad,bad);}
-  btn('Limpar').click();const off=btn('Distribuir').disabled;[...document.querySelectorAll('#bjBoard .chip')][2].click();
-  ok('21: fichas somam na aposta',off&&P.TO.bet===100&&q('#moves').textContent==='100');
+  ok('21: abre pelo menu com 1.000 fichas',!!P.TO&&!P.S&&P.TO.s.bank===1000&&plate('Você').textContent==='Você950'&&q('#undo').disabled&&!!q('#app.mesa.vinteum'));
+  {const b=q('#board'),w=b.style.cssText;let bad='';for(const [W,H] of [[300,560],[390,700],[430,900],[600,380],[820,380],[1400,800],[2400,1000]]){b.style.cssText='flex:none;width:'+W+'px;height:'+H+'px';P.TO.render(true);const o=q('#mesaBoard').getBoundingClientRect(),r=[...document.querySelectorAll('#mesaBoard .bt,#mesaBoard .ficha')].map(x=>x.getBoundingClientRect());
+    if(r.length!==6||r.some((x,i)=>x.left<o.left-1||x.right>o.right+1||x.bottom>o.bottom+1||x.top<o.top||r.some((y,j)=>j>i&&Math.min(x.right,y.right)-Math.max(x.left,y.left)>3&&Math.min(x.bottom,y.bottom)-Math.max(x.top,y.top)>3)))bad+=W+' ';}
+    b.style.cssText=w;P.TO.render(true);ok('21: fichas e botões dentro da mesa e sem se cobrir, em qualquer tamanho',!bad,bad);}
+  bt('zero').click();const off=bt('deal').disabled;[...document.querySelectorAll('#mesaBoard .ficha')][2].click();
+  ok('21: fichas somam na aposta',off&&P.TO.bet===100&&txt('.pote')==='100'&&plate('Você').textContent==='Você900');
   const set=(r)=>{const s=P.TO.s;r.forEach((x,i)=>{const at=s.pos+i,j=s.shoe.findIndex((c,k)=>k>=at&&c%13===x-1);[s.shoe[at],s.shoe[j]]=[s.shoe[j],s.shoe[at]]})};
-  set([10,6,2,10,3,8]);btn('Distribuir').click();await wait(50);
-  const hole=P.toEls().get(P.TO.s.dealer[1]);
-  ok('21: carta da banca fechada e total só da aberta',hole.classList.contains('down')&&q('#bjBoard .tot').getAttribute('aria-label')==='Banca 6'&&q('#time').textContent==='900');
-  P.hint21();ok('21: dica destaca o botão',q('#bjBoard .ctl .hint').dataset.act==='stand'&&/12 contra 6/.test(q('#bjBoard .note').textContent),q('#bjBoard .note').textContent);
-  const before=JSON.stringify(P.TO.s);P.stop21();const lab=q('#timeLbl').textContent+q('#movesLbl').textContent;
-  P.start21();ok('21: sair e voltar no meio da mão mantém as mesmas cartas',JSON.stringify(P.TO.s)===before&&document.querySelectorAll('#bjBoard .card').length===4&&lab==='TEMPOJOGADAS',lab);
-  btn('Parar').click();ok('21: resultado gravado antes de aparecer',JSON.parse(localStorage.getItem('pac2.21')).phase==='done');
-  await wait(1500);ok('21: banca mostra as cartas e perde ou ganha',!hole.isConnected&&P.TO.s.dealer.length===3&&q('#bjBoard .msg').textContent==='Perdeu 100'&&q('#time').textContent==='900',q('#bjBoard .msg').textContent);
-  btn('Repetir 100').click();ok('21: repetir começa outra mão com a mesma aposta',P.TO.s.phase!=='bet'&&P.TO.s.bet===100);
-  localStorage.setItem('pac2.21','{"v":1,"bank":"<img>"}');P.TO.s.bank=1;P.stop21();localStorage.setItem('pac2.21','{"v":1,"bank":"<img>"}');P.start21();ok('21: gravação quebrada vira jogo novo',P.TO.s.bank===1000);
+  set([10,6,2,10,3,8]);bt('deal').click();ok('21: ninguém joga antes de as cartas chegarem',bt('stand').disabled&&cards().length===0);await ready();
+  const total=k=>q(`#mesaBoard .soma[aria-label^="${k}"]`).getAttribute('aria-label');
+  ok('21: carta da banca fechada e total só da aberta',document.querySelectorAll('#mesaBoard .card.down').length===1&&cards().length===4&&total('Banca')==='Banca 6'&&P.TO.s.bank===900&&/^Sua vez/.test(txt('.nota')),txt('.nota'));
+  P.TO.hint();ok('21: dica destaca o botão',bt('stand').classList.contains('hint')&&/12 contra 6/.test(txt('.nota')),txt('.nota'));
+  const before=JSON.stringify(P.TO.s);P.stop21();const gone=!q('#mesaBoard *')&&!q('#app.mesa');
+  P.start21();ok('21: sair e voltar no meio da mão mantém as mesmas cartas',gone&&JSON.stringify(P.TO.s)===before&&cards().length===4&&!bt('stand').disabled);
+  bt('stand').click();ok('21: resultado gravado antes de aparecer, e a tela ainda não conta',JSON.parse(localStorage.getItem('pac2.21')).phase==='done'&&!P.TO.ended&&cards().length===4&&total('Banca')==='Banca 6');
+  await ready();ok('21: banca mostra as cartas e perde ou ganha',P.TO.s.dealer.length===3&&cards().length===5&&!document.querySelectorAll('#mesaBoard .card.down').length&&/^Você perdeu 100/.test(txt('.aviso'))&&plate('Você').textContent==='Você900',txt('.aviso'));
+  bt('again').click();await ready();ok('21: de novo começa outra mão com a mesma aposta',P.TO.s.phase!=='bet'&&P.TO.s.bet===100);
+  for(let i=0;i<30&&!(P.TO.s.phase==='done'&&P.TO.ended);i++){if(P.TO.s.phase==='play')P.TO.act('stand');await ready()}
+  set([10,8,1,10]);bt('again').click();await ready();ok('21: blackjack vai direto ao resultado',P.TO.ended&&/^Blackjack! \+150/.test(txt('.aviso'))&&/blackjack/.test(txt('.soma.boa')),txt('.aviso'));
+  bt('bet').click();ok('21: mudar aposta limpa a mesa',P.TO.s.phase==='bet'&&!cards().length&&!!bt('deal'));
+  set([8,6,8,10,3,2]);P.TO.deal(50);await ready();bt('split').click();await ready();ok('21: dividir mostra as duas mãos e de qual é a vez',cards().length===6&&[...document.querySelectorAll('#mesaBoard .soma')].filter(seen).length===3&&/mão 1/.test(txt('.nota')),txt('.nota'));
+  P.stop21();localStorage.setItem('pac2.21','{"v":1,"bank":"<img>"}');P.start21();ok('21: gravação quebrada vira jogo novo',P.TO.s.bank===1000);
   P.renderRecords();ok('21: aparece nos recordes',[...document.querySelectorAll('#recList .rec b')].some(b=>b.textContent==='21'));
-  P.startVariant('k1',{seed:7,noAnim:true});ok('21: trocar de jogo limpa a mesa',!P.TO&&!document.querySelectorAll('#bjBoard .card').length&&P.S.game==='klondike'&&!q('#board').classList.contains('bjmode')&&q('#timeLbl').textContent==='TEMPO');
+  P.startVariant('k1',{seed:7,noAnim:true});ok('21: trocar de jogo limpa a mesa',!P.TO&&!cards().length&&P.S.game==='klondike'&&!q('#board').classList.contains('mesamode')&&!q('#app.mesa'));
 }
 document.title='DONE '+out.filter(x=>x.startsWith('FAIL')).length+' fails';
 const pre=document.createElement('pre');pre.id='res';pre.textContent=out.join('\n');document.body.appendChild(pre);

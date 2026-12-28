@@ -97,3 +97,31 @@
 .feltro #mesaBoard .bt.verde{background:#f1e9d6;color:#123524}
 .feltro #mesaBoard .bt.fino{background:rgba(0,0,0,.34);color:#e9e0cd}
 .feltro #mesaBoard .bt.fino.on{background:#d9b560;color:#23180a}
+
+/* ---------- 21 ---------- */
+#mesaBoard .soma{min-width:62px;box-sizing:border-box;padding:3px 9px 4px;border-radius:9px;background:#0d1d16;box-shadow:0 0 0 1.5px #b8934a,0 4px 7px rgba(0,0,0,.45);text-align:center;color:#f4ecd8;pointer-events:none;z-index:43}
+#mesaBoard .soma b{display:block;font-size:37px;line-height:36px;font-weight:700}
+#mesaBoard .soma small{display:block;font-size:18px;line-height:18px;color:#efcd7c}
+#mesaBoard .soma.vez{box-shadow:0 0 0 3px #ffd45c}
+#mesaBoard .soma.boa{background:#ffd45c;color:#23180a}#mesaBoard .soma.boa small{color:#5a3a08}
+#mesaBoard .soma.fora{background:#3a1614;box-shadow:0 0 0 1.5px #a5463c}#mesaBoard .soma.fora small{color:#ffb0a4}
+#mesaBoard .letreiro{width:330px;height:92px;pointer-events:none;transition:opacity .3s}
+#mesaBoard .letreiro svg{display:block;width:100%;height:100%;overflow:visible}
+#mesaBoard .letreiro text{font-family:Placa,sans-serif;text-anchor:middle;fill:#d6b05e}
+#mesaBoard .letreiro .a{font-size:27px;font-weight:700;letter-spacing:1.5px}
+#mesaBoard .letreiro .b{font-size:19px;font-weight:500;fill:rgba(239,227,192,.8)}
+#mesaBoard .circulo{width:104px;height:104px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(214,176,94,.75);background:rgba(0,0,0,.12);pointer-events:none}
+#mesaBoard .circulo::before{content:'';position:absolute;inset:6px;border-radius:50%;border:1px solid rgba(214,176,94,.45)}
+#mesaBoard .monte{width:62px;height:62px;pointer-events:none;z-index:15;transition:transform .55s cubic-bezier(.4,.1,.3,1),opacity .25s .35s}
+#mesaBoard .monte i{position:absolute;left:0;width:62px;height:62px;filter:drop-shadow(0 3px 0 rgba(0,0,0,.4))}
+#mesaBoard .monte svg,#mesaBoard .ficha svg{display:block;width:100%;height:100%}
+#mesaBoard .ficha{width:74px;height:74px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer;touch-action:manipulation;filter:drop-shadow(0 4px 4px rgba(0,0,0,.45));z-index:50}
+#mesaBoard .ficha:active{filter:brightness(1.2)}
+#mesaBoard .ficha:disabled{opacity:.3}
+#mesaBoard .ficha.voa{pointer-events:none;z-index:60}
+#mesaBoard .stage text{font-family:Placa,sans-serif}
+/* feltro azul, para não confundir com a mesa de poker; placas em azul bem escuro */
+#app.mesa.vinteum{background:radial-gradient(ellipse 90% 62% at 50% 42%,rgba(150,200,255,.13),rgba(0,0,0,.08) 55%,rgba(0,4,16,.72)),url(img/feltro-azul.webp) center top/240px 240px}
+.vinteum #mesaBoard .papel:not(.vez),.vinteum #mesaBoard .soma:not(.boa):not(.fora),.vinteum #mesaBoard .aviso,.vinteum #mesaBoard .pote{background:#0c1526}
+.vinteum #mesaBoard .bt.claro{background:#17233b;color:#eef0ea}
+.vinteum #mesaBoard .bt.verde{color:#142444}

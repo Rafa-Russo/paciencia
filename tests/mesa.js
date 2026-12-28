@@ -115,7 +115,10 @@ for(let i=0;i<3000&&!(P.MS.g.turn===0&&P.MS.g.table.length>=3);i++){await wait(1
  ok('a vez aparece certa e os robôs não têm pressa',!bad.length,[...new Set(bad)].slice(0,5))}
 
 // convivência com os outros jogos
-P.startMesa('tr4');await wait(30);P.start21();ok('ir para o 21 fecha a mesa',!P.MS&&P.TO&&!q('#app.mesa'));P.startMesa('tr2');await wait(30);ok('voltar fecha o 21',P.MS&&!P.TO);
+{const b=q('#board'),w=b.style.cssText;b.style.cssText='flex:none;width:1440px;height:790px';P.startMesa('tr4');await wait(30);const m=P.MS,g=m.g,mid=e=>{const r=e.getBoundingClientRect(),o=q('#mesaBoard').getBoundingClientRect();return (r.top+r.height/2-o.top)/o.height};
+ const y=mid(q('#mesaBoard .bolacha'));ok('tela de computador: a mesa fica no meio, não no topo',y>.33&&y<.5,y);while(m.busy)await wait(50);m.clock.clear();g.phase='play';g.ask=null;g.raiser=null;g.value=1;g.iron=false;g.eleven=null;g.turn=1;m.act(1,{do:'raise'});m.clock.clear();const n=[...document.querySelectorAll('#mesaBoard .papel.fala')],v=q('#mesaBoard .balao');
+ ok('fala: o balão diz quem pediu, na cor da dupla, e a plaquinha acende',n.length===1&&n[0].classList.contains('eles')&&v.classList.contains('eles')&&v.firstChild.textContent===n[0].textContent&&v.lastChild.textContent==='Truco!'&&q('#mesaBoard .nota').textContent.startsWith(n[0].textContent+' pediu truco'),v.textContent);b.style.cssText=w;P.stopMesa()}
+P.startMesa('tr4');await wait(30);P.start21();ok('ir para o 21 fecha a mesa',!P.MS&&P.TO&&q('#app.vinteum'));P.startMesa('tr2');await wait(30);ok('voltar fecha o 21',P.MS&&!P.TO&&!q('#app.vinteum'));
 P.startVariant('k1',{seed:3,noAnim:true});ok('ir para a paciência fecha a mesa',!P.MS&&P.S&&getComputedStyle(q('#hud')).display!=='none');
 P.startMesa('pk4');P.startVariant('k1',{seed:3,noAnim:true});await wait(200);ok('trocar enquanto o poker carrega não volta para ele',!P.MS);
 P.renderRecords();const rec=q('#recList').textContent;ok('recordes têm truco e poker',/Truco[1-9]/.test(rec)&&/Poker[1-9]/.test(rec),rec.slice(-90));

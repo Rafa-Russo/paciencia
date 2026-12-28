@@ -26,7 +26,7 @@
   const { NetError, V, concat, utf8, equalBytes, randomBytes, b64u } = C;
 
   const HANDS = 10, START = 1000;
-  const BET_MS = 15000, ACT_MS = 15000, GRACE_MS = 12000, STEP_MS = 12000, RESULT_MS = 4500, IDLE_HANDS = 2;
+  const BET_MS = 15000, ACT_MS = 15000, GRACE_MS = 12000, STEP_MS = 12000, RESULT_MS = 7600, DRAW_MS = 1250, IDLE_HANDS = 2;
   const LEN = [48, 48, 16];               // elos por fila: mais cartas do que qualquer mão consegue usar
   const DEALER = 2, MAXR = 100000, MAXB = 1e9;
   const CODES = ['hit', 'double', 'split'];
@@ -250,13 +250,13 @@
           else if (this.mine.phase === 'play' && now - this.turn[this.me] >= ACT_MS) this.act('stand', true);
           if (!this.dead && this.phase === 'play' && this.theirs.phase === 'play' && now - this.turn[this.them] > ACT_MS + GRACE_MS) this._kill('stall');
           return;
-        case 'done': if (t >= RESULT_MS) { this.phase = 'commit'; this.since = now; this.my = null; this._run(() => this._begin()); } return;
+        case 'done': if (t >= RESULT_MS + DRAW_MS * Math.max(0, this.seats[0].dealer.length - 2)) { this.phase = 'commit'; this.since = now; this.my = null; this._run(() => this._begin()); } return;
       }
     }
   }
   class Host extends Player { constructor(peer, opts) { super(peer, 0, opts); } }
   class Guest extends Player { constructor(peer, opts) { super(peer, 1, opts); } }
 
-  root.Pac21Net = Object.freeze({ GAME, Host, Guest, Player, bothStart: true, chain, LIMITS: Object.freeze({ HANDS, START, BET_MS, ACT_MS, GRACE_MS, STEP_MS, RESULT_MS, IDLE_HANDS }) });
+  root.Pac21Net = Object.freeze({ GAME, Host, Guest, Player, bothStart: true, chain, LIMITS: Object.freeze({ HANDS, START, BET_MS, ACT_MS, GRACE_MS, STEP_MS, RESULT_MS, DRAW_MS, IDLE_HANDS }) });
   if (typeof module !== 'undefined') module.exports = root.Pac21Net;
 })(typeof window !== 'undefined' ? window : globalThis);

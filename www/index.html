@@ -117,66 +117,6 @@ html,body{margin:0;height:100%;overflow:hidden;background:#111;color:var(--ink);
 #speedBoard{position:absolute;inset:0;display:none;touch-action:none}
 #board.speedmode>*:not(#speedBoard){display:none!important}
 #board.speedmode #speedBoard{display:block}
-#bjBoard{position:absolute;inset:0;display:none;touch-action:manipulation;overflow:hidden}
-#board.bjmode>*:not(#bjBoard){display:none!important}
-#board.bjmode #bjBoard{display:block}
-#bjBoard .card{transition:transform .3s cubic-bezier(.2,.8,.2,1),filter .2s;will-change:auto;pointer-events:none}
-#bjBoard .card.dim{filter:brightness(.55)}
-#bjBoard .card.lit{box-shadow:0 0 0 2px #f3c55e,0 0 20px rgba(243,197,94,.5)}
-#bjBoard [hidden]{display:none!important}
-#bjBoard .sun{position:absolute;left:0;top:0;width:600px;height:600px;opacity:.3;pointer-events:none}
-#bjBoard .slot{border-color:rgba(226,173,72,.35)}
-#bjBoard .tot{position:absolute;left:0;top:0;z-index:30;width:var(--m);height:var(--m);display:grid;place-content:center;justify-items:center;color:#fbf0d2;font-variant-numeric:tabular-nums;pointer-events:none;border-radius:50%;box-shadow:0 4px 10px rgba(0,0,0,.45)}
-#bjBoard .tot svg{position:absolute;inset:0;width:100%;height:100%}
-#bjBoard .tot .m-in{fill:#14161c}
-#bjBoard .tot b{position:relative;font-size:calc(var(--m)*.38);line-height:1;font-weight:900;letter-spacing:-.04em}
-#bjBoard .tot small{position:relative;font-size:max(8.5px,calc(var(--m)*.135));letter-spacing:-.02em;line-height:1.15;font-weight:800;color:#f0c469}
-#bjBoard .tot.out b{color:#a39b8b}
-#bjBoard .tot.cur .m-mid{fill:#5e1117}
-#bjBoard .tot.good .m-in{fill:#8a5a12}#bjBoard .tot.good .m-mid{fill:url(#gold21)}#bjBoard .tot.good .m-line{stroke:#6b430a}
-#bjBoard .tot.good b,#bjBoard .tot.good small{color:#3a2203}
-#bjBoard .spot{position:absolute;left:0;top:0;z-index:20;width:var(--s);height:var(--s);pointer-events:none}
-#bjBoard .spot>svg{position:absolute;inset:0;width:100%;height:100%}
-#bjBoard .pile{position:absolute;left:24%;width:52%;top:9%;height:62%}
-#bjBoard .pile i{position:absolute;left:0;width:100%}
-#bjBoard .pile svg,#bjBoard .fly svg,#bjBoard .msg svg,#bjBoard .act svg{display:block;width:100%;height:100%}
-#bjBoard .pile svg{filter:drop-shadow(0 2px 0 rgba(0,0,0,.45));height:auto}
-#bjBoard .spot span{position:absolute;left:50%;bottom:1%;transform:translateX(-50%);min-width:62%;padding:0 8px;border-radius:12px;background:#14161c;border:1.6px solid #e2ad48;color:#f7d88c;text-align:center;font-size:max(11px,calc(var(--s)*.165));line-height:1.4;font-weight:900;font-variant-numeric:tabular-nums}
-#bjBoard .msg{position:absolute;z-index:40;pointer-events:none}
-#bjBoard text{font-family:inherit}
-#bjBoard .fly{position:absolute;z-index:60;pointer-events:none}
-#bjBoard .note{position:absolute;left:8px;right:8px;z-index:31;text-align:center;font-size:16px;line-height:22px;font-weight:700;color:var(--ink);pointer-events:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#bjBoard .note.tip{color:#ffd76e}
-#bjBoard .note.quiet{color:var(--ink2);font-size:15px}
-#bjBoard .who{position:absolute;left:8px;right:8px;top:5px;text-align:center;font-size:14px;line-height:20px;font-weight:700;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}
-#bjBoard .who.good{color:#ffd23f}
-#bjBoard .ctl{position:absolute;left:0;right:0;bottom:0;z-index:50}
-#bjBoard .ctl button{padding:0;border:0;background:none;cursor:pointer;touch-action:manipulation;font-family:inherit;color:#fbf0d2}
-#bjBoard .act{position:absolute;border-radius:11%/8%;box-shadow:0 6px 10px rgba(0,0,0,.5);transition:filter .15s,transform .1s;animation:fan21 .34s cubic-bezier(.2,.9,.3,1.1) backwards}
-@keyframes fan21{from{transform:translateY(70%);opacity:0}}
-#bjBoard .act:active{transform:translateY(-9%)}
-#bjBoard .act:disabled{filter:saturate(.12) brightness(.42)}
-#bjBoard .act.hint{transform:translateY(-9%);box-shadow:0 0 0 3px var(--hint),0 0 22px var(--hint)}
-#bjBoard .ctl.bets,#bjBoard .ctl.end{display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:10px}
-#bjBoard .ctl.bets{row-gap:5px}                /* a quebra conta como linha: 5 + 5 = 10 */
-#bjBoard .br{flex-basis:100%;height:0}
-#bjBoard .chip{border-radius:50%!important;box-shadow:0 4px 8px rgba(0,0,0,.45);transition:transform .1s}
-#bjBoard .chip svg{display:block;width:100%;height:100%}
-#bjBoard .chip:active,#bjBoard .wcard:active{transform:scale(.94)}
-#bjBoard .chip:disabled,#bjBoard .wcard:disabled{filter:saturate(.12) brightness(.5)}
-#bjBoard .wcard{position:relative;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:12px;box-shadow:0 6px 10px rgba(0,0,0,.5);font-weight:800;transition:transform .1s}
-#bjBoard .wcard>svg:first-child{position:absolute;inset:0;width:100%;height:100%}
-#bjBoard .wcard>svg:not(:first-child){position:relative;height:50%;flex:none}
-#bjBoard .wcard span{position:relative}
-#bjBoard .wcard.big b{display:block;font-size:1.65em;line-height:1.05;font-weight:900;color:#f7d88c;font-variant-numeric:tabular-nums}
-#bjBoard .tbar{position:absolute;left:12px;right:12px;top:0;height:3px;border-radius:2px;overflow:hidden}
-#bjBoard .tbar.mine{top:auto;height:5px;border-radius:3px;max-width:520px;margin:auto}
-#bjBoard .tbar i{display:block;height:100%;border-radius:inherit;background:#e2ad48;transform-origin:left;animation:tbar linear both;will-change:transform}
-/* só transform e opacity: a barra anda sem redesenhar a tela. O vermelho dos últimos segundos é uma camada por cima */
-#bjBoard .tbar i::after{content:'';display:block;height:100%;background:#ff5d5d;animation:tbarhot linear both;animation-duration:inherit;animation-delay:inherit}
-@keyframes tbar{to{transform:scaleX(0)}}
-@keyframes tbarhot{0%,64%{opacity:0}70%,100%{opacity:1}}
-@media (prefers-reduced-motion:reduce){#bjBoard .act{animation:none}}
 #speedBoard .card{transition:transform .26s cubic-bezier(.2,.8,.2,1);cursor:pointer}
 #speedBoard .card.drag{transition:none;z-index:500!important}
 #speedBoard .card.mine.sel{outline:3px solid var(--ink);outline-offset:-2px}
@@ -344,7 +284,6 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-<linearGradient id="gold21" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe9ae"/><stop offset=".45" stop-color="#e2ad48"/><stop offset=".6" stop-color="#f7d88c"/><stop offset="1" stop-color="#b0761d"/></linearGradient>
   <defs>
     <symbol id="sH" viewBox="0 0 100 100"><path d="M50 92 C8 60 0 36 18 18 C32 6 47 14 50 28 C53 14 68 6 82 18 C100 36 92 60 50 92 Z"/></symbol>
     <symbol id="sD" viewBox="0 0 100 100"><path d="M50 3 L86 50 L50 97 L14 50 Z"/></symbol>
@@ -358,7 +297,7 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 
 <div id="app">
   <div id="hud"><div class="st"><small>JOGO</small><b id="gname">Paciência</b></div><div class="st"><small id="timeLbl">TEMPO</small><b id="time">0:00</b></div><div class="st"><small id="movesLbl">JOGADAS</small><b id="moves">0</b></div></div>
-  <div id="board"><button id="finish">Finalizar</button><div id="speedBoard"></div><div id="bjBoard"></div><div id="mesaBoard"></div></div>
+  <div id="board"><button id="finish">Finalizar</button><div id="speedBoard"></div><div id="mesaBoard"></div></div>
   <div id="bar">
     <button id="cfg"><svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="17" fill="none" stroke="#9aa3e6" stroke-width="7" stroke-dasharray="6.7 6.65" transform="rotate(-10 24 24)"/><circle cx="24" cy="24" r="14.5" fill="#9aa3e6"/><circle cx="24" cy="24" r="6" style="fill:var(--bar)"/></svg>Config.</button>
     <button id="new"><svg viewBox="0 0 48 48"><rect x="17" y="6" width="24" height="34" rx="4" fill="#6f6bd6" transform="rotate(12 29 23)"/><rect x="6" y="8" width="24" height="34" rx="4" fill="#fff"/><path d="M18 34 C8 27 8 18 13 17 C16 16.5 18 18.5 18 20 C18 18.5 20 16.5 23 17 C28 18 28 27 18 34 Z" fill="#e5484d"/></svg>Novo jogo</button>
@@ -444,6 +383,7 @@ button:focus-visible{outline:3px solid var(--hint);outline-offset:2px}
 <script src="poker.js"></script>
 <script src="robos.js"></script>
 <script src="mesa.js"></script>
+<script src="mesa21.js"></script>
 <script src="net/core.js"></script>
 <script src="net/secure.js"></script>
 <script src="net/session.js"></script>

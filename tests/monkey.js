@@ -118,17 +118,17 @@ ok('paciências: macaco sem mesa presa nem cartas soltas',!bad.length,bad.join('
 {const bj=[];P.start21();let hands=0,peek=0;
 for(let i=0;i<900;i++){
   const r=R(),T=P.TO;if(!T){bj.push('saiu do 21 sozinho');break}
-  if(r<.8){const b=pick([...document.querySelectorAll('#bjBoard .ctl button:not(:disabled)')]);if(b){const was=T.s.phase;tapEl(b);if(was!=='play'&&P.TO.s.phase!==was)hands++}}
+  if(r<.8){const b=pick([...document.querySelectorAll('#mesaBoard .bt:not(:disabled),#mesaBoard .ficha:not(:disabled):not([hidden]):not(.voa)')]);if(b){const was=T.s.phase;tapEl(b);if(was!=='play'&&P.TO.s.phase!==was)hands++}}
   else if(r<.87)tapEl(document.querySelector('#hintBtn'));
   else if(r<.9)tapEl(document.querySelector('#undo'));
   else if(r<.94){P.prefs.deck=pick(['indice','ingles','realista']);P.applyPrefs(true)}
   else if(r<.97){tapEl(document.querySelector('#new'));tapEl(document.querySelector('#closeNew'))}
   else {P.stop21();P.start21()}
-  if(i%3===0)await wait(P.TO.wait?1600:30);
+  if(i%3===0)await wait(60);const V=P.TO;if(!V.ready||!V.ended&&V.s.phase==='done'){const t=performance.now();while(P.TO===V&&!(V.ready||V.ended)&&performance.now()-t<4000)await wait(20)}
   const s=P.TO.s,n=s.dealer.length+s.hands.reduce((a,h)=>a+h.cards.length,0);
-  if(document.querySelectorAll('#bjBoard .card').length!==n)bj.push('cartas na tela '+document.querySelectorAll('#bjBoard .card').length+' x '+n);
-  if(s.phase==='play'){const el=P.toEls().get(s.dealer[1]);if(!el||!el.classList.contains('down'))peek++}
-  if(!P.TO.wait&&!document.querySelector('#bjBoard .ctl button:not(:disabled)'))bj.push('sem botão em '+s.phase);
+  const D=document.querySelectorAll('#mesaBoard .card').length,still=V.ready&&(s.phase!=='done'||V.ended);if(still&&D!==n)bj.push('cartas na tela '+D+' x '+n);
+  if(s.phase==='play'&&still&&document.querySelectorAll('#mesaBoard .card.down').length!==1)peek++;
+  if(still&&!document.querySelector('#mesaBoard .bt:not(:disabled),#mesaBoard .ficha:not(:disabled):not([hidden]):not(.voa)'))bj.push('sem botão em '+s.phase);
   if(bj.length>5)break;
 }
 ok('21: macaco sem travar ('+hands+' mãos)',!bj.length&&hands>30,bj.slice(0,4).join(' | '));
@@ -141,18 +141,18 @@ const tk=setInterval(()=>{h.tick();g.tick()},500);
 for(let i=0;i<2600&&!h.dead&&!g.dead;i++){
   await wait(60);if(first)continue;const r=R();
   if(g.phase==='bet'&&R()<.3)g.bet(10*(1+Math.floor(R()*5)));else if(g.can().stand&&R()<.3){const o=Object.entries(g.can()).filter(x=>x[1]);g.act(pick(o)[0])}
-  if(r<.5){const b=pick([...document.querySelectorAll('#bjBoard .ctl button:not(:disabled)')]);if(b)tapEl(b)}
+  if(r<.5){const b=pick([...document.querySelectorAll('#mesaBoard .bt:not(:disabled):not([data-id=menu]),#mesaBoard .ficha:not(:disabled):not([hidden]):not(.voa)')]);if(b)tapEl(b)}
   else if(r<.54)tapEl(document.querySelector('#hintBtn'));
   else if(r<.57){P.prefs.deck=pick(['indice','ingles','realista']);P.applyPrefs(true)}
   else if(r<.6){tapEl(document.querySelector('#new'));tapEl(document.querySelector('#closeNew'))}
-  if(h.phase==='over'&&g.phase==='over'){over++;await wait(3500);const w=document.querySelector('#win.on.net');if(!w){bad.push('sem tela de fim');break}g.again();tapEl(document.querySelector('#winNew'));await wait(600)}
+  if(h.phase==='over'&&g.phase==='over'){over++;{const t=performance.now();while(!document.querySelector('#mesaBoard .bt[data-id=again]')&&performance.now()-t<9000)await wait(50)}const w=document.querySelector('#mesaBoard .bt[data-id=again]');if(!w){bad.push('sem tela de fim');break}g.again();tapEl(document.querySelector('#mesaBoard .bt[data-id=again]'));await wait(600)}
   if(h.phase==='done'&&g.phase==='done'&&h.round===g.round&&J.stringify(h.seats)!==J.stringify(g.seats))bad.push('mesas diferentes');
-  if(h.phase==='play'&&!h.pending&&!document.querySelector('#bjBoard .card.down'))bad.push('sem carta fechada');
-  if(document.querySelector('#bjBoard .who i'))bad.push('nome virou marcação');
+  if(h.phase==='play'&&!h.pending&&P.TN.ready&&P.TN.seen.size>5&&!document.querySelector('#mesaBoard .card.down'))bad.push('sem carta fechada');
+  if(document.querySelector('#mesaBoard .papel i'))bad.push('nome virou marcação');
   if(bad.length>4)break;
 }
 clearInterval(tk);ok('21 a dois: macaco sem travar ('+h.round+' mãos, '+over+' partidas)',!bad.length&&h.round>10,bad.slice(0,4).join(' | ')+' '+h.phase+'/'+g.phase);
-P.stop21Net();ok('21 a dois: sair limpa a mesa',!P.TN&&!document.querySelectorAll('#bjBoard *').length&&!document.querySelector('#board.bjmode'));}
+P.stop21Net();ok('21 a dois: sair limpa a mesa',!P.TN&&!document.querySelectorAll('#mesaBoard *').length&&!document.querySelector('#board.mesamode'));}
 // fim automático cruzando com novo jogo
 P.startVariant('k1',{seed:3,noAnim:true});P.S.fin=[{kind:'x'}];P.runAuto();P.startVariant('k1',{seed:4,noAnim:true});await wait(400);
 ok('paciência: novo jogo durante "Finalizar" não trava a mesa',!P.busy);

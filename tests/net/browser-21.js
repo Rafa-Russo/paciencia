@@ -36,25 +36,25 @@ const shot = (p, n) => DIR && p.screenshot({ path: path.join(DIR, n + '.png') })
     await click(A, 'São iguais'); await click(B, 'São iguais');
     const bet = p => until(p, () => __pac.TN && __pac.TN.ctl.phase === 'bet' && !__pac.TN.ctl.bets[__pac.TN.ctl.me]);
     ok('mesa abre nos dois', await bet(A) && await bet(B));
-    ok('nome do outro entra como texto', await A.evaluate(() => !document.querySelector('#bjBoard .who *') && document.querySelector('#bjBoard .who').textContent.startsWith('<b>Bia')));
+    ok('nome do outro entra como texto', await A.evaluate(() => [...document.querySelectorAll('#mesaBoard .papel')].some(x => x.firstChild.textContent === '<b>Bia' && !x.querySelector('b'))));
     await sleep(250); await shot(A, 'n1');
-    await A.evaluate(() => document.querySelectorAll('#bjBoard .chip')[2].click()); await click(A, 'Apostar', '#bjBoard'); await sleep(200);
-    ok('avisa que espera o outro apostar', await A.evaluate(() => /Esperando .*apostar/.test(document.querySelector('#bjBoard .note').textContent) && !document.querySelector('#bjBoard .ctl button')));
-    ok('B vê a aposta de A', await B.evaluate(() => /apostou 150/.test(document.querySelector('#bjBoard .who').textContent)));
+    await A.evaluate(() => document.querySelectorAll('#mesaBoard .ficha')[2].click()); await click(A, 'Apostar', '#mesaBoard'); await sleep(200);
+    ok('avisa que espera o outro apostar', await A.evaluate(() => /Esperando .*apostar/.test(document.querySelector('#mesaBoard .nota').textContent) && !document.querySelector('#mesaBoard .bt')));
+    ok('B vê a aposta de A', await B.evaluate(() => /apostou 150/.test(document.querySelector('#mesaBoard').textContent)));
     const table = p => p.evaluate(() => JSON.stringify(__pac.TN.ctl.seats.map(s => [s.bank, s.shoe, s.dealer])));
     let hands = 0, same = true, peek = 0, domBad = 0, shots = { play: 0, wait: 0, done: 0 };
     const act = p => p.evaluate(() => {
       const P = __pac, c = P.TN && P.TN.ctl; if (!c) return '';
-      const b = t => [...document.querySelectorAll('#bjBoard .ctl button:not(:disabled)')].find(x => x.textContent.startsWith(t));
+      const b = t => [...document.querySelectorAll('#mesaBoard .bt:not(:disabled)')].find(x => x.textContent.startsWith(t));
       if (c.phase === 'bet') { const x = b('Apostar'); if (x) x.click(); }
-      else if (c.can().stand) { const a = TwentyOne.advice(c.mine, Estrategia21.best), x = document.querySelector(`#bjBoard [data-act=${a}]:not(:disabled)`); if (x) x.click(); }
+      else if (c.can().stand) { const a = TwentyOne.advice(c.mine, Estrategia21.best), x = document.querySelector(`#mesaBoard [data-id=${a}]:not(:disabled)`); if (x) x.click(); }
       return c.phase;
     });
     const over = p => p.evaluate(() => !!__pac.TN && __pac.TN.ctl.phase === 'over');
-    for (let i = 0, r = 0; i < 1500 && !(await over(A) && await over(B)); i++) {
-      const f = await A.evaluate(() => { const c = __pac.TN.ctl, s = c.mine; const n = s.hands.reduce((a, h) => a + h.cards.length, 0) + c.theirs.hands.reduce((a, h) => a + h.cards.length, 0) + (s.dealer.length === 1 ? 2 : s.dealer.length); return { ph: c.phase, mine: s.phase, pend: !!c.pending, r: c.round, n, dom: document.querySelectorAll('#bjBoard .card').length, closed: document.querySelectorAll('#bjBoard .card.down').length, d: s.dealer.length }; });
+    for (let i = 0, r = 0; i < 6000 && !(await over(A) && await over(B)); i++) {
+      const f = await A.evaluate(() => { const c = __pac.TN.ctl, s = c.mine; const n = s.hands.reduce((a, h) => a + h.cards.length, 0) + c.theirs.hands.reduce((a, h) => a + h.cards.length, 0) + (s.dealer.length === 1 ? 2 : s.dealer.length); return { ph: c.phase, mine: s.phase, pend: !!c.pending, r: c.round, n, dom: document.querySelectorAll('#mesaBoard .card').length, still: __pac.TN.ready && __pac.TN.clock.idle, closed: document.querySelectorAll('#mesaBoard .card.down').length, d: s.dealer.length }; });
       if (f.ph === 'play' && f.d !== 1) peek++;
-      if (f.ph === 'play' && !f.pend && f.dom !== f.n) domBad++;
+      if (f.ph === 'play' && !f.pend && f.still && f.dom !== f.n) domBad++;
       if (f.ph === 'play' && f.mine === 'play' && !shots.play++) { await sleep(900); await shot(A, 'n2'); }
       if (f.ph === 'play' && f.mine === 'wait' && !shots.wait++) await shot(A, 'n3');
       if (f.ph === 'done' && !shots.done++) { await sleep(2300); await shot(A, 'n4'); }
@@ -63,18 +63,18 @@ const shot = (p, n) => DIR && p.screenshot({ path: path.join(DIR, n + '.png') })
     }
     ok(`partida inteira pelos botões (${hands} mãos conferidas), mesas sempre iguais`, same && hands >= 1 && await over(A) && await over(B), { hands, same });
     ok('banca só ganha a 2ª carta no fim, e a tela mostra todas as cartas', !peek && !domBad, { peek, domBad });
-    const t = p => until(p, () => document.querySelector('#win.on.net') && document.querySelector('#win h2').textContent, 8000);
+    const t = p => until(p, () => document.querySelector('#mesaBoard .bt[data-id=again]') && document.querySelector('#mesaBoard .fim').textContent, 20000);
     const ta = await t(A), tb = await t(B), won = x => /^Você venceu/.test(x) ? 1 : /^Empate/.test(x) ? 0 : -1; ok(`resultado combina: "${ta}" × "${tb}"`, ta && tb && won(ta) === -won(tb)); await shot(A, 'n5');
-    await click(A, 'Revanche', '#win'); await until(B, () => __pac.TN.ctl.wantAgain[__pac.TN.ctl.them]); await click(B, 'Revanche', '#win');
-    ok('revanche recomeça com 1.000', await bet(A) && await bet(B) && await A.evaluate(() => __pac.TN.ctl.hand === 1 && document.querySelector('#time').textContent === '1.000' && !document.querySelector('#win.on')));
-    const t0 = Date.now(); await click(A, 'Apostar', '#bjBoard');
+    await click(A, 'Revanche', '#mesaBoard'); await until(B, () => __pac.TN.ctl.wantAgain[__pac.TN.ctl.them]); await click(B, 'Revanche', '#mesaBoard');
+    ok('revanche recomeça com 1.000', await bet(A) && await bet(B) && await A.evaluate(() => __pac.TN.ctl.hand === 1 && __pac.TN.s.bank === 1000 && !document.querySelector('#mesaBoard .bt[data-id=again]')));
+    const t0 = Date.now(); await click(A, 'Apostar', '#mesaBoard');
     ok('quem não aposta em 15 s aposta sozinho', await until(A, () => __pac.TN.ctl.bets[1] === 50 || __pac.TN.ctl.phase !== 'bet', 20000) && Date.now() - t0 > 12000, Date.now() - t0);
     ok('com o menu aberto o tempo continua', await A.evaluate(async () => { document.querySelector('#sheetCfg').classList.add('on'); const a = __pac.TN.ctl.now(); await new Promise(r => setTimeout(r, 200)); document.querySelector('#sheetCfg').classList.remove('on'); return __pac.TN.ctl.now() > a && !__pac.TN.closed; }));
     ok('pedir outro jogo pergunta antes de sair', await A.evaluate(() => { __pac.requestNew('k1'); const on = document.querySelector('#modal').classList.contains('on'); document.querySelector('#modalNo').click(); return on && !!__pac.TN; }));
     await B.evaluate(() => __pac.leaveNet());
-    ok('saída no meio: A vê a partida interrompida', await until(A, () => /interrompida/.test(document.querySelector('#win h2').textContent) && /saiu/.test(document.querySelector('#winStats').textContent), 15000)); await shot(A, 'n6');
-    await click(A, 'Sair', '#win');
-    ok('sair volta ao 21 sozinho, com o saldo separado', await A.evaluate(() => !__pac.TN && !!__pac.TO && __pac.TO.s.bank === 1000 && document.querySelector('#timeLbl').textContent === 'FICHAS' && !document.querySelector('#bjBoard.net')) && await B.evaluate(() => !!__pac.TO));
+    ok('saída no meio: A vê a partida interrompida', await until(A, () => /interrompida.*saiu/.test(document.querySelector('#mesaBoard .fim') && document.querySelector('#mesaBoard .fim').textContent), 15000)); await shot(A, 'n6');
+    await click(A, 'Fechar', '#mesaBoard');
+    ok('sair volta ao 21 sozinho, com o saldo separado', await A.evaluate(() => !__pac.TN && !!__pac.TO && __pac.TO.s.bank === 1000) && await B.evaluate(() => !!__pac.TO));
   } finally { await br.close(); }
   const f = out.filter(l => l.startsWith('FAIL')).length; console.log(`\n${out.length - f} passaram, ${f} falharam`); process.exit(f ? 1 : 0);
 })().catch(e => { console.error(e); process.exit(1); });
