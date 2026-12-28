@@ -292,4 +292,16 @@ test('reações em enxurrada tiram quem manda; no ritmo do app, não', async () 
   const t = s.all[1]; let k = 0; const mad = () => { if (!t.dead && k++ < 60) { t._run(() => t._say({ t: 'sy', c: 0 })); s.clock.setTimeout(mad, 130); } }; mad(); assert(await s.go(() => gone(s, 0) === 'P1:cheat', 20000), gone(s, 0)); assert(!s.all[2].dead && !s.all[3].dead);
 });
 
+/* ---------- pentest, rodada 6 ---------- */
+test('quem criou a mesa não responde pelo robô parceiro do adversário', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 1, seed: 3 }), h = s.host, v = s.all[1]; s.start();
+  assert(await s.go(() => h.g && h.g.phase === 'play' && h.g.turn === 0 && h.handsKnown(0) && !h.sending, 60000)); const was = v.g.score.join(); h.move({ do: 'raise' }); assert(await s.go(() => v.g.phase === 'ask', 5000));
+  h._run(() => h._say({ t: 'mv', p: 3, k: 'run', s: 0, c: false, v: '' })).catch(() => {}); await s.go(null, 2000); assert(h.dead && v.dead && v.g.score.join() === was, v.g.score.join());
+});
+test('sair junto com a última confirmação não deixa um lugar fantasma', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 2, seed: 4, autoOk: false }), h = s.host; s.start(); assert(await s.go(() => s.all.every(t => t.phase === 'code'), 20000)); await s.go(null, 2000);
+  s.all[1].confirm(); await s.go(null, 200); h.confirm(); await s.go(null, 200); const rec = h.receive; h.receive = function (m, id) { rec.call(this, m, id); if (m.t === 'tb' && id === 2 && m.b.includes('"ok"')) this.left(1); };
+  s.all[2].confirm(); assert(await s.go(() => h.phase === 'play', 5000)); s.links[1].up = false; s.all[1].stop(); assert(await s.go(() => gone(s, 2) === 'P1:left', 3000), gone(s, 2) || 'ficou o fantasma'); bots(s, [0, 2]); assert(await s.go(() => h.g.hand > 1, 100000), 'parou');
+});
+
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));

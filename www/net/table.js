@@ -125,7 +125,9 @@
     /** Alguém saiu antes de a partida começar: todos voltam para a sala. */
     _back(p, why) {
       const name = p > 0 && this.seats[p] ? this.seats[p].m : '';
-      this._run(() => { if (this.phase === 'lobby') { this._free(p); this._tell(); return; } if (this.phase !== 'setup' && this.phase !== 'code') return; this._reset(); this.phase = 'lobby'; for (const s of this.seats) if (s.k === KINDS.bot) { s.k = KINDS.open; s.m = ''; } this._free(p); this._tell(); this._emit('aborted', { name, why: why || 'left' }); });
+      this._run(() => { if (this.phase === 'lobby') { this._free(p); this._tell(); return; }
+        if (this.phase === 'play' && p > 0) return this._sayDrop(p, why === 'cheat' || why === 'kick' ? why : 'left');      // caiu junto com a última confirmação: a partida já começou
+        if (this.phase !== 'setup' && this.phase !== 'code') return; this._reset(); this.phase = 'lobby'; for (const s of this.seats) if (s.k === KINDS.bot) { s.k = KINDS.open; s.m = ''; } this._free(p); this._tell(); this._emit('aborted', { name, why: why || 'left' }); });
     }
     /** Lugar de gente sem conexão fica livre. p: também este. */
     _free(p) { const on = new Set([...this.peers.values()].map(x => x.seat)); this.seats.forEach((s, q) => { if (q > 0 && s.k === KINDS.human && (q === p || !on.has(q))) this.seats[q] = { k: KINDS.open, m: '' }; }); }

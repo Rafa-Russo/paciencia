@@ -77,6 +77,8 @@
           await this.cur.addKey(f, j, m.v); this.release([j], null); this.pending = { p, slot: m.s };
         }
       } else {
+        // pedido e mão de onze: havendo gente na dupla, quem responde é ela. Senão, quem criou a mesa correria pelo robô parceiro do adversário
+        if (c.answer && this.isBot(p) && this.actors().some(q => !this.isBot(q))) throw new NetError('cheat', 'robô respondeu no lugar de gente');
         if (m.s || m.c || m.v) throw new NetError('protocol', 'jogada mal formada');
         if (m.k === 'raise' ? !c.raise : !c.answer) { this._late(stale, 'resposta fora de hora'); return; }
         const el = g.phase === 'eleven', v = g.ask && g.ask.value; T[m.k](g, p); this.grace = 0; this.moved(); this._emit('played', { p, k: m.k, eleven: el, was: v }); return;

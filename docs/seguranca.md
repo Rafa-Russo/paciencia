@@ -108,6 +108,7 @@ Agentes independentes, um ataque por agente, só com o código e tudo local. Tod
 | Reclamar da própria carta já aberta anulava a mão, sempre que se quisesse | Carta aberta não conta como repetida contra ela mesma |
 | Queixa verdadeira com tudo apostado expulsava a vítima | A queixa vale para quem recebeu a carta, mesmo depois de aberta |
 | Desistir devendo uma chave deixava o cúmplice escolher se a mão valia | Jogar devendo chave é trapaça |
+| Quem criou a mesa pedia truco e corria pelo robô parceiro do adversário | Havendo gente na dupla, só ela responde |
 | Cúmplice que já tinha desistido saía para cancelar uma aposta perdida | Desistir entrega junto as chaves da mesa, e a saída não cancela a mão |
 
 ### Outros pontos corrigidos
@@ -126,7 +127,7 @@ Agentes independentes, um ataque por agente, só com o código e tudo local. Tod
 ### Limites aceitos
 
 - Combinar cartas por fora.
-- Quem cria a mesa vê as cartas dos robôs, decide por eles, pode encerrar a mesa e pode tirar alguém. Se disser que a pessoa trapaceou ou travou, a tela mostra que é a palavra dele.
+- Quem cria a mesa vê as cartas dos robôs, escolhe as jogadas deles (pode fazer um robô jogar mal), pode encerrar a mesa e pode tirar alguém. Se disser que a pessoa trapaceou ou travou, a tela mostra que é a palavra dele.
 - Trapaça no embaralhamento que não estraga cartas só aparece na conferência do fim da partida.
 - Um cúmplice pode estragar o baralho para cancelar uma mão, mas é identificado, mesmo que já tenha saído.
 - Quem sai no meio da mão, sem ter desistido, cancela aquela mão no poker e perde o que apostou.
