@@ -36,7 +36,7 @@
   /** Limites da conexão: o baralho vai em muitas mensagens, e quem cai tem 25 s para voltar. */
   const LIMITS = Object.freeze({ rate: 80, burst: 200, deadMs: 25000, seatRate: 8, seatBurst: 30, confirmMs: 8000 });
   const CHUNK = 18,                    // pontos, chaves ou sementes por mensagem: com a assinatura, cabe em 1 KB
-    MAXN = 6, TAGS = 60, SAYS = 8;
+    MAXN = 6, TAGS = 60, SAYS = 8, MAX_ENV = 1024;      // MAX_ENV: o mesmo teto do canal cifrado
   const sha = async b => new Uint8Array(await root.crypto.subtle.digest('SHA-256', b));
   const S = () => root.crypto.subtle;
   const seat = V.int(0, MAXN - 1), did = V.int(0, 1e6);
@@ -255,6 +255,8 @@
           // ninguém consegue usar o centro para afogar os outros: folga grande para o baralho, nenhuma para enxurrada
           if (this.host && !(from.flow = from.flow || C.bucket(LIMITS.seatRate, LIMITS.seatBurst, this.t.now)).take()) throw new NetError('cheat', 'mensagens demais');
           if (this.host && m.f !== from.seat) throw new NetError('cheat', 'mensagem em nome de outro');
+          // número escrito de outro jeito (1e3) cresce ao ser repassado e o canal dos outros recusaria
+          if (this.host && utf8(JSON.stringify(env)).length > MAX_ENV) throw new NetError('protocol', 'mensagem grande demais para repassar');
           await this._apply(m, env);
         } catch (e) {
           if (!this.host) throw e;                                                       // convidado: o centro já deveria ter barrado, então a mesa não é confiável
@@ -315,7 +317,7 @@
 // ninguém abre semente por causa de uma queixa sem prova: com a chave de quem reclama, a carta se abre aqui mesmo
           const n = m.j.length, got = []; if (!d.ready || !n || m.v.length !== n * 32 || new Set(m.j).size !== n || !m.j.every(j => this.owner.get(j) === f)) throw new NetError('cheat', 'queixa inválida');
           for (const [i, j] of m.j.entries()) got.push(await d.card(j, false, { [f]: await d.checkKey(f, j, m.v.slice(i * 32, i * 32 + 32)) }));
-          if (got.includes(undefined) || !(got.includes(null) || new Set(got).size < n || got.some(c => [...this.open.values()].includes(c)))) { this._late(stale, 'queixa falsa'); return; }
+          if (got.includes(undefined) || !(got.includes(null) || new Set(got).size < n || got.some(c => [...this.open].some(([q, x]) => x === c && !m.j.includes(q))))) { this._late(stale, 'queixa falsa'); return; }
           await this._accuse(d); return;
         }
         case 'sb': {

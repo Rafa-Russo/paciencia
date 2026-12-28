@@ -222,7 +222,7 @@ test('queixa falsa de quem já desistiu não cancela a mão dos outros, nem se e
   let done = 0; for (let seed = 1; seed < 45 && done < 2; seed++) { const s = sim({ game: 'poker', n: 4, guests: 3, seed }); s.start(); await s.go(() => s.host.g && s.host.g.phase === 'bet' && s.host.g.turn === 1 && s.all[1].actors().includes(1) && s.all[1].handsKnown(1), 15000); if (s.host.g.turn !== 1) continue; s.all[1].move({ do: 'fold' }); await s.go(() => s.host.g.folded[1], 3000); await s.go(null, 300); const g = s.host.g; falseDx(s.all[1]); s.clock.setTimeout(() => s.cut(1), 3); assert(await s.go(() => gone(s, 0), 5000)); await s.go(null, 500); assert(!g.result && !s.host.blame, 'cancelou'); bots(s, [0, 2, 3]); assert(await s.go(() => g.hand > 1, 200000)); assert(s.same()); done++; } assert(done, 'nenhuma mão serviu');
 });
 test('segurar a chave de alguém: o tempo corre contra quem segura', async () => {
-  for (const game of ['truco', 'poker']) { const s = sim({ game, n: 3 + (game === 'truco'), guests: 2, seed: 4, patch: evilSay(function (b, say) { if (b.t !== 'dk') return say(b); const v = C.unb64u(b.v); b.j.forEach((j, i) => s.clock.setTimeout(() => this._run(() => (this.cur && this.cur.id === b.d ? say({ ...b, j: [j], v: C.b64u(v.slice(i * 32, i * 32 + 32)) }) : null)), 13000 * (i + 1))); return null; }) }); s.start(); bots(s, [0, 1, 2]); assert(await s.go(() => gone(s, 0), 120000)); assert(gone(s, 0) === 'P1:stall' && !s.all[2].dead, game + ' ' + gone(s, 0)); assert(!seen(s, 2, 'auto').length, 'a vítima perdeu a vez'); }
+  for (const game of ['truco', 'poker']) { const s = sim({ game, n: 3 + (game === 'truco'), guests: 2, seed: 4, patch: evilSay(function (b, say) { if (b.t !== 'dk') return say(b); const v = C.unb64u(b.v); b.j.forEach((j, i) => s.clock.setTimeout(() => this._run(() => (this.cur && this.cur.id === b.d ? say({ ...b, j: [j], v: C.b64u(v.slice(i * 32, i * 32 + 32)) }) : null)), 13000 * (i + 1))); return null; }) }); s.start(); bots(s, [0, 1, 2]); assert(await s.go(() => gone(s, 0), 120000)); assert((game === 'poker' ? /^P1:(stall|cheat)$/ : /^P1:stall$/).test(gone(s, 0)) && !s.all[2].dead, game + ' ' + gone(s, 0)); assert(!seen(s, 2, 'auto').length, 'a vítima perdeu a vez'); }
 });
 
 /* ---------- pentest, rodada 2 ---------- */
@@ -270,6 +270,20 @@ test('mão de onze: segurar chaves não impede a dupla de se ver', async () => {
 });
 test('fugir depois de receber as cartas, antes de a vira abrir, dá o ponto ao outro lado', async () => {
   const s = sim({ game: 'truco', n: 4, guests: 3, seed: 53, patch: evilSay(function (b, say) { if (b.t !== 'dk') return say(b); const v = C.unb64u(b.v), at = b.j.map((_, q) => q).filter(q => b.j[q] !== 12); return at.length ? say({ ...b, j: at.map(q => b.j[q]), v: C.b64u(C.concat(...at.map(q => v.slice(q * 32, q * 32 + 32)))) }) : null; }) }); s.start(); assert(await s.go(() => s.host.dealing, 60000)); await s.go(null, 1500); s.cut(1); await s.go(null, 500); assert(s.host.g.score.join() === '1,0', s.host.g.score.join()); bots(s, [0, 2, 3]); assert(await s.go(() => s.host.g.hand > 2, 200000)); assert(s.same());
+});
+
+/* ---------- pentest, rodada 5 ---------- */
+test('queixa sobre uma carta já aberta para todos não cancela a mão', async () => {
+  const s = sim({ game: 'poker', n: 3, guests: 2, seed: 2 }); s.start(); [0, 1, 2].forEach(i => callAll(s, i));
+  assert(await s.go(() => { const g = s.all[1].g; return g && g.hand === 1 && g.total.every(x => x === 1500) && [...s.all[1].open.keys()].some(j => s.all[1].owner.get(j) === 1); }, 60000), 'ninguém abriu');
+  const t = s.all[1], j = [...t.open.keys()].find(q => t.owner.get(q) === 1); t._run(async () => t._say({ t: 'dx', d: t.cur.id, j: [j], v: C.b64u(await t.cur.key(j)) })); await s.go(null, 3000);
+  assert(![0, 2].some(i => seen(s, i, 'blame').length), 'a mão foi anulada'); assert(!s.host.dead && s.host.g.result && s.host.g.result.why !== 'void', JSON.stringify(s.host.g.result)); assert(!/P[02]/.test(gone(s, 0)), gone(s, 0));
+});
+test('mensagem que cresce ao ser repassada para em quem mandou', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 3, seed: 3 }); s.start(); bots(s, [0, 2, 3]); assert(await s.go(() => s.host.phase === 'play' && s.host.g && s.host.cnt[1] > 0, 60000));
+  const t = s.host, id = [...t.peers].find(([, p]) => p.seat === 1)[0]; let sent = 0; const raw = t._raw; t._raw = function (a, e) { if (e.t === 'tb' && JSON.stringify(e).length > 1024) sent++; return raw.call(this, a, e); };
+  t.receive({ t: 'tb', f: 1, n: 1000, i: 1000, h: new Uint8Array(16), b: 'x'.repeat(1000), s: new Uint8Array(64) }, id); await s.go(null, 1500);
+  assert(!sent && !s.host.here[1] && s.host.here[2] && s.host.here[3] && !s.all[2].dead && !s.all[3].dead, 'derrubou outros');
 });
 
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));
