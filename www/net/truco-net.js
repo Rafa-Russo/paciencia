@@ -13,7 +13,7 @@
   class TrucoTable extends TB.Table {
     get pool() { return T.DECK; } get K() { return this.n * 3 + 1; }
     parties() { return this.humans.filter(p => this.here[p]); }
-    newMatch(r) { this.g = T.create(this.n, r); this.pending = null; this.dealing = false; this.mate = {}; this.grace = 0; }
+    newMatch(r) { this.g = T.create(this.n, r); this.pending = null; this.dealing = false; this.mail = []; this.mate = {}; this.grace = 0; }
     mineAt(p, j) { return j >= p * 3 && j < p * 3 + 3; }
     waitingDeal() { return this.g.phase === 'deal' && !this.dealing; }
     between() { return this.g.phase === 'done'; }
@@ -25,15 +25,16 @@
     iron() { return this.g.score[0] === 11 && this.g.score[1] === 11; }
 
     startHand() {
-      this.dealing = true; this.pending = null; this.mate = {}; this.release([this.n * 3], null);
+      this.dealing = true; this.pending = null; this.mate = {}; this.mail = []; this.release([this.n * 3], null);
       if (!this.iron()) for (let p = 0; p < this.n; p++) this.release(this.holes(p), p);           // mão de ferro: ninguém recebe as próprias
       this._emit('hand');
     }
     /** O que anda sozinho. true: algo mudou. */
     async settle() {
       const g = this.g;
+      for (const x of this.mail.splice(0)) await this._mate(x.f, x.m);
       if (this.dealing) {
-        const v = this.open.get(this.n * 3); if (v === undefined) return false;
+        const v = this.open.get(this.n * 3); if (v === undefined || [...this.released].some(([j, to]) => this.cur.parties.some(q => q !== to && !this.cur.has(q, j)))) return false;      // só vale quando todos podem ver as suas
         T.deal(g, v); this.dealing = false; this.grace = 3000; this.moved(); this._emit('dealt'); await this._showMate(); return true;
       }
       if (this.pending) {
@@ -56,7 +57,7 @@
       const d = this.cur, q = (m.p + 2) % 4; if (!d || d.id !== m.d || this.keeper(m.p) !== f || this.keeper(q) !== this.me || T.team(this.me) !== this.g.eleven || f === this.me || this.g.phase !== 'eleven' || T.team(m.p) !== this.g.eleven) return;
       try {                                                   // não muda a partida: se vier estragado, só não aparece
         const b = await this.openFrom(f, m.v), out = []; if (b.length !== 96) return;
-        for (const [i, j] of this.holes(m.p).entries()) { const c = await d.card(j, true, { [f]: await d.checkKey(f, j, b.slice(i * 32, i * 32 + 32)) }); if (c === undefined || c === null) return; out.push(c); }
+        for (const [i, j] of this.holes(m.p).entries()) { const c = await d.card(j, true, { [f]: await d.checkKey(f, j, b.slice(i * 32, i * 32 + 32)) }); if (c === undefined) { if (this.mail.length < 4) this.mail.push({ f, m }); return; } if (c === null) return; out.push(c); }      // falta chave de alguém: tenta de novo quando ela chegar
         this.mate[m.p] = out;
       } catch (e) { /* idem */ }
     }
@@ -98,7 +99,7 @@
     }
     botMs() { return this.grace + (this.g.phase === 'play' ? 1300 + this.rnd() * 900 : 2200 + this.rnd() * 1000); }
     restMs() { return TB.TIMES.next + (this.g.result.why === 'cards' ? HOLD : 0); }
-    forfeit(p) { if (this.dealing) this.dealing = false; else T.forfeit(this.g, T.team(p)); this.grace = 0; }
+    forfeit(p) { if (this.dealing) { this.dealing = false; T.abandon(this.g, T.team(p)); } else T.forfeit(this.g, T.team(p)); this.grace = 0; }
     cancel() { if (this.dealing) { this.dealing = false; this.cur = null; } else T.cancel(this.g); this.grace = 0; }
     nextHand() { T.next(this.g); this.dropDeck(); this.pending = null; }
   }

@@ -58,6 +58,8 @@
       if (stale) return;                                        // feita antes de ver a última mudança: não vale para a situação nova
       if (!this.actors().includes(m.p)) { this._late(stale, 'aposta fora da vez'); return; }
       if (m.k !== 'raise' && m.v) throw new NetError('protocol', 'aposta mal formada');
+      // quem joga já entregou as chaves das cartas dos outros e já vê as suas: sem isso, daria para desistir devendo e escolher depois se a mão vale
+      if (this._owedKeys(f).some(j => j > 4) || this.blocked(m.p)) throw new NetError('cheat', 'jogou devendo chave');
       const js = m.k === 'fold' ? this.parting(f, m.p) : [], b = m.b === '' ? new Uint8Array(0) : m.b; if (b.length !== js.length * 32) throw new NetError('protocol', 'desistência sem as chaves da mesa');
       for (const [i, j] of js.entries()) await this.cur.checkKey(f, j, b.slice(i * 32, i * 32 + 32));
       if (!P.act(this.g, m.p, { do: m.k, to: m.v })) throw new NetError('cheat', 'aposta inválida');
@@ -65,6 +67,7 @@
       this.grace = 0; this.moved(); this._emit('played', { p: m.p, k: m.k });
     }
     async body(p, m) {
+      if (!this.handsKnown(p)) return null;
       const ks = []; if (m.do === 'fold') for (const j of this.parting(this.me, p)) ks.push(await this.cur.key(j));
       return { t: 'mv', p, k: m.do, v: m.do === 'raise' ? m.to : 0, b: ks.length ? C.b64u(C.concat(...ks)) : '' };
     }

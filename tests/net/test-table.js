@@ -252,4 +252,24 @@ test('começo abortado diz quem foi', async () => {
   const s = sim({ game: 'truco', n: 4, guests: 2, autoOk: false, tapUp: (i, m) => (i === 1 && m.t === 'tc' ? [] : [m]) }); s.start(); await s.go(null, 20000); const e = seen(s, 0, 'aborted')[0]; assert(e && e.name === 'P1' && e.why === 'mute', JSON.stringify(e));
 });
 
+/* ---------- pentest, rodada 4 ---------- */
+/** Repete uma carta: no baralho 1, a posição `dst` recebe a mesma carta de `src` (feito por quem troca a tranca primeiro). */
+const dupBy = (who, src, dst) => deckEvil(who, async (d, w, st) => { if (st === d.m && d.id === 1) { const F = globalThis.Ristretto.Fn, me = await d._mine(); w.points.set(globalThis.Ristretto.Point.fromBytes(d._in()[src]).multiply(F.mul(F.inv(me.s), me.k[dst])).toBytes(), dst * 32); } return w; });
+const callAll = (s, i) => { const t = s.all[i], f = () => { if (!t.dead && t.g && t.g.hand === 1 && t.actors().includes(t.me) && t.handsKnown(t.me)) { const c = globalThis.Poker.can(t.g, t.me); t.move(c.max && !t.g.table.length ? { do: 'raise', to: c.max } : { do: c.check ? 'check' : 'call' }); } s.clock.setTimeout(f, 300); }; f(); };
+test('queixa verdadeira com tudo apostado: o inocente não é expulso', async () => {
+  for (const seed of [1, 2, 3]) { const s = sim({ game: 'poker', n: 4, guests: 3, seed, lag: 60, patch: dupBy(0, 9, 4) }); s.start(); [0, 1, 2, 3].forEach(i => callAll(s, i)); await s.go(() => [1, 2, 3].every(i => s.all[i].dead) || (s.host.g && s.host.g.hand > 1), 120000); assert(!/P\d/.test(gone(s, 1)), 'inocente expulso: ' + gone(s, 1)); assert([1, 2, 3].every(i => s.dead(i) === 'cheat' || s.dead(i) === 'transport'), s.all.map(t => t.why).join()); }
+});
+test('jogar no poker devendo a chave da carta de alguém não vale', async () => {
+  let done = 0; for (let seed = 1; seed < 45 && !done; seed++) { const s = sim({ game: 'poker', n: 4, guests: 3, seed, patch: evilSay(function (b, say) { if (b.t !== 'dk') return say(b); const v = C.unb64u(b.v), at = b.j.map((j, i) => i).filter(i => b.j[i] !== 9); return at.length ? say({ ...b, j: at.map(i => b.j[i]), v: C.b64u(C.concat(...at.map(i => v.slice(i * 32, i * 32 + 32)))) }) : null; }) }); s.start(); await s.go(() => s.host.g && s.host.g.phase === 'bet' && s.host.g.turn === 1 && s.all[1].actors().includes(1) && s.all[1].handsKnown(1), 12000); if (s.host.g.turn !== 1) continue; s.all[1].move({ do: 'fold' }); assert(await s.go(() => gone(s, 0) === 'P1:cheat', 3000), gone(s, 0)); done = 1; } assert(done, 'nenhuma mão serviu');
+});
+test('mesa de dois: trapaça comprovada encerra para o honesto também', async () => {
+  for (const game of ['truco', 'poker']) { const s = sim({ game, n: 2, guests: 1, seed: 5, patch: deckEvil(1, (d, w, st) => { if (st >= d.m && d.id === 1) for (let j = 0; j < d.K; j++) w.points.set(globalThis.Ristretto.Point.fromBytes(w.points.slice(j * 32, j * 32 + 32)).multiply(7n).toBytes(), j * 32); return w; }) }); s.start(); bots(s, [0, 1]); assert(await s.go(() => s.host.dead, 90000), game + ': congelou'); assert(s.dead(0) === 'cheat', s.dead(0)); }
+});
+test('mão de onze: segurar chaves não impede a dupla de se ver', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 3, seed: 52, patch: (t, i) => { score(11, 5)(t); evilSay(function (b, say) { if (b.t !== 'dk') return say(b); const v = C.unb64u(b.v), put = at => (at.length ? say({ ...b, j: at.map(q => b.j[q]), v: C.b64u(C.concat(...at.map(q => v.slice(q * 32, q * 32 + 32)))) }) : null), all = b.j.map((_, q) => q); s.clock.setTimeout(() => this._run(() => put(all.filter(q => b.j[q] !== 12))), 1000); return put(all.filter(q => b.j[q] === 12)); })(t, i); } }); s.start(); assert(await s.go(() => s.all.every(t => t.g && t.g.phase === 'eleven') && s.all[0].mate[2] && s.all[2].mate[0], 60000), 'a dupla não se viu');
+});
+test('fugir depois de receber as cartas, antes de a vira abrir, dá o ponto ao outro lado', async () => {
+  const s = sim({ game: 'truco', n: 4, guests: 3, seed: 53, patch: evilSay(function (b, say) { if (b.t !== 'dk') return say(b); const v = C.unb64u(b.v), at = b.j.map((_, q) => q).filter(q => b.j[q] !== 12); return at.length ? say({ ...b, j: at.map(q => b.j[q]), v: C.b64u(C.concat(...at.map(q => v.slice(q * 32, q * 32 + 32)))) }) : null; }) }); s.start(); assert(await s.go(() => s.host.dealing, 60000)); await s.go(null, 1500); s.cut(1); await s.go(null, 500); assert(s.host.g.score.join() === '1,0', s.host.g.score.join()); bots(s, [0, 2, 3]); assert(await s.go(() => s.host.g.hand > 2, 200000)); assert(s.same());
+});
+
 run(process.argv[2]).then(f => process.exit(f ? 1 : 0));

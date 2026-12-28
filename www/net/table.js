@@ -89,7 +89,7 @@
     _reset() {
       this.log = []; this.cnt = Array(MAXN).fill(0); this.mySent = 0; this.waiting = []; this.sent = new Set(); this.oks = new Set(); this.ids = new Map();
       this.commits = null; this.rows = []; this.R = null; this.sign = null; this.dh = null; this.nonce = null; this.lastMove = 0; this.duty = Array(MAXN).fill(null);
-      this.here = []; this.g = null; this.cur = this.nxt = this.blame = null; this.used = []; this.deckId = 0; this.released = new Map(); this.known = new Map(); this.open = new Map(); this.delays = new Map();
+      this.here = []; this.g = null; this.cur = this.nxt = this.blame = null; this.used = []; this.deckId = 0; this.released = new Map(); this.known = new Map(); this.open = new Map(); this.delays = new Map(); this.owner = new Map();
     }
     _emit(type, e) { try { this.onEvent(Object.assign({ type }, e)); } catch (x) { if (typeof console !== 'undefined') console.error('[mesa] erro na interface', x); } }
     _run(f) { return this.q(async () => { if (!this.dead) await f(); }).catch(e => this._kill(e instanceof NetError ? e.code : 'protocol', e)); }
@@ -273,7 +273,7 @@
       if (!await S().verify({ name: 'ECDSA', hash: 'SHA-256' }, this.pub[m.f], m.s, data)) throw new NetError('cheat', 'assinatura não confere');
       const body = this.bodies.check(C.parseJson(utf8(m.b), 1024));
       const at = this.log.length + 1; this.nowAt = at;
-      await this._on(m.f, body, m.i < this.lastMove, m);
+      await this._on(m.f, body, m.i < this.lastMove, m); if (this.dead) return;
       this.cnt[m.f] = m.n; this.log.push(1); this.head = (await sha(concat(this.head, data, m.s))).slice(0, 16); this.heads.push(this.head);
       if (this.host) for (const p of this.peers.values()) this._raw(p.api, env);
       if (m.f === this.me && !this.host) this.waiting.shift();
@@ -313,9 +313,9 @@
         case 'dx': {
           const d = this.cur; if (!d || d.id !== m.d || this.blame || this.over() || this.between()) { this._late(m.d <= this.deckId, 'queixa sobre outro baralho'); return; }      // no fim, a conferência já cobre
 // ninguém abre semente por causa de uma queixa sem prova: com a chave de quem reclama, a carta se abre aqui mesmo
-          const n = m.j.length, got = []; if (!d.ready || !n || m.v.length !== n * 32 || new Set(m.j).size !== n || !m.j.every(j => this.released.get(j) === f)) throw new NetError('cheat', 'queixa inválida');
+          const n = m.j.length, got = []; if (!d.ready || !n || m.v.length !== n * 32 || new Set(m.j).size !== n || !m.j.every(j => this.owner.get(j) === f)) throw new NetError('cheat', 'queixa inválida');
           for (const [i, j] of m.j.entries()) got.push(await d.card(j, false, { [f]: await d.checkKey(f, j, m.v.slice(i * 32, i * 32 + 32)) }));
-          if (got.includes(undefined) || !(got.includes(null) || new Set(got).size < n || got.some(c => [...this.open.values()].includes(c)))) throw new NetError('cheat', 'queixa falsa');
+          if (got.includes(undefined) || !(got.includes(null) || new Set(got).size < n || got.some(c => [...this.open.values()].includes(c)))) { this._late(stale, 'queixa falsa'); return; }
           await this._accuse(d); return;
         }
         case 'sb': {
@@ -375,7 +375,7 @@
       if (this.over()) await this._over(); this._emit('state');
     }
     /** Libera posições: `to` é a cadeira dona, ou null para todos. ms: pausa antes de cada um mandar a chave (ritmo da mesa). */
-    release(js, to, ms) { for (const j of js) { this.released.set(j, to === null || to === undefined ? null : this.keeper(to)); this.delays.set(j, this.t.now() + (ms || 0)); } }
+    release(js, to, ms) { for (const j of js) { if (to !== null && to !== undefined && !this.owner.has(j)) this.owner.set(j, this.keeper(to)); this.released.set(j, to === null || to === undefined ? null : this.keeper(to)); this.delays.set(j, this.t.now() + (ms || 0)); } }
     _owedKeys(f) { const d = this.cur, o = []; if (!d || !d.ready || !d.parties.includes(f)) return o; for (const [j, to] of this.released) if (to !== f && !d.has(f, j)) o.push(j); return o; }
     /** A mão segue sem essa cadeira? */
     spare() { return false; }
@@ -387,10 +387,10 @@
           if (this.open.has(j)) continue;
           const c = await d.card(j, false); if (c === undefined) continue;                // só com chaves que todos viram
           if (c === null || [...this.open.values()].includes(c)) { await this._accuse(d); return; }
-          this.open.set(j, c); const q = [...this.known].find(([q, x]) => x === c && q !== j && this.released.get(q) === this.me); if (q) bad([q[0]]);
+          this.open.set(j, c); const q = [...this.known].find(([q, x]) => x === c && q !== j && this.owner.get(q) === this.me); if (q) bad([q[0]]);
         } else if (to === this.me && !this.known.has(j)) {
           const c = await d.card(j, true); if (c === undefined) continue;
-          const q = [...this.known].find(([q, x]) => x === c && this.released.get(q) === this.me); if (c === null || q || [...this.open.values()].includes(c)) { bad(q ? [j, q[0]] : [j]); continue; }
+          const q = [...this.known].find(([q, x]) => x === c && this.owner.get(q) === this.me); if (c === null || q || [...this.open.values()].includes(c)) { bad(q ? [j, q[0]] : [j]); continue; }
           this.known.set(j, c);
         }
       }
@@ -419,7 +419,7 @@
       this.here[p] = false; this.again.delete(p);
       if (this.host) { const e = [...this.peers].find(([, x]) => x.seat === p); if (e) { this.peers.delete(e[0]); e[1].api.close(why === 'kick' ? 'user' : 'closed'); } }
       this._emit('gone', { p, why, proven: !!proven });
-      if (this.n === 2) throw new NetError(why === 'cheat' ? 'cheat' : 'peer-left', 'mesa de dois terminou');
+      if (this.n === 2) { this._kill(why === 'cheat' ? 'cheat' : 'peer-left'); return; }          // fim normal, não erro de quem mandou a mensagem
       if (this.over()) { await this._judge(); return; }
       if (this.nxt && this.nxt.parties.includes(p)) this.nxt = null;
       if (this.cur && this.cur.parties.includes(p) && !this.between()) {
@@ -431,7 +431,7 @@
     }
     /** Fim da mão: o baralho sai de cena. Chamar em nextHand(). */
     dropDeck() { this.cur = null; this._clear(); }
-    _clear() { this.released.clear(); this.known.clear(); this.open.clear(); this.delays.clear(); }
+    _clear() { this.released.clear(); this.known.clear(); this.open.clear(); this.delays.clear(); this.owner.clear(); }
 
     async _over() {
       const wait = this.used.some(d => d.parties.some((p, x) => this.here[p] && !d.seeds[x])); if (wait) return;                    // a revanche também espera: sem as sementes de todos, uma trapaça ficaria sem conferência
