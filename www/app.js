@@ -1350,7 +1350,7 @@ function mpShow(st, d = {}) {
         window.PAC_WEB ? null : mpOpt('Criar sala aqui perto', near ? 'Os dois no mesmo lugar, sem internet' : no, mpHostNearby, !near),
         window.PAC_WEB ? null : mpOpt('Entrar numa sala perto', near ? 'Quando o outro já criou' : no, () => mpDiscover(), !near),
         window.PAC_BOX_URL ? mpOpt('Amigos', 'Adicione uma vez e chame pelo nome', () => mpShow('friends')) : null]),
-      mpGame === '21' && mpEl('div', { cls: 'note', text: 'Os dois contra a mesma banca, em 10 mãos, com 15 segundos por jogada. Ganha quem terminar com mais fichas.' }),
+      mpGame === '21' && mpEl('div', { cls: 'note', text: '10 mãos, 15 segundos por jogada' }),
       link('Recebi um convite e o link não abriu', () => mpShow('paste')));
   } else if (st === 'ask') {
     const app = window.PAC_APP_LINK && window.PAC_APP_LINK(d.code);      // navegador no Android: o app pode estar instalado

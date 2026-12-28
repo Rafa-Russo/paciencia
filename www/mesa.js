@@ -252,7 +252,7 @@
         av.replaceChildren(head, Object.assign(document.createElement('small'), { textContent: sub })); S.at(av, cx, L.cy); if (av.dataset.k !== head) { av.dataset.k = head; S.pop(av); }
       } else { av.hidden = true; av.dataset.k = ''; }
       // recado curto acima dos botões
-      const note = S.get('nota', 'nota'), text = tip ? tip.text : g.phase === 'eleven' && can.answer ? 'Mão de onze: vale 3 e ninguém pede truco' : g.iron && g.phase === 'play' ? 'Mão de ferro: ninguém vê as próprias cartas' : down ? 'Escolha a carta que vai coberta' : '', turn = turnText(acting);
+      const note = S.get('nota', 'nota'), text = tip ? tip.text : g.phase === 'eleven' && can.answer ? 'Mão de onze' : g.iron && g.phase === 'play' ? 'Mão de ferro' : down ? 'Escolha a carta que vai coberta' : '', turn = turnText(acting);
       note.textContent = text || turn; note.classList.toggle('vez', !text && acting.includes(me)); if (text || turn) S.at(note, cx, wide ? L.hand - 82 : SH - 90); else note.hidden = true;
       // botões
       const off = clockBusy(), h = 60, col = (i, k) => (wide ? { x: W - S.edge - 150, y: SH - 12 - (k - i) * 68, w: 150, h } : { x: cx - 177 + i * (354 + 9) / k, y: SH - 74, w: (354 + 9) / k - 9, h }), list = [];
@@ -279,9 +279,8 @@
     }
     function turnWho(a) {
       if (!a.length) return '';
-      const who = g.phase === 'ask' ? `${names[g.ask.by]} pediu ${SAY[g.ask.value].replace('!', '').toLowerCase()}` : '';
-      if (a.includes(me)) return who ? `${who}: ${n === 4 ? 'vocês respondem' : 'você responde'}` : 'Sua vez';
-      return a.length > 1 ? (who ? `${who}: eles decidem` : 'Eles estão decidindo') : g.phase === 'play' ? `Vez de ${names[a[0]]}` : `${names[a[0]]} está decidindo`;
+      if (a.includes(me)) return g.phase === 'ask' ? (n === 4 ? 'Vocês respondem' : 'Você responde') : 'Sua vez';
+      return a.length > 1 ? 'Eles decidem' : `Vez de ${names[a[0]]}`;
     }
     const hintCls = w => (tip && tip.do === w ? ' hint' : '');
     const clockBusy = () => dealing || hold() || ['done', 'over'].includes(g.phase);
@@ -415,7 +414,7 @@
       if (over && !ended) {
         const w = g.result.won.map((x, p) => [x, p]).filter(x => x[0] > 0).map(x => x[1]);
         const best = g.result.why === 'show' && g.result.pots.length ? g.result.pots[0].who[0] : -1, who = w.length > 1 && g.result.pots.length < 2 ? w.map(p => names[p]).join(' e ') + ' dividem' : best >= 0 ? `${names[best]} ${'ganhou'}` : `${names[w[0]]} ganhou`;
-        const off = ['left', 'void'].includes(g.result.why), head = off ? 'Mão cancelada' : who, sub = off ? 'As apostas voltaram' : best >= 0 ? P.handName(g.table.concat(H[best])) : 'Os outros desistiram';
+        const off = ['left', 'void'].includes(g.result.why), head = off ? 'Mão cancelada' : who, sub = off ? 'As apostas voltaram' : best >= 0 ? P.handName(g.table.concat(H[best])) : '';
         av.replaceChildren(head, Object.assign(document.createElement('small'), { textContent: sub })); S.at(av, cx, wide ? L.by : g.table.length ? L.pano[1] + L.pano[3] - 4 : L.by); if (av.dataset.k !== head + g.hand) { av.dataset.k = head + g.hand; S.pop(av); }
       } else { av.hidden = true; av.dataset.k = ''; }
       const note = S.get('nota', 'nota'), text = ended ? '' : tip ? tip.text : !g.dealt[me] && place() ? `${ORD[place()]}. ${net ? 'A mesa segue' : 'Os robôs seguem'} jogando` : dealing ? 'Dando as cartas' : net && net.blame ? 'Conferindo o baralho' : net && net.slow() >= 0 ? `Esperando ${names[net.slow()]}` : g.phase === 'bet' ? (g.turn === me ? 'Sua vez' : `Vez de ${names[g.turn]}`) + (net && secs(net) <= (g.turn === me ? 20 : 10) ? ' · ' + secs(net) : '') : ''; note.textContent = text; note.classList.toggle('vez', my && !tip); if (text) S.at(note, cx, !g.dealt[me] ? L.hand + 48 : wide ? L.hand - 72 : L.hand - 86); else note.hidden = true;
@@ -427,7 +426,7 @@
       if (ended) {
         const pl = place(), watch = { id: 'watch', t: 'Assistir até o fim', cls: 'claro', on: () => { ended = false; watching = true; render(); if (!net) step(); } }, acts = net ? (g.phase === 'over' ? netActs(net, host) : [watch, { id: 'menu', t: 'Sair da mesa', cls: 'claro', on: host.leave }]) : [{ id: 'again', t: 'Revanche', cls: 'verde', on: () => begin(true) }, { id: 'menu', t: 'Novo jogo', cls: 'claro', on: host.menu }];
         if (!net && g.phase !== 'over') acts.push(watch);
-        S.buttons(S.finish(pl === 1 ? 'Você ganhou!' : `Você ficou em ${pl}º`, (net && g.phase === 'over' ? host.check(true) : '') || (pl === 1 ? 'Levou todas as fichas' : g.phase === 'over' ? `${names[g.winner]} ganhou o torneio` : 'O torneio continua sem você'), acts)); S.hide('valor'); return;
+        S.buttons(S.finish(pl === 1 ? 'Você ganhou!' : `Você ficou em ${pl}º`, (net && g.phase === 'over' ? host.check(true) : '') || (pl !== 1 && g.phase === 'over' ? `${names[g.winner]} ganhou o torneio` : ''), acts)); S.hide('valor'); return;
       }
       S.unfinish();
       if (g.phase === 'over' || (outMe() && g.phase !== 'bet') || !g.dealt[me]) { if (watching && !net && g.phase !== 'over') list.push({ id: 'again', t: 'Revanche', cls: 'verde', on: () => begin(true), ...(wide ? { x: W - S.edge - 160, y: SH - 74, w: 160, h: 60 } : { x: cx - 105, y: SH - 74, w: 210, h: 60 }) }); S.buttons(list); S.hide('valor'); return; }

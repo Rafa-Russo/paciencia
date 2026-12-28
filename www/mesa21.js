@@ -17,7 +17,6 @@
   const ACTS = { hit: 'Pedir', stand: 'Parar', double: 'Dobrar', split: 'Dividir' }, SAY = { hit: 'peça carta', stand: 'pare', double: 'dobre', split: 'divida' };
   const RES = { bj: 'blackjack', bust: 'estourou', win: 'ganhou', lose: 'perdeu', push: 'empate' };
   const stake = s => s.hands.reduce((a, h) => a + h.bet, 0);
-  const arc = '<svg viewBox="0 0 330 92" aria-hidden="true"><path id="arc21a" d="M12 12Q165 82 318 12" fill="none"/><path id="arc21b" d="M40 48Q165 104 290 48" fill="none"/><text class="a"><textPath href="#arc21a" startOffset="50%">BLACKJACK PAGA 3 PARA 2</textPath></text><text class="b"><textPath href="#arc21b" startOffset="50%">A banca para em 17</textPath></text></svg>';
 
   /** net: { ctl, name } ou nada. */
   function table(host, saved, net) {
@@ -99,16 +98,14 @@
       if (dead) return; if (c) s = c.mine;
       S.begin(instant); S.fit([390, 690], [780, 330]);
       const { W, H: SH, wide } = S, cx = W / 2, up = Math.max(0, SH - 690), low = Math.max(0, SH - 330), bets = betting(), two = s.hands.length > 1, can = mine() || {}, my = !!can.hit, waiting = !!c && !bets && !over() && s.phase === 'wait';
-      const L = wide ? { dy: 66 + low * .1, dw: 72, arc: [cx, 158 + low * .36, .8], pile: [cx - 222, 150 + low * .36], hand: SH - 62 - low * .08, hw: 80, ot: [cx - 316, 96 + low * .2], msg: [cx, 160 + low * .36] }
-        : { dy: 96 + up * .12, dw: 84, arc: [cx, 216 + up * .3, 1], pile: [c ? cx - 30 : cx, 306 + up * .38], hand: SH - 212, hw: 98, ot: [cx + 122, 300 + up * .38], msg: [cx, 300 + up * .38] };
+      const L = wide ? { dy: 66 + low * .1, dw: 72, pile: low > 70 ? [cx, 150 + low * .4] : [cx - 222, 150 + low * .36], hand: SH - 62 - low * .08, hw: 80, ot: [cx - 316, 96 + low * .2], msg: [cx, 156 + low * .4] }
+        : { dy: 96 + up * .12, dw: 84, pile: [c ? cx - 30 : cx, (c ? 300 : 262) + up * .38], hand: SH - 212, hw: 98, ot: [cx + 122, 300 + up * .38], msg: [cx, (c ? 300 : 262) + up * .38] };
       const room = wide ? 224 : 206;
       // banca
       const hidden = !turned, dc = hidden ? s.dealer.slice(0, 1).concat(s.dealer.length ? ['x'] : []) : s.dealer, dl = row('d', s, dc, cx, L.dy, L.dw, wide ? 300 : 270, { z: 6 }), far = Math.max(145, dl / 2 + 40);
       plate('bn', 'Banca', '', cx - Math.min(cx - 42, far), L.dy, bank);
       total('td', s, hidden ? s.dealer.slice(0, 1) : s.dealer, cx + Math.min(cx - 40, far), L.dy, '', false);
       slot('v0', cx - 28, L.dy, L.dw, bets); slot('v1', cx + 28, L.dy, L.dw, bets);
-      // letreiro no feltro
-      const ar = S.get('letreiro', 'letreiro'); if (!ar.firstChild) ar.innerHTML = arc; if (c && !wide) ar.hidden = true; else S.at(ar, L.arc[0], L.arc[1], 0, L.arc[2]); ar.style.opacity = ended && wide ? .15 : 1;
       // minhas cartas
       const w = two && !wide ? 82 : L.hw, y = L.hand; let wide1 = 0;
       s.hands.forEach((h, k) => {
@@ -124,7 +121,7 @@
       const v = bets ? sent() || bet : stake(s), ring = S.get('circulo', 'circulo'), pile = S.get('monte', 'monte'), val = S.get('aposta', 'fichas pote'), k = String(v);
       S.at(ring, ...L.pile, 0, wide ? .82 : 1); if (pile.dataset.k !== k) { pile.dataset.k = k; pile.innerHTML = Art21.stack(v, 5).reverse().map((x, i) => `<i style="bottom:${i * 8}px">${Art21.chip(x)}</i>`).join(''); }
       const go = !ended || !s.net ? L.pile : s.net > 0 ? [cx - 145, y] : [cx - 145, L.dy]; S.at(pile, go[0], go[1] - 6, 0, wide ? .82 : 1); pile.style.opacity = ended && s.net ? 0 : 1; pile.style.transition = S.calm ? 'none' : '';
-      val.textContent = v ? money(v) : 'aposte'; if (ended && !c) val.hidden = true; else S.at(val, L.pile[0], L.pile[1] + (wide ? 44 : 54), 0, .8);
+      val.textContent = money(v); if (!v || (ended && !c)) val.hidden = true; else S.at(val, L.pile[0], L.pile[1] + (wide ? 44 : 54), 0, .8);
       // parceiro
       if (c) {
         const p = o(), [x, y2] = L.ot, act2 = !closed && ((bets && !c.bets[c.them]) || (!bets && !over() && p.phase === 'play')), ph = over() && !ended ? p.paid : 0, two2 = p.hands.length > 1;
@@ -137,13 +134,13 @@
       // resultado
       const av = S.get('aviso', 'aviso'); av.setAttribute('role', 'status');
       if (ended && !finale && !closed) {
-        const bj = s.hands.some(h => h.res === 'bj'), dt = B.total(s, s.dealer).t, mt = B.total(s, s.hands[0].cards).t;
-        const head = s.net > 0 ? (bj ? `Blackjack! +${money(s.net)}` : `Você ganhou ${money(s.net)}`) : s.net < 0 ? `Você perdeu ${money(-s.net)}` : 'Empate', sub = two ? `Mão 1 ${RES[s.hands[0].res]}, mão 2 ${RES[s.hands[1].res]}` : s.hands[0].res === 'bust' ? 'Passou de 21' : dt > 21 ? 'A banca estourou' : bj ? 'Paga 3 para 2' : `${mt} contra ${dt}`;
+        const bj = s.hands.some(h => h.res === 'bj');
+        const head = s.net > 0 ? (bj ? `Blackjack! +${money(s.net)}` : `Você ganhou ${money(s.net)}`) : s.net < 0 ? `Você perdeu ${money(-s.net)}` : 'Empate', sub = two ? `Mão 1 ${RES[s.hands[0].res]}, mão 2 ${RES[s.hands[1].res]}` : '';
         av.replaceChildren(head, Object.assign(document.createElement('small'), { textContent: sub })); S.at(av, ...L.msg); const key = head + sub + (c ? c.hand : s.pos); if (av.dataset.k !== key) { av.dataset.k = key; S.pop(av); }
       } else { av.hidden = true; av.dataset.k = ''; }
       // de quem é a vez
       const note = S.get('nota', 'nota'), T = c && !closed && (my || (bets && !sent())) ? ` · ${secs()}` : '', broke = B.broke(s) && (bets || ended) && !c;
-      const text = finale || closed ? '' : tip ? tip.text : broke ? 'Suas fichas acabaram' : bets ? (sent() ? `Esperando ${net.name} apostar` : 'Faça a sua aposta' + T) : ended ? (c && c.phase !== 'over' ? 'A próxima mão já vem' : '') : bank ? 'Vez da banca' : my ? (two ? `Sua vez: mão ${s.cur + 1}` : 'Sua vez') + T : missing().length && !seen.has('dx') && !turned ? 'Dando as cartas' : waiting && ready ? `Vez de ${net.name}` : '';
+      const text = finale || closed ? '' : tip ? tip.text : broke ? 'Suas fichas acabaram' : bets ? (sent() ? `Esperando ${net.name} apostar` : c ? 'Sua aposta' + T : '') : ended ? '' : bank ? 'Vez da banca' : my ? (two ? `Sua vez: mão ${s.cur + 1}` : 'Sua vez') + T : missing().length && !seen.has('dx') && !turned ? 'Dando as cartas' : waiting && ready ? `Vez de ${net.name}` : '';
       note.textContent = text; note.classList.toggle('vez', !tip && (my || (bets && !sent() && !broke))); if (text) S.at(note, cx, y - (wide ? 74 : 92) ); else note.hidden = true; 
       const hd = S.get('mao', 'nota'); if (c) { hd.textContent = `Mão ${Math.max(1, c.hand)} de ${window.Pac21Net.LIMITS.HANDS}`; hd.style.color = 'rgba(239,227,192,.8)'; S.at(hd, wide ? W - S.edge - 60 : cx, wide ? 24 : L.dy + 78); }
       controls(can, bets, broke);

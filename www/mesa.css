@@ -50,6 +50,7 @@
 #mesaBoard .rabicho{width:26px;transform-origin:13px 0;background:#fbf1d8;clip-path:polygon(0 0,100% 0,50% 100%);pointer-events:none;z-index:70}
 #mesaBoard .aviso{z-index:60;padding:7px 20px;border-radius:7px;background:#232a28;border:5px solid #8a5a34;color:#f4f1e6;font-size:26px;line-height:30px;text-align:center;box-shadow:0 5px 10px rgba(0,0,0,.6);pointer-events:none}
 #mesaBoard .aviso small{display:block;font-size:19px;line-height:23px;color:#ffd45c}
+#mesaBoard .aviso small:empty{display:none}
 /* fim de partida */
 #mesaBoard .veu{background:rgba(8,5,3,.62);z-index:44;-webkit-mask-image:linear-gradient(#000 calc(100% - 70px),transparent);mask-image:linear-gradient(#000 calc(100% - 70px),transparent)}
 #mesaBoard .veu.lado{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 70px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 70px),transparent)}
@@ -105,11 +106,6 @@
 #mesaBoard .soma.vez{box-shadow:0 0 0 3px #ffd45c}
 #mesaBoard .soma.boa{background:#ffd45c;color:#23180a}#mesaBoard .soma.boa small{color:#5a3a08}
 #mesaBoard .soma.fora{background:#3a1614;box-shadow:0 0 0 1.5px #a5463c}#mesaBoard .soma.fora small{color:#ffb0a4}
-#mesaBoard .letreiro{width:330px;height:92px;pointer-events:none;transition:opacity .3s}
-#mesaBoard .letreiro svg{display:block;width:100%;height:100%;overflow:visible}
-#mesaBoard .letreiro text{font-family:Placa,sans-serif;text-anchor:middle;fill:#d6b05e}
-#mesaBoard .letreiro .a{font-size:27px;font-weight:700;letter-spacing:1.5px}
-#mesaBoard .letreiro .b{font-size:19px;font-weight:500;fill:rgba(239,227,192,.8)}
 #mesaBoard .circulo{width:104px;height:104px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(214,176,94,.75);background:rgba(0,0,0,.12);pointer-events:none}
 #mesaBoard .circulo::before{content:'';position:absolute;inset:6px;border-radius:50%;border:1px solid rgba(214,176,94,.45)}
 #mesaBoard .monte{width:62px;height:62px;pointer-events:none;z-index:15;transition:transform .55s cubic-bezier(.4,.1,.3,1),opacity .25s .35s}
