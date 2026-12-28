@@ -1304,7 +1304,7 @@ async function mpOpenLink(url) {
 
 const AM = window.Amigos.create({
   $, el: mpEl, opt: mpOpt, wait: mpWait, toast, confirm: confirmBox, share: mpShare, copy: mpCopy, paste: mpPaste, prefs, savePrefs, lsGet, lsSet, loadPoker, url: mpUrl,
-  show: (st, d) => mpShow(st, d), state: () => mpState, game: () => mpGame, title: g => { mpGame = g; $('#mpTitle').textContent = mpHead(g); }, titleText: t => { $('#mpTitle').textContent = t; }, nameBox: () => mpName(),
+  invite: f => mpCreateInvite(f), show: (st, d) => mpShow(st, d), state: () => mpState, game: () => mpGame, title: g => { mpGame = g; $('#mpTitle').textContent = mpHead(g); }, titleText: t => { $('#mpTitle').textContent = t; }, nameBox: () => mpName(),
   inviteText: c => `Bora jogar ${MP_NAMES[mpGame].toLowerCase()}? Toque no link para entrar:\n${mpUrl(c)}`, fresh: () => mpNew(), nearReady: () => mpNearbyReady(), discover: g => mpDiscover(g), join: (c, t) => mpJoin(c, t), close: () => closeMp(), hide: () => { mpState = null; $('#sheetMp').classList.remove('on'); },
   busy: () => inNet() || !!(MPX && MPX.phase !== 'idle' && MPX.phase !== 'closed'), startNet: (m, c, g) => startMesaNet(m, c, g), board: e => { if (MS && MS.net) MS.onNet(e); }, talk: (p, t) => { if (MS && MS.net) MS.talk(p, t); },
 });
@@ -1331,7 +1331,7 @@ function mpShow(st, d = {}) {
   mpState = st;
   const b = $('#mpBody'), add = (...k) => k.forEach(x => x && b.append(x));
   b.replaceChildren();
-  $('#mpCancel').textContent = ['menu', 'friends', 'addfriend', 'talk'].includes(st) ? 'Fechar' : st === 'lobby' ? 'Sair da mesa' : 'Cancelar';
+  $('#mpCancel').textContent = ['menu', 'friends', 'addfriend', 'callgame', 'talk'].includes(st) ? 'Fechar' : st === 'lobby' ? 'Sair da mesa' : 'Cancelar';
   const nameBox = () => {
     const name = mpEl('input', { type: 'text', maxlength: '20', placeholder: 'Jogador', autocomplete: 'off', enterkeyhint: 'done', 'aria-label': 'Seu nome' });
     name.value = prefs.mpName || '';

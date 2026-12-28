@@ -62,10 +62,11 @@ window.Amigos = { create(A) {
   /* ---------- mesa ---------- */
   const size = g => { const v = A.prefs['mesa_' + g]; return SIZES[g].some(([n]) => n === v) ? v : g === 'truco' ? 4 : 6; };
   async function ready(game) { const j = [load('vendor/ristretto.js', 'Ristretto')]; if (game === 'poker') j.push(A.loadPoker()); await Promise.all(j); }
-  async function create(near) {
+  /** guest: amigo que já vai ser chamado assim que a mesa abrir. */
+  async function create(near, guest) {
     const g = A.game(), n = size(g); if (near && !(await A.nearReady())) return; invited = new Set();
     A.show('wait', { text: 'Abrindo a mesa…' }); try { await ready(g); } catch (e) { toast('Não deu para abrir a mesa. Tente de novo.'); A.show('menu'); return; }
-    const m = await A.fresh(); try { if (near) await m.hostTableNearby(n); else { const code = await m.createTable(n); if (L && L.m === m) { L.code = code; L.solo = !code; lobby(); } } } catch (e) { /* o evento 'closed' já avisou */ }
+    const m = await A.fresh(); try { if (near) await m.hostTableNearby(n); else { const code = await m.createTable(n); if (L && L.m === m) { L.code = code; L.solo = !code; lobby(); if (guest) { if (code) send(guest, g, code); else toast('Sem conexão para chamar agora. Mande um convite por link.', 4000); } } } } catch (e) { /* o evento 'closed' já avisou */ }
   }
   /** O app avisou que há uma mesa (criada por mim ou de quem me chamou). */
   function table(m, e) {
@@ -137,9 +138,14 @@ window.Amigos = { create(A) {
       if (l.length) add(el('div', { cls: 'gente', style: 'margin-top:14px' }, l.map(f => el('div', { cls: 'pessoa' + (f.st === 'check' ? ' alta' : '') }, [el('b', { text: f.name || 'Esperando a outra pessoa' }), f.st === 'check' ? el('div', { cls: 'sas', text: f.emojis.join(' ') }) : null,
         f.st === 'check' ? el('p', { text: 'Os emojis são iguais no celular da outra pessoa? Confiram por mensagem ou ligação.' }) : null,
         f.st === 'check' ? el('div', { cls: 'row' }, [btn('Diferentes', () => { friends().remove(f.id); toast('Tirado da lista. Mande outro link.'); }), btn('Iguais', () => { friends().confirm(f.id); toast(`${f.name} agora é seu amigo.`); }, 'main')])
-          : el('button', { cls: 'mini-bt', text: 'Tirar', 'aria-label': `Tirar ${f.name || 'convite'} da lista`, on: () => A.confirm(`Tirar ${f.name || 'este convite'} da lista? A pessoa não consegue mais te chamar.`, () => friends().remove(f.id), 'Tirar') })]))));
-      else add(el('p', { style: 'margin-top:14px', text: 'Adicione alguém uma vez. Depois é só tocar no nome para chamar, sem mandar link.' }));
-      add(btn('Adicionar amigo', addFriend, 'main'), lnk('Recebi um link de amizade e ele não abriu', () => A.show('pasteFriend')), el('div', { cls: 'note', text: 'O convite aparece quando a pessoa está com o Paciência aberto. A lista fica só neste aparelho.' })); return true;
+          : f.st === 'ok' ? el('button', { cls: 'mini-bt chamar', text: 'Chamar', 'aria-label': `Chamar ${f.name} para jogar`, on: () => A.show('callgame', { id: f.id, name: f.name }) }) : null,
+        f.st === 'check' ? null : el('button', { cls: 'tirar', text: '✕', 'aria-label': `Tirar ${f.name || 'convite'} da lista`, on: () => A.confirm(`Tirar ${f.name || 'este convite'} da lista? A pessoa não consegue mais te chamar.`, () => friends().remove(f.id), 'Tirar') })]))));
+      else add(el('p', { style: 'margin-top:14px', text: 'Adicione alguém uma vez. Depois é só tocar em Chamar, sem mandar link.' }));
+      add(btn('Adicionar amigo', addFriend, l.some(f => f.st === 'ok') ? 'largo' : 'main'), lnk('Recebi um link de amizade e ele não abriu', () => A.show('pasteFriend')), el('div', { cls: 'note', text: 'O convite aparece quando a pessoa está com o Paciência aberto. A lista fica só neste aparelho.' })); return true;
+    }
+    if (st === 'callgame') {
+      const far = PacRTC.rtcAvailable(), go = (g, n) => () => { A.title(g); if (!n) { A.invite(d); return; } A.prefs['mesa_' + g] = n; A.savePrefs(); create(false, d); };
+      A.titleText(`Chamar ${d.name}`); add(el('div', { cls: 'opts' }, [opt('Speed', '', go('speed'), !far), opt('21', '', go('21'), !far), opt('Truco 1 contra 1', '', go('truco', 2), !far), opt('Truco em dupla', 'Mesa de 4', go('truco', 4), !far), opt('Poker', `Mesa de ${size('poker')}`, go('poker', size('poker')), !far)]), lnk('Voltar para a lista', () => A.show('friends'))); return true;
     }
     if (st === 'addfriend') {
       const q = el('div', { cls: 'qrbox' }); add(step('A outra pessoa aponta a câmera para cá'), q, el('p', { text: 'Ou mande o link. Ele serve para uma pessoa e vale por 24 horas.' }), btn('Mandar o link', () => A.share(`Me adiciona no Paciência para a gente jogar:\n${A.url(link)}`), 'main'), lnk('Voltar para a lista', () => A.show('friends'))); qr(q); return true;
