@@ -413,7 +413,7 @@
     }
     /** proven: este aparelho conferiu a trapaça; sem isso, é só o que quem criou a mesa disse. */
     async _gone(p, why, proven) {
-      if (p === 0) throw new NetError('cheat', 'quem criou a mesa trapaceou');
+      if (p === 0) { this._kill('cheat'); return; }                                            // quem criou a mesa trapaceou: acaba para todos
       if (!this.here[p]) return;
       if (p === this.me) throw new NetError(why === 'cheat' ? 'cheat' : why === 'kick' ? 'kicked' : 'timeout', 'fui tirado da mesa');
       this.here[p] = false; this.again.delete(p);
