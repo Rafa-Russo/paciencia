@@ -479,11 +479,14 @@ P.showDead();
   const deck0=P.prefs.deck,theme0=P.prefs.theme;
   const spill=()=>{const bad=[];for(const i of P.insts()){if(!i)continue;const a=i.el.querySelector('.idx.tl').getBoundingClientRect(),c=i.el.getBoundingClientRect();
     if(!a.width||a.left<c.left||a.top<c.top||a.right>c.right||a.bottom>c.bottom)bad.push(i.num)}return bad};
+  // mede com as fontes do Android (Roboto e, no tema Clássico, Noto Serif): as do computador variam e podem ser mais largas
+  for(const [n,f] of [['TesteSans','roboto'],['TesteSerif','noto-serif']])document.fonts.add(await new FontFace(n,`url(../node_modules/@fontsource/${f}/files/${f}-latin-700-normal.woff2)`,{weight:'700'}).load());
+  const fs=document.createElement('style');fs.textContent='.card .rk{font-family:TesteSans}[data-theme=classico] .card:not(.art) .rk{font-family:TesteSerif}';document.head.append(fs);
   P.startVariant('fc',{seed:7,noAnim:true});await wait(50);
   for(const d of ['indice','ingles','realista'])for(const th of ['flat','classico','coral','dourado','oled']){
     P.prefs.deck=d;P.prefs.theme=th;P.applyPrefs(true);await wait(30);const b=spill();ok('número cabe na carta: '+d+', '+th,P.insts().filter(Boolean).length===52&&!b.length,b.join());}
   const big=document.createElement('style');big.textContent='.rk{font-size:calc(var(--cw)*.73)!important}.rk.ten{font-size:calc(var(--cw)*.6)!important}';
-  document.head.append(big);P.prefs.deck='indice';P.applyPrefs(true);await wait(30);ok('a medição acusa letra 30% maior',spill().length>0);big.remove();
+  document.head.append(big);P.prefs.deck='indice';P.applyPrefs(true);await wait(30);ok('a medição acusa letra 30% maior',spill().length>0);big.remove();fs.remove();
   P.prefs.deck=deck0;P.prefs.theme=theme0;P.applyPrefs(true);
 }
 document.title='DONE '+out.filter(x=>x.startsWith('FAIL')).length+' fails';

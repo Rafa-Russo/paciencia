@@ -20,6 +20,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^6.1.2",
+    "@fontsource/noto-serif": "6.0.1",
+    "@fontsource/roboto": "6.0.1",
     "esbuild": "^0.28.2",
     "poker-ts": "1.5.0"
   },
