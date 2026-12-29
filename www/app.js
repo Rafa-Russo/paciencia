@@ -382,8 +382,8 @@ function place(view, deal) {
         y += (i < p.down ? D : U) * k;
       });
     } else if (p.kind === 'waste') {
-      const n = arr.length, fan = true;
-      arr.forEach((inst, i) => setPos(inst, sp.x + (fan ? Math.max(0, i - (n - 3)) : 0) * cw * .24, sp.y, 10 + i, false, i < n - 3, 0));
+      const n = arr.length, first = Math.max(0, n - 3);                      // leque das 3 últimas, sempre a partir do lugar marcado
+      arr.forEach((inst, i) => setPos(inst, sp.x + Math.max(0, i - first) * cw * .24, sp.y, 10 + i, false, i < n - 3, 0));
     } else {
       arr.forEach((inst, i) => setPos(inst, sp.x, sp.y, 10 + i, i < p.down, i < arr.length - 1, 0));
     }

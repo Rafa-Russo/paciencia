@@ -297,6 +297,12 @@ P.showDead();
   const xs=w.map(n=>{const el=P.insts().find(i=>i&&i.num===n);return el?+(/translate3d\(([-\d.]+)px/.exec(el.el.style.transform)||[])[1]:null;}).slice(-3);
   ok('k1: descarte em leque com as 3 últimas ('+w.length+' cartas)',w.length>=3&&xs.length===3&&xs[0]<xs[1]&&xs[1]<xs[2],JSON.stringify(xs));
 }
+{ // com 1 ou 2 cartas compradas, a primeira fica no lugar marcado
+  let bad='';for(const v of ['k1','k3']){P.startVariant(v,{seed:11,noAnim:true});await wait(30);const x=n=>+(/translate3d\(([-\d.]+)px/.exec(P.insts().find(i=>i&&i.num===n).el.style.transform)||[])[1],home=P.spots().w.x;
+    if(v==='k1')for(let k=1;k<=5;k++){P.doStock();await wait(30);const w=P.S.table.waste;if(Math.abs(x(w[Math.max(0,w.length-3)])-home)>.6||(k<3&&Math.abs(x(w[0])-home)>.6))bad+=v+k+':'+x(w[0])+'/'+home+' ';}
+    else{P.doStock();await wait(30);if(Math.abs(x(P.S.table.waste[0])-home)>.6)bad+=v;}}
+  ok('descarte começa sempre no lugar marcado',!bad,bad);
+}
 // ---- sem confirmação depois de perder ----
 {
   P.startVariant('k3',{seed:7,noAnim:true});await wait(50);
