@@ -43,6 +43,9 @@ jobs:
       # pacotes do npm não rodam scripts de instalação no job que tem a chave de assinatura
       - run: npm ci --ignore-scripts
 
+      - name: Testes das regras e das telas (Chrome da própria máquina)
+        run: npm test
+
       - name: Testes do multiplayer (protocolo, criptografia, sessão)
         run: npm run test:net
 

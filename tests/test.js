@@ -474,6 +474,18 @@ P.showDead();
   P.renderRecords();ok('21: aparece nos recordes',[...document.querySelectorAll('#recList .rec b')].some(b=>b.textContent==='21'));
   P.startVariant('k1',{seed:7,noAnim:true});ok('21: trocar de jogo limpa a mesa',!P.TO&&!cards().length&&P.S.game==='klondike'&&!q('#board').classList.contains('mesamode')&&!q('#app.mesa'));
 }
+// o índice (número + naipe) cabe na carta em todo baralho e tema; a letra 30% maior, como a de um celular com letra grande, tem que ser acusada
+{
+  const deck0=P.prefs.deck,theme0=P.prefs.theme;
+  const spill=()=>{const bad=[];for(const i of P.insts()){if(!i)continue;const a=i.el.querySelector('.idx.tl').getBoundingClientRect(),c=i.el.getBoundingClientRect();
+    if(!a.width||a.left<c.left||a.top<c.top||a.right>c.right||a.bottom>c.bottom)bad.push(i.num)}return bad};
+  P.startVariant('fc',{seed:7,noAnim:true});await wait(50);
+  for(const d of ['indice','ingles','realista'])for(const th of ['flat','classico','coral','dourado','oled']){
+    P.prefs.deck=d;P.prefs.theme=th;P.applyPrefs(true);await wait(30);const b=spill();ok('número cabe na carta: '+d+', '+th,P.insts().filter(Boolean).length===52&&!b.length,b.join());}
+  const big=document.createElement('style');big.textContent='.rk{font-size:calc(var(--cw)*.73)!important}.rk.ten{font-size:calc(var(--cw)*.6)!important}';
+  document.head.append(big);P.prefs.deck='indice';P.applyPrefs(true);await wait(30);ok('a medição acusa letra 30% maior',spill().length>0);big.remove();
+  P.prefs.deck=deck0;P.prefs.theme=theme0;P.applyPrefs(true);
+}
 document.title='DONE '+out.filter(x=>x.startsWith('FAIL')).length+' fails';
 const pre=document.createElement('pre');pre.id='res';pre.textContent=out.join('\n');document.body.appendChild(pre);
 })().catch(e=>{document.title='ERR';const pre=document.createElement('pre');pre.id='res';pre.textContent='ERR '+e.stack;document.body.appendChild(pre)});

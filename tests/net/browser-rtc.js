@@ -31,7 +31,7 @@ const clickText = (page, text) => page.evaluate(t => { const b = [...document.qu
     await A.evaluate(() => { __pac.prefs.mpName = 'Ana'; __pac.openMp(); });
     await B.evaluate(() => { __pac.prefs.mpName = '<img src=x onerror=alert(1)>Bia'; __pac.openMp(); });
     await A.screenshot({ path: '/tmp/s-menu.png' });
-    ok('painel abre com três opções', await A.evaluate(() => document.querySelectorAll('#mpBody .opt').length === 3));
+    ok('painel abre com quatro opções', await A.evaluate(() => document.querySelectorAll('#mpBody .opt').length === 4));
     ok('modo perto desativado fora do Android', await A.evaluate(() => document.querySelectorAll('#mpBody .opt[disabled]').length === 2));
 
     // o endereço que o Android entrega ao app (a página que faz essa ponte é testada em tests/web.js)

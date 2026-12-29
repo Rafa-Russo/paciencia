@@ -6,6 +6,7 @@
 2. Faça commit e push na `main`.
 
 O workflow `.github/workflows/build-apk.yml` grava a versão em `www/version.js`, sincroniza o Capacitor, compila o APK assinado e cria a Release `v<versão>` com `Paciencia-<versão>.apk`.
+Antes de compilar, ele roda `npm test` e `npm run test:net`: se um teste falha, nada é publicado.
 Se a Release dessa versão já existe, o APK fica só em Actions > Artifacts.
 O `versionCode` do Android é o número da execução do workflow.
 

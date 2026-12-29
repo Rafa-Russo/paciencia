@@ -15,5 +15,13 @@ s = s.replace('</body>', '<script src="test.js"></script></body>')
 open('www/test.html', 'w').write(s)
 PY
 google-chrome --headless=new --no-sandbox --virtual-time-budget=$BUDGET --dump-dom "file://$PWD/www/test.html#fresh&noanim" 2>/dev/null \
- | python3 -c "import re,sys,html;m=re.search(r'<pre id=\"res\">(.*?)</pre>',sys.stdin.read(),re.S);print(html.unescape(m.group(1)) if m else 'SEM RESULTADO')"
+ | python3 -c "
+import re, sys, html
+m = re.search(r'<pre id=\"res\">(.*?)</pre>', sys.stdin.read(), re.S)
+r = html.unescape(m.group(1)) if m else 'SEM RESULTADO'
+print(r)
+# falha, erro no meio ou nenhum resultado: o comando sai com erro, para o npm test parar
+sys.exit(0 if re.search('^PASS', r, re.M) and not re.search('^(FAIL|ERR)', r, re.M) else 1)"
+R=$?
 rm -f www/test.js www/test.html
+exit $R
