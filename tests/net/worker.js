@@ -28,7 +28,7 @@ const f = (m, p, key, body, origin = OR) => fetch(base + p, { method: m, body, h
   await st('sem origem', f('GET', id, R, undefined, null), 403);
   await st('criação inválida', f('PUT', r64(16), null, '{"r":1}'), 400);
   await st('código de caixa inválido', f('GET', 'abc', R), 404);
-  let lim = 0; for (let i = 0; i < 25 && !lim; i++) if ((await f('PUT', r64(16), null, mk)).status === 429) lim = 1;
+  let lim = 0; for (let i = 0; i < 80 && !lim; i++) if ((await f('PUT', r64(16), null, mk)).status === 429) lim = 1;
   ok('limite por IP entra em ação', lim);
   process.exit(bad ? 1 : 0);
 })();

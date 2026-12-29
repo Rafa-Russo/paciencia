@@ -34,6 +34,6 @@ node tests/net/browser-box.js   # dois Chromes; espere 1 minuto depois do anteri
 
 ## Limites
 
-- 20 escritas e 120 leituras por minuto por IP; uma resposta por caixa, até 5 KB.
+- 60 escritas (uma mesa de 6 na mesma rede usa 11) e 120 leituras por minuto por IP; uma resposta por caixa, até 5 KB.
 - A checagem de origem só barra outros sites no navegador. Fora dele, qualquer programa pode chamar o Worker e gastar a cota.
 - O app consulta a cada 2 s nos 2 primeiros minutos e depois a cada 4 s: cerca de 180 pedidos num convite abandonado.

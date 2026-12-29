@@ -75,6 +75,13 @@ const fast = { setTimeout: (f, ms) => setTimeout(f, Math.min(ms, ms / 40)), clea
 const mk = (w, rtc, name, game, o = {}) => { const ev = [], m = new MPX.MP({ name, game, rtc, nearby: null, box: BOX.create({ url: w.url, fetch: w.fetch, timers: { setTimeout: (f, ms) => setTimeout(f, ms / 25), clearTimeout } }), onEvent: e => ev.push(e), ...o }); m.g = []; m.onGame = e => m.g.push(e); m.ev = ev; return m; };
 const until = async (f, ms = 8000) => { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) return false; await new Promise(r => setTimeout(r, 15)); } return true; };
 
+test('mesa: pedido ou resposta recusados por excesso (429), ou com a confirmação perdida, saem na nova tentativa', async () => {
+  const w = worker(), rtc = fakeRtc(), n = { ask: 0, reply: 0 }, one = (kind, k) => (kind === 'ask' ? k <= 2 : k <= 3);
+  // os primeiros pedidos e respostas falham: 429 (não chegou) e, no último de cada tipo, erro de rede depois de o servidor já ter guardado
+  const fetch = async (u, x) => { const m = x.method === 'PUT' && /\/(ask|reply)\//.exec(u); if (!m || !one(m[1], ++n[m[1]])) return w.fetch(u, x); if (n[m[1]] === 1) return new Response(null, { status: 429 }); await w.fetch(u, x); throw new TypeError('rede caiu'); };
+  const v = { ...w, fetch }, h = mk(v, rtc, 'Dono', 'poker'), code = await h.createTable(6), gs = ['A', 'B', 'C', 'D', 'E'].map(x => mk(v, rtc, x)); gs.forEach(g => g.joinGroup(code).catch(() => {}));
+  assert(await until(() => gs.every(g => g.phase === 'table'), 20000), gs.map(g => g.phase).join()); assert(h.ctl.peers.size === 5 && n.ask > 5 && n.reply > 5, JSON.stringify(n)); [h, ...gs].forEach(m => m.leave());
+});
 test('link de grupo: três pessoas entram pelo mesmo link, e a mesa começa', async () => {
   const w = worker(), rtc = fakeRtc(), h = mk(w, rtc, 'Dono', 'truco'), code = await h.createTable(4); assert(/^PAC2\.[\w-]{114}$/.test(code), code); const gs = ['A', 'B', 'C'].map(n => mk(w, rtc, n)); gs.forEach(g => g.joinGroup('vem ' + code + '.z').catch(() => {}));
   assert(await until(() => gs.every(g => g.phase === 'table') && h.ctl.peers.size === 3), gs.map(g => g.phase + ' ' + JSON.stringify(g.ev.at(-1))).join()); h.ctl.start(); assert(await until(() => [h, ...gs].every(m => m.ctl.phase === 'code'))); assert(new Set([h, ...gs].map(m => m.ctl.emojis.join())).size === 1);

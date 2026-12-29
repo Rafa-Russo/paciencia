@@ -36,6 +36,7 @@
 
   /* Link de grupo: "PAC2." + base64url( 02 | id(16) | psk(32) | SHA256(chave de quem criou)(32) | hora(4) ). Não leva endereço de rede de ninguém. */
   const ROOM_MS = 2500, GROUP_AGE_S = 60 * 60;
+  const JOIN_MS = 90 * 1000;       // quanto quem entra pelo link de grupo espera; o mesmo prazo do pedido no Worker (ASK_TTL)
   function groupCode(id, psk, hR) { const t = new Uint8Array(4); new DataView(t.buffer).setUint32(0, Math.floor(Date.now() / 1000)); return 'PAC2.' + b64u(concat(new Uint8Array([2]), id, psk, hR, t)); }
   function readGroup(text) {
     const all = (typeof text === 'string' && text.length < 9000 && text.match(/PAC2\.[A-Za-z0-9_-]+/g)) || []; if (all.length !== 1) throw new NetError('protocol', 'nenhum convite de mesa no texto');
@@ -63,6 +64,14 @@
       } catch (e) { throw new NetError('transport', 'caixa fora do ar'); }
       finally { clearTimeout(t); }
     }
+    /** PUT que insiste enquanto a caixa recusa por excesso (429), falha ou está sem rede. Devolve o último status (0: sem rede). go() diz se ainda vale a pena. */
+    async function insist(path, bearer, body, go) {
+      for (let n = 0; ; n++) {
+        let st = 0; try { st = (await ask('PUT', path, bearer, body)).status; } catch (e) { /* sem rede */ }
+        if (st !== 0 && st !== 429 && st < 500) return st;
+        await new Promise(ok => setT(ok, Math.min(10000, 2000 * (n + 1)))); if (!go()) return st;
+      }
+    }
     return {
       enabled: !!url, ask,
       /** Dono da mesa: abre a sala do link de grupo. */
@@ -82,7 +91,9 @@
             for (const x of Array.isArray(l) ? l.slice(0, 8) : []) {
               if (!x || typeof x.s !== 'string' || !/^[A-Za-z0-9_-]{22}$/.test(x.s) || typeof x.d !== 'string' || seen.has(x.s)) continue; seen.add(x.s);
               let text; try { text = await unseal(k, C.unb64u(x.d, MAX_ANSWER), ' ask ' + x.s); } catch (e) { continue; }                                     // pedido de quem não tem o link
-              on(text, async code => (await ask('PUT', `room/${k.box}/reply/${x.s}`, own, await seal(k, code, ' reply ' + x.s))).status === 201);
+              // o pedido só é lido uma vez: se a resposta não sair, quem pediu fica esperando à toa. 409: já tinha chegado, a confirmação é que se perdeu
+              const end = now() + JOIN_MS;
+              on(text, async code => [201, 409].includes(await insist(`room/${k.box}/reply/${x.s}`, own, await seal(k, code, ' reply ' + x.s), () => !stopped && now() < end)));
             }
           }
           next();
@@ -97,10 +108,10 @@
       },
       /** Convidado: deixa o pedido na sala e espera a resposta. token.cancel desiste. */
       async askRoom(psk, id, code, token) {
-        const k = await keys(psk, id), end = now() + 60000; let off = false; if (token) token.cancel = () => { off = true; };
+        const k = await keys(psk, id), end = now() + JOIN_MS; let off = false; if (token) token.cancel = () => { off = true; };
         for (let turn = 0; turn < 4 && !off; turn++) {                                    // pedido empurrado para fora por uma enxurrada: tenta de novo
-          const slot = b64u(C.randomBytes(16)), path = `room/${k.box}/ask/${slot}`, r = await ask('PUT', path, k.write, await seal(k, code, ' ask ' + slot));
-          if (r.status === 404) throw new NetError('expired', 'a mesa fechou'); if (r.status !== 201) throw new NetError('transport', 'pedido recusado: ' + r.status);
+          const slot = b64u(C.randomBytes(16)), path = `room/${k.box}/ask/${slot}`, st = await insist(path, k.write, await seal(k, code, ' ask ' + slot), () => !off && now() < end);
+          if (off) break; if (st === 404) throw new NetError('expired', 'a mesa fechou'); if (st !== 201 && st !== 409) throw new NetError('transport', 'pedido recusado: ' + st);
           while (!off && now() < end) {
             await new Promise(ok => setT(ok, 1500)); let g; try { g = await ask('GET', path, k.write); } catch (e) { continue; }
             if (g.status === 200) return unseal(k, g.data, ' reply ' + slot); if (g.status === 404) break;
