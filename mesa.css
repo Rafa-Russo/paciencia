@@ -1,0 +1,123 @@
+/* Mesas do truco e do poker (www/mesa.js). Estilo em docs/mesa.md: o tema fica na mesa e no placar, e o botão é liso. */
+@font-face{font-family:Placa;src:url(fonts/placa.woff2) format('woff2');font-weight:100 900;font-display:block}
+#mesaBoard{position:absolute;inset:0;display:none;overflow:hidden;touch-action:manipulation}
+#board.mesamode>*:not(#mesaBoard){display:none!important}
+#board.mesamode #mesaBoard{display:block}
+#app.mesa{background:radial-gradient(ellipse 95% 70% at 50% 40%,rgba(255,207,138,.13),rgba(0,0,0,.12) 55%,rgba(0,0,0,.74)),url(img/madeira.webp) center top/392px 800px}
+/* poker: feltro na mesa toda, placas escuras e filete dourado */
+#app.mesa.feltro{background:radial-gradient(ellipse 90% 62% at 50% 42%,rgba(150,255,200,.13),rgba(0,0,0,.08) 55%,rgba(0,12,6,.72)),url(img/feltro.webp) center top/240px 240px}
+#app.mesa #hud{display:none}
+#app.mesa #board{margin-top:env(safe-area-inset-top)}
+#app.mesa #bar{--bar:#101216;--ink:#f2ead8}
+#mesaBoard .stage{position:absolute;left:0;top:0;transform-origin:0 0;font-family:Placa,"Arial Narrow",sans-serif;font-variant-numeric:tabular-nums;color:#f4f1e6;
+  --cw:108px;--card:#fcf6e8;--edge:#d8cba8;--inner:transparent;--blk:#1a1d24;--red:#b3262e;--c0:#1a1d24;--c1:#b3262e;--c2:#b3262e;--c3:#1a1d24;--font:system-ui,-apple-system,Roboto,sans-serif}
+#mesaBoard [hidden]{display:none!important}
+#mesaBoard .stage>*{position:absolute;left:0;top:0}
+#mesaBoard .card{cursor:default;transition:transform .45s cubic-bezier(.2,.8,.2,1),opacity .35s,filter .25s;will-change:auto;pointer-events:none;box-shadow:0 5px 9px rgba(0,0,0,.45)}
+#mesaBoard .card.mine{pointer-events:auto;cursor:pointer}
+#mesaBoard .card.lit{box-shadow:0 0 0 5px #ffc93c,0 5px 12px rgba(0,0,0,.5)}
+#mesaBoard .card.dim{filter:brightness(.72)}
+#mesaBoard .card.hint{outline:5px solid #ffd76e;outline-offset:2px;animation:none}
+#mesaBoard .proprio .card.down{background:#fcf6e8;border-color:#fcf6e8}
+#mesaBoard .proprio .card.down::after{visibility:visible;inset:8px;border:0;border-radius:6px;background:
+  url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-30 -35 160 170'%3E%3Cpath fill='%237c2029' d='M50 4C92 38 102 62 80 77 67 86 54 80 50 70 51 84 57 92 66 97H34C43 92 49 84 50 70 46 80 33 86 20 77-2 62 8 38 50 4Z'/%3E%3C/svg%3E") center/42px 44px no-repeat,
+  radial-gradient(circle,#fcf6e8 0 21px,transparent 22px),
+  repeating-linear-gradient(45deg,#b0525a 0 2.5px,transparent 2.5px 13px),repeating-linear-gradient(-45deg,#b0525a 0 2.5px,transparent 2.5px 13px),#7c2029}
+#mesaBoard .lousa{width:178px;height:84px;border-radius:7px;background:linear-gradient(#a06a3d,#6d4122);box-shadow:0 5px 8px rgba(0,0,0,.55)}
+#mesaBoard .lousa::before{content:'';position:absolute;inset:6px;border-radius:3px;background:radial-gradient(circle at 40% 30%,#39423f,#232a28);box-shadow:inset 0 2px 5px rgba(0,0,0,.7)}
+#mesaBoard .lousa b{position:absolute;left:17px;top:10px;max-width:92px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:27px;line-height:30px}
+#mesaBoard .lousa.nos b{color:#a9d3ff}#mesaBoard .lousa.eles b{color:#ffb0a4}
+#mesaBoard .lousa em{position:absolute;right:17px;top:8px;font-style:normal;font-size:42px;line-height:36px}
+#mesaBoard .lousa i{position:absolute;right:66px;top:18px;display:flex;gap:4px}
+#mesaBoard .lousa i u{width:9px;height:9px;border-radius:50%;background:#ffd45c}
+#mesaBoard .lousa i u.t{background:none;border:2px solid #b9b7ab}
+#mesaBoard .lousa svg{position:absolute;left:15px;top:43px;width:150px;height:36px;overflow:visible}
+#mesaBoard .papel{min-width:74px;padding:3px 9px;box-sizing:border-box;text-align:center;white-space:nowrap;background:#efe0bd;color:#3a1d10;border-radius:2px;box-shadow:0 3px 4px rgba(0,0,0,.5);font-size:20px;line-height:22px;transition:background .2s,opacity .2s}
+#mesaBoard .papel small{display:block;font-size:19px;line-height:20px;color:#7a2a14}
+#mesaBoard .papel.nos{border-bottom:4px solid #2f6fb5}#mesaBoard .papel.eles{border-bottom:4px solid #b3262e}
+#mesaBoard .papel.vez{background:#ffd45c;box-shadow:0 0 0 3px #fff3c4,0 0 18px 4px rgba(255,212,92,.55)}
+#mesaBoard .papel.fala{background:#245b96;border-color:#245b96;color:#fff}#mesaBoard .papel.fala.eles{background:#a5262a;border-color:#a5262a}
+#mesaBoard .papel.fora{opacity:.4}
+#mesaBoard .bolacha{width:120px;height:120px;pointer-events:none}
+#mesaBoard .bolacha svg{display:block;width:100%;height:100%;overflow:visible}
+#mesaBoard .bolacha text{font-family:Placa,sans-serif}
+/* fala: nome de quem falou em cima, na cor da dupla, e o rabicho até a plaquinha */
+#mesaBoard .balao{--time:#7a2a14;padding:5px 18px 7px;border-radius:12px;background:#fbf1d8;color:#23180a;text-align:center;white-space:nowrap;box-shadow:0 0 0 3px var(--time),0 5px 9px rgba(0,0,0,.5);pointer-events:none;z-index:71}
+#mesaBoard .balao small{display:block;margin:-5px -18px 3px;padding:1px 14px 2px;border-radius:9px 9px 0 0;background:var(--time);color:#fff;font-size:20px;line-height:24px;font-weight:600}
+#mesaBoard .balao b{display:block;font-size:28px;line-height:30px;font-weight:700}
+#mesaBoard .balao.grande b{font-size:40px;line-height:41px;padding:0 2px;color:#a5262a}
+#mesaBoard .balao.nos{--time:#245b96}#mesaBoard .balao.eles{--time:#a5262a}
+#mesaBoard .rabicho{width:26px;transform-origin:13px 0;background:#fbf1d8;clip-path:polygon(0 0,100% 0,50% 100%);pointer-events:none;z-index:70}
+#mesaBoard .aviso{z-index:60;padding:7px 20px;border-radius:7px;background:#232a28;border:5px solid #8a5a34;color:#f4f1e6;font-size:26px;line-height:30px;text-align:center;box-shadow:0 5px 10px rgba(0,0,0,.6);pointer-events:none}
+#mesaBoard .aviso small{display:block;font-size:19px;line-height:23px;color:#ffd45c}
+#mesaBoard .aviso small:empty{display:none}
+/* fim de partida */
+#mesaBoard .veu{background:rgba(8,5,3,.62);z-index:44;-webkit-mask-image:linear-gradient(#000 calc(100% - 70px),transparent);mask-image:linear-gradient(#000 calc(100% - 70px),transparent)}
+#mesaBoard .veu.lado{-webkit-mask-image:linear-gradient(90deg,#000 calc(100% - 70px),transparent);mask-image:linear-gradient(90deg,#000 calc(100% - 70px),transparent)}
+#mesaBoard .fim{z-index:45;box-sizing:border-box;padding-top:17px;font-size:36px;line-height:40px;pointer-events:auto}
+#mesaBoard .fim small{font-size:23px;line-height:28px}
+#mesaBoard .nota{white-space:nowrap;text-align:center;font-size:19px;line-height:24px;color:#ffdf8c;pointer-events:none;text-shadow:0 1px 3px #000;z-index:40}
+#mesaBoard .nota.vez{padding:2px 16px 3px;border-radius:14px;background:#ffd45c;color:#3a1d10;text-shadow:none;box-shadow:0 2px 5px rgba(0,0,0,.45)}
+#mesaBoard .bt{z-index:50;border:0;margin:0;padding:0 6px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:5px;font:inherit;font-size:26px;line-height:28px;color:#fbf3dd;background:#a12d28;box-shadow:0 3px 6px rgba(0,0,0,.4),inset 0 1px 0 rgba(255,255,255,.2);cursor:pointer;touch-action:manipulation;transition:opacity .15s,filter .15s}
+#mesaBoard .bt small{font-size:18px;line-height:20px;opacity:.85}
+#mesaBoard .bt.claro{background:#efe0bd;color:#3a1d10}
+#mesaBoard .bt.verde{background:#2f6a4a}
+#mesaBoard .bt.on{background:#ffd45c;color:#3a1d10}
+#mesaBoard .bt.fino{background:rgba(0,0,0,.4);color:#e9e0cd;box-shadow:none;font-size:20px}
+#mesaBoard .bt.fino.on{background:#efe0bd;color:#3a1d10}
+#mesaBoard .bt:active{filter:brightness(1.2)}
+#mesaBoard .bt:disabled{opacity:.32;cursor:default}
+#mesaBoard .bt.hint{box-shadow:0 0 0 4px #ffd76e}
+#mesaBoard .pano{border-radius:4px;background:radial-gradient(circle at 50% 45%,#2f7f5a,#124a31);box-shadow:0 6px 10px rgba(0,0,0,.55);pointer-events:none}
+#mesaBoard .pano::before{content:'';position:absolute;inset:7px;border:2px dashed rgba(239,224,189,.6)}
+#mesaBoard .vaga{box-sizing:border-box;border:2px dashed rgba(239,227,192,.55);border-radius:6px;pointer-events:none}
+#mesaBoard .fichas{display:flex;align-items:center;gap:5px;font-size:20px;line-height:24px;white-space:nowrap;pointer-events:none;text-shadow:0 1px 3px #000;z-index:20}
+#mesaBoard .fichas svg{width:22px;height:22px;filter:drop-shadow(0 2px 1px rgba(0,0,0,.5))}
+#mesaBoard .fichas.justo{font-size:16.5px;gap:3px;letter-spacing:-.02em}
+#mesaBoard .pote{padding:3px 17px 3px 9px;border-radius:18px;background:#14161c;font-size:25px;line-height:30px;text-shadow:none}
+#mesaBoard .pote svg{width:28px;height:28px}
+/* fichas de posição: D, SB e BB */
+#mesaBoard .pos{--p:#fcf6e8;--q:#23180a;flex:none;width:27px;height:27px;border-radius:50%;font:700 14px/27px Placa,sans-serif;text-align:center;color:var(--q);text-shadow:none;box-shadow:0 2px 3px rgba(0,0,0,.5);
+  background:radial-gradient(circle,var(--p) 0 9.4px,var(--q) 9.6px 10.3px,transparent 10.6px),repeating-conic-gradient(var(--p) 0 30deg,var(--q) 30deg 45deg)}
+#mesaBoard .pos.SB{--p:#2f6fb5;--q:#fcf6e8}
+#mesaBoard .pos.BB{--p:#b3262e;--q:#fcf6e8}
+#mesaBoard .valor{font-size:29px;line-height:36px;text-align:center;pointer-events:none}
+
+/* ---------- poker ---------- */
+.feltro #mesaBoard .balao{--time:#0d1d16}
+.feltro #mesaBoard .papel{background:#0d1d16;color:#f4ecd8;border-radius:7px;box-shadow:0 0 0 1.5px #b8934a,0 4px 7px rgba(0,0,0,.45)}
+.feltro #mesaBoard .papel small{color:#efcd7c}
+.feltro #mesaBoard .papel.vez{background:#ffd45c;color:#23180a;box-shadow:0 0 0 3px #fff3c4,0 0 18px 4px rgba(255,212,92,.5)}
+.feltro #mesaBoard .papel.vez small{color:#5a3a08}
+.feltro #mesaBoard .pano{border-radius:16px;background:rgba(0,0,0,.1);box-shadow:0 0 0 2px rgba(214,176,94,.75)}
+.feltro #mesaBoard .pano::before{inset:6px;border:1px solid rgba(214,176,94,.45);border-radius:11px}
+.feltro #mesaBoard .aviso{background:#0d1d16;border:2px solid #c9a24a;border-radius:10px}
+.feltro #mesaBoard .pote{background:#0d1d16;box-shadow:0 0 0 1.5px #b8934a}
+.feltro #mesaBoard .bt{border-radius:10px;background:#a82e2c}
+.feltro #mesaBoard .bt.claro{background:#1c2b24;color:#f0e8d5}
+.feltro #mesaBoard .bt.verde{background:#f1e9d6;color:#123524}
+.feltro #mesaBoard .bt.fino{background:rgba(0,0,0,.34);color:#e9e0cd}
+.feltro #mesaBoard .bt.fino.on{background:#d9b560;color:#23180a}
+
+/* ---------- 21 ---------- */
+#mesaBoard .soma{min-width:62px;box-sizing:border-box;padding:3px 9px 4px;border-radius:9px;background:#0d1d16;box-shadow:0 0 0 1.5px #b8934a,0 4px 7px rgba(0,0,0,.45);text-align:center;color:#f4ecd8;pointer-events:none;z-index:43}
+#mesaBoard .soma b{display:block;font-size:37px;line-height:36px;font-weight:700}
+#mesaBoard .soma small{display:block;font-size:18px;line-height:18px;color:#efcd7c}
+#mesaBoard .soma.vez{box-shadow:0 0 0 3px #ffd45c}
+#mesaBoard .soma.boa{background:#ffd45c;color:#23180a}#mesaBoard .soma.boa small{color:#5a3a08}
+#mesaBoard .soma.fora{background:#3a1614;box-shadow:0 0 0 1.5px #a5463c}#mesaBoard .soma.fora small{color:#ffb0a4}
+#mesaBoard .circulo{width:104px;height:104px;box-sizing:border-box;border-radius:50%;border:2px solid rgba(214,176,94,.75);background:rgba(0,0,0,.12);pointer-events:none}
+#mesaBoard .circulo::before{content:'';position:absolute;inset:6px;border-radius:50%;border:1px solid rgba(214,176,94,.45)}
+#mesaBoard .monte{width:62px;height:62px;pointer-events:none;z-index:15;transition:transform .55s cubic-bezier(.4,.1,.3,1),opacity .25s .35s}
+#mesaBoard .monte i{position:absolute;left:0;width:62px;height:62px;filter:drop-shadow(0 3px 0 rgba(0,0,0,.4))}
+#mesaBoard .monte svg,#mesaBoard .ficha svg{display:block;width:100%;height:100%}
+#mesaBoard .ficha{width:74px;height:74px;padding:0;border:0;border-radius:50%;background:none;cursor:pointer;touch-action:manipulation;filter:drop-shadow(0 4px 4px rgba(0,0,0,.45));z-index:50}
+#mesaBoard .ficha:active{filter:brightness(1.2)}
+#mesaBoard .ficha:disabled{opacity:.3}
+#mesaBoard .ficha.voa{pointer-events:none;z-index:60}
+#mesaBoard .stage text{font-family:Placa,sans-serif}
+/* feltro azul, para não confundir com a mesa de poker; placas em azul bem escuro */
+#app.mesa.vinteum{background:radial-gradient(ellipse 90% 62% at 50% 42%,rgba(150,200,255,.13),rgba(0,0,0,.08) 55%,rgba(0,4,16,.72)),url(img/feltro-azul.webp) center top/240px 240px}
+.vinteum #mesaBoard .papel:not(.vez),.vinteum #mesaBoard .soma:not(.boa):not(.fora),.vinteum #mesaBoard .aviso,.vinteum #mesaBoard .pote{background:#0c1526}
+.vinteum #mesaBoard .bt.claro{background:#17233b;color:#eef0ea}
+.vinteum #mesaBoard .bt.verde{color:#142444}
