@@ -1197,7 +1197,7 @@ const loadPoker = () => pokerLib || (pokerLib = window.PokerForca ? Promise.reso
 function stopMesa() {
   mesaToken++; if (!MS) return;
   const m = MS; MS = null; m.stop(); tableOff(); prefs.mesa = null;
-  if (m.net) { clearInterval(m.tickT); const x = m.mp; m.mp = null; if (x) { if (MPX === x) MPX = null; x.leave(); } AM.closed(); }
+  if (m.net) { clearInterval(m.tickT); const x = m.mp; m.mp = null; if (x) { if (MPX === x) MPX = null; x.leave(); AM.closed(x); } }      // sem x, a mesa já tinha acabado: a ligação que existe agora é de outra
 }
 /** resume: volta para a partida gravada (ao abrir o app). Pelo menu, começa sempre uma nova. */
 async function startMesa(id, resume) {
@@ -1350,7 +1350,7 @@ function mpShow(st, d = {}) {
         mpOpt('Chamar pelo WhatsApp', 'Mande um link, de qualquer lugar', mpCreateInvite, !far),
         window.PAC_WEB ? null : mpOpt('Criar sala aqui perto', near ? 'Os dois no mesmo lugar, sem internet' : no, mpHostNearby, !near),
         window.PAC_WEB ? null : mpOpt('Entrar numa sala perto', near ? 'Quando o outro já criou' : no, () => mpDiscover(), !near),
-        window.PAC_BOX_URL ? mpOpt('Amigos', 'Adicione uma vez e chame pelo nome', () => mpShow('friends')) : null]),
+        window.PAC_BOX_URL ? mpOpt('Amigos', 'Adicione uma vez e chame pelo nome', () => mpShow('friends', { game: mpGame })) : null]),
       mpGame === '21' && mpEl('div', { cls: 'note', text: '10 mãos, 15 segundos por jogada' }),
       link('Recebi um convite e o link não abriu', () => mpShow('paste')));
   } else if (st === 'ask') {
@@ -1434,7 +1434,7 @@ function mpOnEvent(e) {
 }
 function mpClosed(code, detail) {
   MPX = null;
-  if (MS && MS.net) {
+  if (MS && MS.net && MS.mp) {
     MS.mp = null; clearInterval(MS.tickT); AM.closed(); const over = MS.g && MS.g.phase === 'over', msg = code === 'user' || code === 'closed' ? 'Quem criou a mesa saiu.' : code === 'peer-left' || code === 'transport' ? 'A conexão com a mesa caiu.' : mpMsg(code);
     MS.net.stop(); if (over) { MS.render(); toast(msg, 3500); return; }
     MS.clock.clear(); $('#win h2').textContent = 'Partida interrompida'; $('#winStats').replaceChildren(document.createTextNode(msg || 'A conexão foi encerrada.'), document.createElement('br'), mpEl('small', { text: 'Sem resultado.' }));
@@ -1932,7 +1932,7 @@ function init() {
   };
   $('#winLeave').onclick = () => { $('#win').classList.remove('on'); if (TN || (SPD && SPD.net) || (MS && MS.net)) leaveNet(); };
   $('#talk').onclick = () => { if (!MS || !MS.net || !AM.L) return; $('#mpTitle').textContent = 'Falar na mesa'; mpShow('talk'); $('#sheetMp').classList.add('on'); };
-  $('#friends').onclick = () => { $('#sheetNew').classList.remove('on'); if (inNet()) { toast('Termine a partida atual primeiro.'); return; } if (MPX) closeMp(); mpShow('friends'); $('#sheetMp').classList.add('on'); };
+  $('#friends').onclick = () => { $('#sheetNew').classList.remove('on'); if (inNet()) { toast('Termine a partida atual primeiro.'); return; } if (MPX) closeMp(); mpShow('friends', { game: '' }); $('#sheetMp').classList.add('on'); };
   if (!window.PAC_BOX_URL) $('#friends').hidden = true;
   AM.start();
   $('#mpCancel').onclick = closeMp;

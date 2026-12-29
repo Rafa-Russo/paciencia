@@ -186,7 +186,8 @@
     function sync() { g = net.g; H = Array.from({ length: n }, (_, p) => net.hand(p)); }
     function render(instant) {
       if (dead) return;
-      if (net) { if (!start) { S.begin(instant); S.fit([390, 690], [780, 330]); const e = S.get('nota', 'nota'); e.textContent = 'Embaralhando'; S.at(e, S.W / 2, S.H / 2); return; } if (net.g.phase !== 'deal') sync(); }
+      if (net) { if (!start && net.g.phase !== 'deal') start = { score: net.g.score ? net.g.score.slice() : null };      // o aviso das cartas se perdeu: a tela segue o jogo assim mesmo
+        if (!start) { S.begin(instant); S.fit([390, 690], [780, 330]); const e = S.get('nota', 'nota'); e.textContent = 'Embaralhando'; S.at(e, S.W / 2, S.H / 2); return; } if (net.g.phase !== 'deal') sync(); }
       S.begin(instant); S.fit([390, 690], [780, 330]);
       const { W, H: SH, wide } = S, cx = W / 2, side = Math.min(cx - 42, 200), spare = Math.max(0, SH - 690), low = Math.max(0, SH - 330), mid = low * .4, can = mine() || {}, L = wide
         ? { cy: 132 + mid, hand: SH - 74 - low * .1, hw: 92, step: 78, tw: 54, seat: { 1: [cx + 246, 96 + mid], 2: [cx, 30 + low * .12], 3: [cx - 246, 96 + mid] }, out: { 0: [cx + 82, 132 + mid], 1: [cx + 158, 132 + mid], 2: [cx - 82, 132 + mid], 3: [cx - 158, 132 + mid] } }
@@ -306,7 +307,7 @@
       render();
     }
     let score = [0, 0]; const finish = () => { if (net.g.phase === 'over' && !ended && net.g.tricks.length <= seenTricks) clock.set(net.g.result.why === 'cards' ? 500 : 1700, () => { ended = true; render(); }); };
-    if (net) { g = net.g; names = netNames(net); start = null; render(true); return { id, net, render, hint, save() {}, onNet, tick() { if (!dead && start) render(); }, talk(p, t) { says = { p, t }; render(); clearTimeout(S.talk); S.talk = setTimeout(() => { if (!dead && says && says.p === p && says.t === t) { says = null; render(); } }, 2200); }, resume() {}, rebuild() { S.redo(); render(true); }, stop() { dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return net.g; }, get H() { return H; }, act, S, clock, get busy() { return dealing || hold(); } }; }
+    if (net) { g = net.g; names = netNames(net); start = null; render(true); return { id, net, render, hint, save() {}, onNet, tick() { if (!dead) render(); }, talk(p, t) { says = { p, t }; render(); clearTimeout(S.talk); S.talk = setTimeout(() => { if (!dead && says && says.p === p && says.t === t) { says = null; render(); } }, 2200); }, resume() {}, rebuild() { S.redo(); render(true); }, stop() { dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return net.g; }, get H() { return H; }, act, S, clock, get busy() { return dealing || hold(); } }; }
     if (!load(saved)) begin(); else { render(true); step(); }
     return { id, render, hint, save, resume: () => clock.resume(), rebuild() { S.redo(); render(true); }, stop() { save(); dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return g; }, get H() { return H; }, act, S, clock, get busy() { return dealing || hold(); } };
   }
@@ -370,7 +371,8 @@
     }
     function render(instant) {
       if (dead) return;
-      if (net) { if (!start) { S.begin(instant); S.fit([390, 690], [780, 330]); const e = S.get('nota', 'nota'); e.textContent = 'Embaralhando'; S.at(e, S.W / 2, S.H / 2); return; } if (net.g.phase === 'deal') return; g = net.g; H = Array.from({ length: n }, (_, p) => net.hand(p)); }
+      if (net) { if (!start && net.g.phase !== 'deal') start = { score: net.g.score ? net.g.score.slice() : null };      // o aviso das cartas se perdeu: a tela segue o jogo assim mesmo
+        if (!start) { S.begin(instant); S.fit([390, 690], [780, 330]); const e = S.get('nota', 'nota'); e.textContent = 'Embaralhando'; S.at(e, S.W / 2, S.H / 2); return; } if (net.g.phase === 'deal') return; g = net.g; H = Array.from({ length: n }, (_, p) => net.hand(p)); }
       S.begin(instant); S.fit([390, 690], [780, 330]);
       const { W, H: SH, wide } = S, cx = W / 2, spare = Math.max(0, SH - 690), low = Math.max(0, SH - 330), mid = low * .32, over = g.phase === 'done' || g.phase === 'over', c = dealing || (net && (net.blame || net.sending || H[me][0] === null)) ? {} : P.can(g, me), my = !!c.fold;
       const L = wide ? { pano: [cx - 205, 100 + mid, 410, 122], pot: [cx - 262, 160 + mid], by: 160 + mid, bw: 62, hand: SH - 58 - low * .08, hw: 78, me: [cx - 150, SH - 48 - low * .08], nome: [cx + 150, SH - 48 - low * .08] }
@@ -461,7 +463,7 @@
       if (e.type === 'match') ending = false; render();
     }
     let ending = false;
-    if (net) { g = net.g; H = Array.from({ length: n }, () => [null, null]); names = netNames(net); start = null; render(true); return { id, net, render, hint, save() {}, onNet, tick() { if (!dead && start && !ended) render(); }, talk(p, t) { const mineP = p === me, [x, y] = mineP ? (S.wide ? [S.W / 2 - 150, S.H - 48] : [S.W / 2 - 145, S.H - 214]) : seats(S.W, S.wide, Math.max(0, S.H - 330))[(p - me + n) % n - 1]; S.speak({ id: 'fala', name: names[p], t, x, y: y + (mineP ? -78 : 84), to: [x, y + (mineP ? -10 : 10)] }); clearTimeout(S.talk); S.talk = setTimeout(() => S.hush('fala'), 2200); }, resume() {}, rebuild() { S.redo(); render(true); }, stop() { dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return net.g; }, get H() { return H; }, act, S, clock, get busy() { return dealing; } }; }
+    if (net) { g = net.g; H = Array.from({ length: n }, () => [null, null]); names = netNames(net); start = null; render(true); return { id, net, render, hint, save() {}, onNet, tick() { if (!dead && !ended) render(); }, talk(p, t) { const mineP = p === me, [x, y] = mineP ? (S.wide ? [S.W / 2 - 150, S.H - 48] : [S.W / 2 - 145, S.H - 214]) : seats(S.W, S.wide, Math.max(0, S.H - 330))[(p - me + n) % n - 1]; S.speak({ id: 'fala', name: names[p], t, x, y: y + (mineP ? -78 : 84), to: [x, y + (mineP ? -10 : 10)] }); clearTimeout(S.talk); S.talk = setTimeout(() => S.hush('fala'), 2200); }, resume() {}, rebuild() { S.redo(); render(true); }, stop() { dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return net.g; }, get H() { return H; }, act, S, clock, get busy() { return dealing; } }; }
     if (!load(saved)) begin(); else { render(true); step(); }
     return { id, render, hint, save, resume: () => clock.resume(), rebuild() { S.redo(); render(true); }, stop() { save(); dead = true; clock.clear(); host.root.replaceChildren(); }, get g() { return g; }, get H() { return H; }, act, S, clock, get busy() { return dealing; } };
   }

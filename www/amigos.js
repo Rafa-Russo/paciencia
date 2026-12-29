@@ -5,7 +5,7 @@ window.Amigos = { create(A) {
   const { $, el, opt, wait, toast } = A, SIZES = { truco: [[2, '1 contra 1'], [4, 'Em dupla']], poker: [2, 3, 4, 5, 6].map(n => [n, String(n)]) };
   const BOTS = ['Bia', 'Léo', 'Duda', 'Rui', 'Ana', 'Caio', 'Nina', 'Beto'], GAME = { speed: 'Speed', 21: '21', truco: 'truco', poker: 'poker' };
   const SAY = { truco: ['Boa!', 'Vamos!', 'Tô forte', 'Tô fraco', 'Deixa comigo', 'Calma', 'Kkkk', 'Eita!'], poker: ['Boa mão!', 'Boa sorte!', 'Hmm…', 'Que azar!', 'Duvido', 'Paga pra ver', 'Kkkk', 'Eita!'] };
-  let F = null, pollT = null, touched = Date.now(), pending = null, L = null, link = '', invited = new Set();      // L: { m, ctl, code, seats, me }
+  let F = null, pollT = null, touched = Date.now(), pending = null, L = null, pick = '', link = '', invited = new Set();      // pick: jogo já escolhido antes de abrir a lista. L: { m, ctl, code, seats, me }
   const btn = (text, on, cls, off) => el('button', { cls: 'btn' + (cls ? ' ' + cls : ''), text, on, disabled: !!off }), lnk = (text, on) => el('button', { cls: 'lnk', text, on }), step = text => el('div', { cls: 'step', text });
   const load = (src, name) => (window[name] ? Promise.resolve() : new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => { s.remove(); no(new Error(name)); }; document.head.append(s); }));
 
@@ -59,6 +59,9 @@ window.Amigos = { create(A) {
     catch (e) { invited.delete(f.id); toast(errText(e), 3500); if (A.state() === 'lobby') lobby(); }
   }
 
+  /** Chama um amigo para um jogo. n: lugares na mesa (truco e poker); sem ele, o último usado. */
+  function call(f, g, n) { A.title(g); if (!SIZES[g]) { A.invite(f); return; } if (n) { A.prefs['mesa_' + g] = n; A.savePrefs(); } create(false, f); }
+
   /* ---------- mesa ---------- */
   const size = g => { const v = A.prefs['mesa_' + g]; return SIZES[g].some(([n]) => n === v) ? v : g === 'truco' ? 4 : 6; };
   async function ready(game) { const j = [load('vendor/ristretto.js', 'Ristretto')]; if (game === 'poker') j.push(A.loadPoker()); await Promise.all(j); }
@@ -96,19 +99,21 @@ window.Amigos = { create(A) {
   async function kick(p) { L.ctl.remove(p); await relink(); }
   async function relink() { const l = L; if (!l || !l.code) return; l.code = null; lobby(); const c = await l.m._openRoom().catch(() => null); if (L !== l) return; l.code = c; l.solo = !c; invited = new Set(); lobby(); }
   const lobby = () => { if (L && L.ctl.phase === 'lobby') A.show('lobby'); };
-  const closed = () => { L = null; };
+  /** A mesa m acabou (sem m: qualquer uma). */
+  const closed = m => { if (!m || (L && L.m === m)) { L = null; invited = new Set(); } };
 
   /** Telas daqui. Devolve true se a tela é nossa. */
   function show(st, d, add) {
     if (st === 'menu' && SIZES[A.game()]) {
-      const g = A.game(), n = size(g), near = PacNearby.available(), far = PacRTC.rtcAvailable();
+      const g = A.game(), n = size(g), near = PacNearby.available(), far = PacRTC.rtcAvailable(), gente = far && callList(f => call(f, g));
       add(...A.nameBox(), el('div', { cls: 'lbl', text: g === 'truco' ? 'Tipo de jogo' : 'Lugares na mesa' }),
         el('div', { cls: 'seg fino', style: `grid-template-columns:repeat(${SIZES[g].length},1fr)` }, SIZES[g].map(([v, t]) => { const b = el('button', { text: t, 'aria-pressed': String(v === n), on: () => { A.prefs['mesa_' + g] = v; A.savePrefs(); A.show('menu'); } }); if (v === n) b.className = 'sel'; return b; })),
         el('div', { cls: 'note', style: 'margin-top:8px', text: 'Lugar que sobrar fica com um robô.' }),
-        el('div', { cls: 'opts', style: 'margin-top:14px' }, [opt('Criar mesa', 'Chame os amigos pela lista ou por um link', () => create(false), !far),
+        gente && step('Chamar um amigo'), gente,
+        el('div', { cls: 'opts', style: 'margin-top:14px' }, [opt('Criar mesa', gente ? 'E mandar o link' : 'Chame os amigos pela lista ou por um link', () => create(false), !far),
           window.PAC_WEB ? null : opt('Criar mesa aqui perto', near ? 'Todos no mesmo lugar, sem internet' : 'Só no app instalado no Android', () => create(true), !near),
           window.PAC_WEB ? null : opt('Entrar numa mesa perto', near ? 'Quando alguém já criou' : 'Só no app instalado no Android', () => ready(g).then(() => A.discover(true), () => toast('Não deu para abrir a mesa.')), !near),
-          window.PAC_BOX_URL ? opt('Amigos', friends().list.length ? `${friends().list.length} na lista` : 'Adicione uma vez e chame pelo nome', () => A.show('friends')) : null]),
+          window.PAC_BOX_URL ? opt('Amigos', friends().list.length ? `${friends().list.length} na lista` : 'Adicione uma vez e chame pelo nome', () => A.show('friends', { game: g })) : null]),
         lnk('Recebi um convite e o link não abriu', () => A.show('paste'))); return true;
     }
     if (st === 'lobby') {
@@ -134,17 +139,17 @@ window.Amigos = { create(A) {
       return true;
     }
     if (st === 'friends') {
-      const l = friends().list; A.titleText('Amigos'); add(...A.nameBox());
+      const l = friends().list; if (d && d.game !== undefined) pick = d.game; A.titleText(pick ? `Chamar para o ${GAME[pick]}` : 'Amigos'); add(...A.nameBox());
       if (l.length) add(el('div', { cls: 'gente', style: 'margin-top:14px' }, l.map(f => el('div', { cls: 'pessoa' + (f.st === 'check' ? ' alta' : '') }, [el('b', { text: f.name || 'Esperando a outra pessoa' }), f.st === 'check' ? el('div', { cls: 'sas', text: f.emojis.join(' ') }) : null,
         f.st === 'check' ? el('p', { text: 'Os emojis são iguais no celular da outra pessoa? Confiram por mensagem ou ligação.' }) : null,
         f.st === 'check' ? el('div', { cls: 'row' }, [btn('Diferentes', () => { friends().remove(f.id); toast('Tirado da lista. Mande outro link.'); }), btn('Iguais', () => { friends().confirm(f.id); toast(`${f.name} agora é seu amigo.`); }, 'main')])
-          : f.st === 'ok' ? el('button', { cls: 'mini-bt chamar', text: 'Chamar', 'aria-label': `Chamar ${f.name} para jogar`, on: () => A.show('callgame', { id: f.id, name: f.name }) }) : null,
+          : f.st === 'ok' ? el('button', { cls: 'mini-bt chamar', text: 'Chamar', 'aria-label': `Chamar ${f.name} para jogar`, on: () => (pick ? call(f, pick) : A.show('callgame', { id: f.id, name: f.name })) }) : null,
         f.st === 'check' ? null : el('button', { cls: 'tirar', text: '✕', 'aria-label': `Tirar ${f.name || 'convite'} da lista`, on: () => A.confirm(`Tirar ${f.name || 'este convite'} da lista? A pessoa não consegue mais te chamar.`, () => friends().remove(f.id), 'Tirar') })]))));
       else add(el('p', { style: 'margin-top:14px', text: 'Adicione alguém uma vez. Depois é só tocar em Chamar, sem mandar link.' }));
       add(btn('Adicionar amigo', addFriend, l.some(f => f.st === 'ok') ? 'largo' : 'main'), lnk('Recebi um link de amizade e ele não abriu', () => A.show('pasteFriend')), el('div', { cls: 'note', text: 'O convite aparece quando a pessoa está com o Paciência aberto. A lista fica só neste aparelho.' })); return true;
     }
     if (st === 'callgame') {
-      const far = PacRTC.rtcAvailable(), go = (g, n) => () => { A.title(g); if (!n) { A.invite(d); return; } A.prefs['mesa_' + g] = n; A.savePrefs(); create(false, d); };
+      const far = PacRTC.rtcAvailable(), go = (g, n) => () => call(d, g, n);
       A.titleText(`Chamar ${d.name}`); add(el('div', { cls: 'opts' }, [opt('Speed', '', go('speed'), !far), opt('21', '', go('21'), !far), opt('Truco 1 contra 1', '', go('truco', 2), !far), opt('Truco em dupla', 'Mesa de 4', go('truco', 4), !far), opt('Poker', `Mesa de ${size('poker')}`, go('poker', size('poker')), !far)]), lnk('Voltar para a lista', () => A.show('friends'))); return true;
     }
     if (st === 'addfriend') {
